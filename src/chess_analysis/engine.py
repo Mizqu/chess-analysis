@@ -82,6 +82,8 @@ class Engine:
         if not best.lines:
             return best
         wanted.add(best.lines[0].move)
+        if len(wanted) == 1:
+            return best
         return self._cached(board, depth, len(wanted), sorted(wanted, key=chess.Move.uci))
 
     def close(self) -> None:

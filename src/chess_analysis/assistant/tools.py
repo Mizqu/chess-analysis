@@ -13,11 +13,11 @@ import chess
 from claude_agent_sdk import SdkMcpTool, tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from chess_analysis.assistant.events import LineMove, ShownLine
+from chess_analysis.assistant.events import ShownLine
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Engine, EngineError, Line
 from chess_analysis.explorer import Explorer, ExplorerError, PositionStatistics
-from chess_analysis.notation import read_move, read_position
+from chess_analysis.notation import line_moves, played_moves, read_move, read_position
 
 _Fen = Annotated[str, Field(description="Pozycja w notacji FEN.")]
 
@@ -157,7 +157,7 @@ def _position(fen: str) -> chess.Board:
 
 def _shown_line(request: _LineInput) -> ShownLine:
     board = _position(request.fen)
-    start = board.fen()
+    start = board.copy(stack=False)
     moves = []
     for ply, text in enumerate(request.moves, start=1):
         try:
@@ -167,16 +167,15 @@ def _shown_line(request: _LineInput) -> ShownLine:
                 f"Nielegalny ruch {text!r} (półruch {ply}) w pozycji {board.fen()}. "
                 "Linia nie została pokazana."
             ) from None
-        san = board.san_and_push(move)
-        moves.append(LineMove(uci=move.uci(), san=san, fen=board.fen()))
-    return ShownLine(fen=start, moves=tuple(moves), caption=request.caption)
+        board.push(move)
+        moves.append(move)
+    return ShownLine(fen=start.fen(), moves=line_moves(start, moves), caption=request.caption)
 
 
 def _describe_line(board: chess.Board, line: Line) -> dict:
     score = line.score.white()
     evaluation = {"mate": score.mate()} if score.is_mate() else {"cp": score.score()}
-    played = board.copy(stack=False)
-    return evaluation | {"moves": [played.san_and_push(move) for move in line.moves]}
+    return evaluation | {"moves": [move.san for move in played_moves(board, line.moves)]}
 
 
 def _describe_statistics(board: chess.Board, statistics: PositionStatistics) -> dict:

@@ -10,13 +10,16 @@ from starlette.types import Receive, Scope, Send
 class EventStream(StreamingResponse):
     """Sends `events`, pairs of an event name and its JSON data, as they come.
 
-    `on_close` is called when the response is over, also when the reader left
-    before the last event. A generator's own cleanup cannot tell: one that waits
-    to be asked for its next event is not closed when the reader leaves.
+    `on_close`, when given, is called when the response is over, also when the
+    reader left before the last event. A generator's own cleanup cannot tell: one
+    that waits to be asked for its next event is not closed when the reader leaves.
     """
 
     def __init__(
-        self, events: AsyncIterator[tuple[str, dict]], *, on_close: Callable[[], None]
+        self,
+        events: AsyncIterator[tuple[str, dict]],
+        *,
+        on_close: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(
             _encode(events),
@@ -29,7 +32,8 @@ class EventStream(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            self._on_close()
+            if self._on_close is not None:
+                self._on_close()
 
 
 async def _encode(events: AsyncIterator[tuple[str, dict]]) -> AsyncIterator[str]:

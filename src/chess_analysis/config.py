@@ -101,6 +101,7 @@ class RepertoireConfig(_Section):
     min_move: PositiveInt
     target_move: PositiveInt
     min_branch_share: Share
+    min_path_share: Share
     min_own_move_share: Share
     max_own_move_loss: Share
     min_mistake_share: Share

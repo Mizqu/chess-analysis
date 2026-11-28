@@ -6,7 +6,8 @@ from pydantic import BaseModel
 
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount
 from chess_analysis.engine import Engine, EngineError, Line
-from chess_analysis.web.notation import PlayedMove, parse_position, played_moves
+from chess_analysis.notation import NamedMove, played_moves
+from chess_analysis.web.notation import parse_position
 
 
 class AnalysisRequest(BaseModel):
@@ -27,7 +28,7 @@ class Evaluation(BaseModel):
 
 class AnalysisLine(BaseModel):
     score: Evaluation
-    moves: list[PlayedMove]
+    moves: list[NamedMove]
 
 
 class PositionAnalysis(BaseModel):

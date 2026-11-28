@@ -2,20 +2,14 @@
 
 from dataclasses import dataclass
 
+from chess_analysis.notation import LineMove
+
 
 @dataclass(frozen=True)
 class AnswerText:
     """The next piece of the answer."""
 
     text: str
-
-
-@dataclass(frozen=True)
-class LineMove:
-    uci: str
-    san: str
-    # The position after the move, so that the board can show it.
-    fen: str
 
 
 @dataclass(frozen=True)

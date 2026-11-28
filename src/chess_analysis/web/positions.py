@@ -6,12 +6,8 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from chess_analysis.explorer import Explorer, ExplorerError, OpeningName, PositionStatistics
-from chess_analysis.web.notation import PlayedMove, parse_position
-
-
-class LegalMove(PlayedMove):
-    # The position after the move, so that the board can show it at once.
-    fen: str
+from chess_analysis.notation import LineMove, line_moves
+from chess_analysis.web.notation import parse_position
 
 
 class MoveRow(BaseModel):
@@ -41,20 +37,14 @@ class ExplorerFailure(BaseModel):
 
 class PositionDescription(BaseModel):
     fen: str
-    legal_moves: list[LegalMove]
+    legal_moves: list[LineMove]
     # Both are null when only the cache was asked and it does not hold the position.
     statistics: StatisticsTable | None
     error: ExplorerFailure | None
 
 
-def _legal_moves(board: chess.Board) -> list[LegalMove]:
-    moves = []
-    for move in list(board.legal_moves):
-        san = board.san(move)
-        board.push(move)
-        moves.append(LegalMove(uci=move.uci(), san=san, fen=board.fen()))
-        board.pop()
-    return moves
+def _legal_moves(board: chess.Board) -> list[LineMove]:
+    return [line_moves(board, [move])[0] for move in board.legal_moves]
 
 
 def _table(statistics: PositionStatistics) -> StatisticsTable:
