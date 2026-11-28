@@ -1,12 +1,22 @@
-"""Routes that describe the configured openings."""
+"""Routes that describe the configured openings and their repertoires."""
 
 from typing import Literal
 
-from fastapi import APIRouter
+import chess
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from chess_analysis.config import Opening
+from chess_analysis.repertoire.build_jobs import BuildJobs, BuildState
+from chess_analysis.repertoire.model import NamedMove, Repertoire, named_move
+from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
 from chess_analysis.web.notation import PlayedMove, played_moves
+
+
+class RepertoireSummary(BaseModel):
+    variant_count: int
+    requested_variants: int
+    coverage: float
 
 
 class OpeningSummary(BaseModel):
@@ -15,29 +25,84 @@ class OpeningSummary(BaseModel):
     color: Literal["white", "black"]
     moves: list[PlayedMove]
     fen: str
+    # Null while the opening is not built.
+    repertoire: RepertoireSummary | None
+    # Null when no build has run since the application started.
+    build: BuildState | None
 
 
 class OpeningList(BaseModel):
     openings: list[OpeningSummary]
 
 
-def _summarize(opening: Opening) -> OpeningSummary:
-    position = opening.position()
-    return OpeningSummary(
-        id=opening.id,
-        name=opening.name,
-        color=opening.color,
-        moves=played_moves(position.root(), position.move_stack),
-        fen=position.fen(),
-    )
+class SavedChoice(BaseModel):
+    """The user's own move in a position, whether or not a main line passes through it."""
+
+    fen: str
+    move: NamedMove
 
 
-def openings_router(openings: list[Opening]) -> APIRouter:
+class RepertoireView(Repertoire):
+    name: str
+    # As saved now; the variants follow them after a build that succeeds.
+    choices: list[SavedChoice]
+
+
+def find_opening(openings: list[Opening], opening_id: str) -> Opening:
+    """The configured opening; an unknown id is answered with 404."""
+    for opening in openings:
+        if opening.id == opening_id:
+            return opening
+    raise HTTPException(404, detail=f"Nie ma debiutu {opening_id!r}.")
+
+
+def openings_router(
+    openings: list[Opening], store: RepertoireStore, builds: BuildJobs
+) -> APIRouter:
     router = APIRouter(prefix="/api/openings")
-    listing = OpeningList(openings=[_summarize(opening) for opening in openings])
+
+    def summarize(opening: Opening) -> OpeningSummary:
+        position = opening.position()
+        repertoire = store.load(opening)
+        return OpeningSummary(
+            id=opening.id,
+            name=opening.name,
+            color=opening.color,
+            moves=played_moves(position.root(), position.move_stack),
+            fen=position.fen(),
+            repertoire=None
+            if repertoire is None
+            else RepertoireSummary(
+                variant_count=len(repertoire.variants),
+                requested_variants=repertoire.requested_variants,
+                coverage=repertoire.coverage,
+            ),
+            build=builds.state(opening.id),
+        )
 
     @router.get("")
     def list_openings() -> OpeningList:
-        return listing
+        return OpeningList(openings=[summarize(opening) for opening in openings])
+
+    @router.get("/{opening_id}")
+    def show_repertoire(opening_id: str) -> RepertoireView:
+        opening = find_opening(openings, opening_id)
+        repertoire = store.load(opening)
+        if repertoire is None:
+            raise HTTPException(404, detail="Debiut nie jest jeszcze zbudowany.")
+        try:
+            choices = store.choices(opening.id)
+        except DataFileError as error:
+            raise HTTPException(500, detail=str(error)) from error
+        return RepertoireView(
+            **dict(repertoire),
+            name=opening.name,
+            choices=[_describe_choice(position, uci) for position, uci in choices.items()],
+        )
 
     return router
+
+
+def _describe_choice(position: str, uci: str) -> SavedChoice:
+    board = chess.Board(f"{position} 0 1")
+    return SavedChoice(fen=board.fen(), move=named_move(board, board.parse_uci(uci)))

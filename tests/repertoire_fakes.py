@@ -105,6 +105,9 @@ class Engine:
         # (position, depth, number of lines) of every analysis, in order.
         self.analyses: list[tuple[str, int, int]] = []
 
+    def close(self) -> None:
+        pass
+
     def rate(self, line: str, **moves: int | chess.engine.Score) -> None:
         """Score moves after `line`: centipawns, or a `Cp` or `Mate` score."""
         board = board_after(line)

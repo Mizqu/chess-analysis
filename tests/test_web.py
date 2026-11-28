@@ -32,6 +32,8 @@ def test_openings_are_listed_in_configuration_order(client):
                 "color": "white",
                 "moves": [{"uci": "c2c4", "san": "c4"}],
                 "fen": "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1",
+                "repertoire": None,
+                "build": None,
             },
             {
                 "id": "caro-kann",
@@ -39,6 +41,8 @@ def test_openings_are_listed_in_configuration_order(client):
                 "color": "black",
                 "moves": [{"uci": "e2e4", "san": "e4"}, {"uci": "c7c6", "san": "c6"}],
                 "fen": "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+                "repertoire": None,
+                "build": None,
             },
         ]
     }
