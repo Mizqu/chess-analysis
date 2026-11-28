@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import chess.engine
 import pytest
 import yaml
 
@@ -54,3 +55,26 @@ def write_config(tmp_path: Path):
         return path
 
     return write
+
+
+@pytest.fixture
+def stockfish_path() -> Path:
+    """The real Stockfish that tests marked `engine` use: `engine.path` of config.yaml."""
+    repository = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load((repository / "config.yaml").read_text(encoding="utf-8"))
+    return Path(config["engine"]["path"])
+
+
+@pytest.fixture
+def engine_processes(monkeypatch) -> list[chess.engine.SimpleEngine]:
+    """Every engine process started during the test, in start order."""
+    started: list[chess.engine.SimpleEngine] = []
+    popen_uci = chess.engine.SimpleEngine.popen_uci
+
+    def record(*args, **options):
+        process = popen_uci(*args, **options)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(chess.engine.SimpleEngine, "popen_uci", record)
+    return started
