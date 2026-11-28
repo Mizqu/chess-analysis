@@ -1,12 +1,12 @@
 """Routes that describe a position: its legal moves and what people played in it."""
 
 import chess
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from chess_analysis.explorer import Explorer, ExplorerError, OpeningName, PositionStatistics
-from chess_analysis.web.openings import PlayedMove
+from chess_analysis.web.notation import PlayedMove, parse_position
 
 
 class LegalMove(PlayedMove):
@@ -45,16 +45,6 @@ class PositionDescription(BaseModel):
     # Both are null when only the cache was asked and it does not hold the position.
     statistics: StatisticsTable | None
     error: ExplorerFailure | None
-
-
-def _read_fen(fen: str) -> chess.Board:
-    try:
-        board = chess.Board(fen)
-    except ValueError:
-        board = None
-    if board is None or not board.is_valid():
-        raise HTTPException(status_code=422, detail=f"Niepoprawna pozycja FEN: {fen!r}")
-    return board
 
 
 def _legal_moves(board: chess.Board) -> list[LegalMove]:
@@ -97,7 +87,7 @@ def positions_router(explorer: Explorer) -> APIRouter:
     # that wait for their turn at the explorer in the thread pool.
     @router.get("")
     async def describe_position(fen: str, cached_only: bool = False) -> PositionDescription:
-        board = _read_fen(fen)
+        board = parse_position(fen)
         statistics = failure = None
         if cached_only:
             statistics = explorer.cached(board)

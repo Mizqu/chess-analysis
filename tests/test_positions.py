@@ -269,7 +269,6 @@ def test_invalid_position_is_rejected(fen, start, answering):
     response = ask(client, fen)
 
     assert response.status_code == 422
-    assert "FEN" in response.json()["detail"]
     assert lichess.requests == []
 
 

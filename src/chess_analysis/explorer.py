@@ -20,7 +20,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
 from chess_analysis.config import ExplorerConfig
-from chess_analysis.data_files import write_json_atomically
+from chess_analysis.json_files import write_json
 
 TOKEN_VARIABLE = "LICHESS_TOKEN"
 
@@ -243,7 +243,7 @@ class Explorer:
         }
         try:
             with self._files:
-                write_json_atomically(self._entry(board), entry)
+                write_json(self._entry(board), entry)
         except OSError as error:
             raise ExplorerError(
                 f"Nie można zapisać cache explorera w {self._directory}: {error}"

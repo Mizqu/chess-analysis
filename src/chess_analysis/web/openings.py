@@ -2,16 +2,11 @@
 
 from typing import Literal
 
-import chess
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 from chess_analysis.config import Opening
-
-
-class PlayedMove(BaseModel):
-    uci: str
-    san: str
+from chess_analysis.web.notation import PlayedMove, played_moves
 
 
 class OpeningSummary(BaseModel):
@@ -28,16 +23,11 @@ class OpeningList(BaseModel):
 
 def _summarize(opening: Opening) -> OpeningSummary:
     position = opening.position()
-    replay = chess.Board()
-    moves = []
-    for move in position.move_stack:
-        moves.append(PlayedMove(uci=move.uci(), san=replay.san(move)))
-        replay.push(move)
     return OpeningSummary(
         id=opening.id,
         name=opening.name,
         color=opening.color,
-        moves=moves,
+        moves=played_moves(position.root(), position.move_stack),
         fen=position.fen(),
     )
 
