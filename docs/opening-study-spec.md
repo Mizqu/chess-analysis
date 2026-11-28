@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 ---
 
 # Nauka debiutów: specyfikacja
@@ -100,7 +100,7 @@ W każdej pozycji linii głównej, w której rusza przeciwnik:
 - Dla wyświetlanej pozycji użytkownik włącza analizę silnika z wyborem liczby linii (1-10) i głębokości (8-30). Wartości startowe pochodzą z konfiguracji.
 - Wynik: ocena z punktu widzenia białych i linie w notacji SAN.
 - Można grać dowolne legalne ruchy z wyświetlanej pozycji i wrócić do wariantu jednym przyciskiem.
-- Zmiana pozycji porzuca analizę poprzedniej.
+- Zmiana pozycji porzuca analizę poprzedniej, tak samo zmiana liczby linii, głębokości i wyłączenie analizy: przeglądarka przerywa żądanie i nie pokazuje jego wyniku, a serwer po zerwaniu żądania przerywa przeszukiwanie albo, gdy ono jeszcze czeka na silnik, nie zaczyna go. Niedokończony wynik nie trafia do cache. Analizy potrzebne do budowania repertuaru nie są przerywane.
 
 ### 4.7 Claude
 
@@ -166,7 +166,8 @@ Serwer nasłuchuje na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host
 | `GET /api/openings/{id}` | warianty, linie, błędy przeciwnika |
 | `PUT /api/openings/{id}/choices` (`fen`, `move` lub `null`) | zapis lub usunięcie wyboru i przebudowa |
 | `GET /api/positions` (`fen`, `cached_only` opcjonalnie) | legalne ruchy i statystyki explorera; z `cached_only` odpowiedź od razu, statystyki tylko z cache |
-| `POST /api/analysis` (`fen`, `depth`, `lines`) | analiza silnika |
+| `GET /api/analysis/defaults` | wartości startowe analizy: `depth`, `lines` |
+| `POST /api/analysis` (`fen`, `depth`, `lines`) | analiza silnika; zerwanie żądania ją przerywa |
 | `POST /api/practice/sessions` (`opening_id`, `variant_id` opcjonalnie) | nowe ćwiczenie |
 | `POST /api/practice/sessions/{id}/moves` (`move`) | ruch w ćwiczeniu |
 | `GET /api/openings/{id}/pgn` | eksport |

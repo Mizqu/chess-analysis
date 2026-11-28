@@ -2,7 +2,7 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, eksportu PGN i czatu z Claude'em.
+Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, eksportu PGN i czatu z Claude'em. Czat nie ma jeszcze miejsca na stronie.
 
 ## Wymagania
 
@@ -29,6 +29,15 @@ python -m chess_analysis --config config.yaml
 Potem otwórz `http://127.0.0.1:8765` (port z `server.port`). Aplikację zatrzymuje `Ctrl+C`.
 
 Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host` lub `Origin`.
+
+## Strona
+
+- **Debiuty:** `Zbuduj` buduje repertuar i pokazuje postęp; `Zbuduj ponownie` korzysta z cache, a `Odśwież dane` pobiera dane explorera od nowa. W trakcie budowania przyciski budowania i zmiany ruchu są wyłączone. Po nieudanym budowaniu zostaje poprzedni repertuar, a pod debiutem stoi przyczyna.
+- **Wariant:** ruchy przechodzi się przyciskami i strzałkami w lewo i w prawo; `Pozycja docelowa` prowadzi na koniec linii głównej. Błąd przeciwnika pokazuje na szachownicy ten ruch i linię karzącą.
+- **Szachownica:** z wyświetlanej pozycji można zagrać dowolny legalny ruch (kliknięciem albo przeciągnięciem, także z wyborem figury przy promocji); `Wróć do wariantu` wraca tam, skąd odeszło się od linii.
+- **Tabela ruchów:** pozycje z cache pojawiają się od razu. O inne strona pyta explorer dopiero, gdy pozycja zostaje na szachownicy, i zadaje jedno takie pytanie naraz.
+- **Mój ruch:** w pozycji użytkownika można zapisać dowolny legalny ruch albo przywrócić polecany; repertuar buduje się wtedy od nowa. Lista `Twoje ruchy` pokazuje wszystkie zapisane wybory, także te, przez które nie przechodzi już żadna linia.
+- **Analiza:** po włączeniu dotyczy zawsze wyświetlanej pozycji, z wybraną liczbą linii i głębokością.
 
 ## Konfiguracja
 
@@ -67,7 +76,9 @@ Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają.
 
 ## Analiza pozycji
 
-`POST /api/analysis` z polami `fen`, `depth` (8-30) i `lines` (1-10) zwraca linie Stockfisha, od najlepszej: ocenę z punktu widzenia białych (`cp` w setnych piona albo `mate`, liczbę ruchów do mata, ujemną, gdy matują czarne) oraz ruchy w UCI i SAN. Błędna pozycja daje 422, awaria silnika 503; następne żądanie uruchamia silnik ponownie.
+`POST /api/analysis` z polami `fen`, `depth` (8-30) i `lines` (1-10) zwraca linie Stockfisha, od najlepszej: ocenę z punktu widzenia białych (`cp` w setnych piona albo `mate`, liczbę ruchów do mata, ujemną, gdy matują czarne) oraz ruchy w UCI i SAN. Błędna pozycja daje 422, awaria silnika 503; następne żądanie uruchamia silnik ponownie. `GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji.
+
+Zerwanie żądania (zmiana pozycji na stronie) przerywa jego przeszukiwanie, a niedokończony wynik nie jest zapisywany. Silnik liczy jedną analizę naraz, więc w trakcie budowania repertuaru analiza czeka na swoją kolej; analizy budowania nie są przerywane.
 
 Wyniki są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
 
