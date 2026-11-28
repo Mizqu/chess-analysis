@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from chess_analysis.config import Opening
 from chess_analysis.notation import NamedMove, named_move, played_moves
+from chess_analysis.practice.progress import ProgressStore, VariantProgress
 from chess_analysis.repertoire.build_jobs import BuildJobs, BuildState
 from chess_analysis.repertoire.model import Repertoire
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
@@ -29,6 +30,8 @@ class OpeningSummary(BaseModel):
     repertoire: RepertoireSummary | None
     # Null when no build has run since the application started.
     build: BuildState | None
+    # By variant id; a variant that was never practised to its end is absent.
+    practice: dict[str, VariantProgress]
 
 
 class OpeningList(BaseModel):
@@ -65,7 +68,10 @@ def built_repertoire(store: RepertoireStore, opening: Opening) -> Repertoire:
 
 
 def openings_router(
-    openings: list[Opening], store: RepertoireStore, builds: BuildJobs
+    openings: list[Opening],
+    store: RepertoireStore,
+    builds: BuildJobs,
+    progress: ProgressStore,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/openings")
 
@@ -86,6 +92,7 @@ def openings_router(
                 coverage=repertoire.coverage,
             ),
             build=builds.state(opening.id),
+            practice=progress.load(opening.id),
         )
 
     @router.get("")
