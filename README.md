@@ -2,7 +2,7 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji.
+Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer).
 
 ## Wymagania
 
@@ -44,6 +44,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `explorer.url` | adres Lichess Opening Explorer |
 | `explorer.ratings` | przedziały rankingowe Lichess: 0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500 |
 | `explorer.speeds` | tempa: `ultraBullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence` |
+| `explorer.request_interval_seconds` | najmniejszy odstęp w sekundach między zapytaniami do explorera (więcej niż 0) |
 | `repertoire.variant_count` | liczba wariantów na debiut |
 | `repertoire.split_move` | numer ruchu, do którego drzewo się rozgałęzia |
 | `repertoire.min_move`, `repertoire.target_move` | minimalna i docelowa długość linii w ruchach; `min_move` nie większe niż `target_move` |
@@ -54,7 +55,13 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `openings` | lista debiutów: `id` (małe litery, cyfry, myślniki), `name`, `moves` (ruchy w SAN od pozycji początkowej), `color` (`white` lub `black`) |
 | `assistant.model` | model Claude'a |
 
-Token Lichess nie należy do konfiguracji: czyta się go ze zmiennej środowiskowej `LICHESS_TOKEN`. W obecnym zakresie aplikacja go nie potrzebuje.
+Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zmiennej środowiskowej `LICHESS_TOKEN` (token bez żadnych uprawnień, tworzony w ustawieniach konta Lichess). Bez tokenu aplikacja startuje i odpowiada z cache, a pytanie o nową pozycję kończy się komunikatem o tokenie.
+
+## Dane explorera
+
+Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają. Klucz wpisu obejmuje pozycję, `explorer.url`, `explorer.ratings` i `explorer.speeds`, więc po zmianie filtrów dane są pobierane od nowa. Zapytania idą po jednym; po statusie 429 aplikacja czeka 60 s i próbuje jeszcze raz.
+
+`GET /api/positions?fen=<FEN>` zwraca legalne ruchy (z pozycją po każdym) i statystyki. Z parametrem `cached_only=true` odpowiada bez zapytania do explorera, a dla pozycji spoza cache `statistics` jest puste. Błąd explorera trafia do pola `error`, a legalne ruchy są zwracane mimo niego.
 
 ## Testy
 

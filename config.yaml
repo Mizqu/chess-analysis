@@ -19,6 +19,8 @@ explorer:
   # Przedziały 1200 i 1400 z Lichess odpowiadają w przybliżeniu 1070 z chess.com (szacunek).
   ratings: [1200, 1400]
   speeds: [blitz, rapid]
+  # Najmniejszy odstęp między zapytaniami; przy 2.5 s Lichess nie zwracał 429.
+  request_interval_seconds: 2.5
 
 repertoire:
   variant_count: 5

@@ -54,6 +54,8 @@ python -m chess_analysis --config config.yaml
 
 Adres: `http://127.0.0.1:8765`
 
+Statystyki pozycji spoza cache explorera wymagają sieci i tokenu w zmiennej środowiskowej `LICHESS_TOKEN`, odczytywanej przy starcie. Bez nich aplikacja startuje i działa na danych z cache.
+
 Port pochodzi z `server.port`. Aby uruchomić aplikację z innym portem lub pustym katalogiem danych, skopiuj `config.yaml` poza repozytorium, zmień `server.port` lub `data_dir` i podaj kopię w `--config`.
 
 ## Known failures

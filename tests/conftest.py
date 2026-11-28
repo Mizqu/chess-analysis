@@ -1,7 +1,20 @@
+import json
 from pathlib import Path
 
 import pytest
 import yaml
+
+EXPLORER_FIXTURES = Path(__file__).parent / "fixtures" / "explorer"
+
+
+@pytest.fixture
+def explorer_fixture():
+    """A response captured from the explorer, by the name of its file."""
+
+    def load(name: str) -> dict:
+        return json.loads((EXPLORER_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+    return load
 
 
 @pytest.fixture
@@ -24,6 +37,7 @@ def config_data(tmp_path: Path) -> dict:
             "url": "https://explorer.lichess.org",
             "ratings": [1200, 1400],
             "speeds": ["blitz", "rapid"],
+            "request_interval_seconds": 2.5,
         },
         "repertoire": {
             "variant_count": 5,
