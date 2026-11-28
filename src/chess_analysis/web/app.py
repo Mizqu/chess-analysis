@@ -77,7 +77,7 @@ def create_app(
     app.include_router(openings_router(config.openings, repertoires, builds))
     app.include_router(builds_router(config.openings, repertoires, builds))
     app.include_router(positions_router(explorer))
-    app.include_router(analysis_router(engine))
+    app.include_router(analysis_router(engine, config.engine))
     app.include_router(chat_router(assistant, config.openings))
 
     @app.get("/")

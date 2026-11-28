@@ -1,13 +1,23 @@
-"""``POST /api/analysis``. Tests marked `engine` run the real Stockfish."""
+"""The analysis routes. Tests marked `engine` run the real Stockfish."""
 
+import json
+import socket
+import threading
+import time
+from pathlib import Path
+
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 
 from chess_analysis.config import load_config
+from chess_analysis.engine import Analysis, AnalysisAbandoned
 from chess_analysis.web.app import create_app
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 DEPTH = 8
+WAIT_SECONDS = 20
 
 BLACK_MATES_IN_ONE = "r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1"
 CHECKMATE = "R5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1"
@@ -162,3 +172,136 @@ def test_stopping_the_application_stops_the_engine(
         assert not engine_processes[0].returncode.done()
 
     assert engine_processes[0].returncode.done()
+
+
+def test_the_starting_values_come_from_the_configuration(config_data, make_client):
+    config_data["engine"].update(analysis_depth=17, analysis_lines=4)
+
+    response = make_client().get("/api/analysis/defaults")
+
+    assert response.status_code == 200
+    assert response.json() == {"depth": 17, "lines": 4}
+
+
+class WaitingEngine:
+    """A stand-in whose analysis ends when it is abandoned or the test releases it."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.abandoned = threading.Event()
+        self.released = threading.Event()
+
+    def analyse(self, board, depth, lines, abandonment) -> Analysis:
+        self.started.set()
+        deadline = time.monotonic() + WAIT_SECONDS
+        while not self.released.wait(0.01):
+            try:
+                abandonment.check()
+            except AnalysisAbandoned:
+                self.abandoned.set()
+                raise
+            assert time.monotonic() < deadline, "the analysis was neither abandoned nor released"
+        return Analysis(())
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def listen(config_data, write_config):
+    """The application on a real port, so that a reader can drop its connection."""
+    running: list[tuple[uvicorn.Server, threading.Thread]] = []
+
+    def listen() -> int:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        config_data["server"]["port"] = port
+        app = create_app(load_config(write_config(config_data)))
+        server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+        )
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        running.append((server, thread))
+        deadline = time.monotonic() + WAIT_SECONDS
+        while not server.started:
+            assert thread.is_alive() and time.monotonic() < deadline, "the server did not start"
+            time.sleep(0.01)
+        return port
+
+    yield listen
+    for server, thread in running:
+        server.should_exit = True
+        thread.join(WAIT_SECONDS)
+        assert not thread.is_alive(), "the server did not stop"
+
+
+def send_analysis_request(port: int, **change) -> socket.socket:
+    """Ask for an analysis and leave the answer unread."""
+    body = json.dumps(request(**change)).encode("utf-8")
+    head = (
+        "POST /api/analysis HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\n"
+        "Content-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "\r\n"
+    )
+    connection = socket.create_connection(("127.0.0.1", port), timeout=WAIT_SECONDS)
+    connection.sendall(head.encode("ascii") + body)
+    return connection
+
+
+def test_a_reader_who_leaves_abandons_the_analysis(listen, monkeypatch):
+    engine = WaitingEngine()
+    monkeypatch.setattr("chess_analysis.web.app.Engine", lambda settings, data_dir: engine)
+    connection = send_analysis_request(listen())
+    assert engine.started.wait(WAIT_SECONDS)
+
+    connection.close()
+
+    assert engine.abandoned.wait(WAIT_SECONDS)
+
+
+def test_a_reader_who_waits_gets_the_answer(listen, monkeypatch):
+    engine = WaitingEngine()
+    monkeypatch.setattr("chess_analysis.web.app.Engine", lambda settings, data_dir: engine)
+    with send_analysis_request(listen()) as connection:
+        assert engine.started.wait(WAIT_SECONDS)
+        assert not engine.abandoned.wait(0.5)
+
+        engine.released.set()
+        answer = connection.recv(4096)
+
+    assert answer.startswith(b"HTTP/1.1 200 ")
+    assert not engine.abandoned.is_set()
+
+
+@pytest.mark.engine
+def test_a_dropped_request_frees_the_engine_and_stores_nothing(
+    listen, config_data, stockfish_path, engine_processes
+):
+    config_data["engine"].update(path=str(stockfish_path), threads=1, hash_mb=16)
+    port = listen()
+    # Ten lines to depth 30 take one thread many minutes.
+    connection = send_analysis_request(port, depth=30, lines=10)
+    deadline = time.monotonic() + WAIT_SECONDS
+    while not engine_processes:
+        assert time.monotonic() < deadline, "the engine did not start"
+        time.sleep(0.01)
+    time.sleep(0.5)
+
+    connection.close()
+    following = httpx.post(
+        f"http://127.0.0.1:{port}/api/analysis", json=request(lines=1), timeout=WAIT_SECONDS
+    )
+
+    assert following.status_code == 200
+    assert len(following.json()["lines"]) == 1
+    stored = [
+        json.loads(path.read_text(encoding="utf-8"))["key"]
+        for path in Path(config_data["data_dir"]).rglob("*.json")
+    ]
+    assert [(key["depth"], key["lines"]) for key in stored] == [(DEPTH, 1)]
+    # The same process: it was told to stop, not killed.
+    assert len(engine_processes) == 1
