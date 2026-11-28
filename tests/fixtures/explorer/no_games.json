@@ -1,0 +1,27 @@
+{
+ "request": {
+  "url": "https://explorer.lichess.org/lichess",
+  "params": {
+   "variant": "standard",
+   "ratings": "1200,1400",
+   "speeds": "blitz,rapid",
+   "until": "2026-10",
+   "moves": 250,
+   "topGames": 0,
+   "recentGames": 0,
+   "fen": "1nbqkbn1/rpppppp1/p5r1/7p/P7/1R5P/1PPPPPP1/1NBQKBNR w K - 6 7"
+  },
+  "authorized": true
+ },
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "white": 0,
+  "draws": 0,
+  "black": 0,
+  "moves": [],
+  "recentGames": [],
+  "topGames": [],
+  "opening": null
+ }
+}

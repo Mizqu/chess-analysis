@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 ---
 
 # Nauka debiutów: specyfikacja
@@ -57,12 +57,12 @@ Reguła nie mierzy "łatwości zrozumienia". Jeśli ruch jest dla użytkownika n
 
 ### 4.2 Wybór wariantów
 
-1. Od pozycji wyjściowej drzewo rozwija się do ruchu numer `split_move`. W pozycjach przeciwnika bierze się ruchy o udziale co najmniej `min_branch_share` i liczbie partii co najmniej `min_move_games`; w pozycjach użytkownika jeden ruch według 4.1.
+1. Od pozycji wyjściowej drzewo rozwija się do ruchu numer `split_move`. W pozycjach przeciwnika bierze się ruchy o udziale co najmniej `min_branch_share` i liczbie partii co najmniej `min_move_games`; w pozycjach użytkownika jeden ruch według 4.1. Ruch przeciwnika niespełniający któregoś z tych dwóch progów kończy ścieżkę na pozycji po tym ruchu, a jego prawdopodobieństwo wlicza się do wariantu tej ścieżki. Pozycja jest rozwijana tylko wtedy, gdy prawdopodobieństwo jej ścieżki wynosi co najmniej `min_path_share`; w przeciwnym razie ścieżka kończy się na niej.
 2. Prawdopodobieństwo ścieżki to iloczyn udziałów ruchów przeciwnika.
-3. Nazwa ścieżki to najgłębsza niepusta nazwa debiutu z explorera na tej ścieżce.
+3. Nazwa ścieżki to pierwsza na niej nazwa debiutu z explorera zawierająca dwukropek; gdy takiej nie ma, najgłębsza niepusta nazwa. Nazwę pozycji nierozwiniętej daje pole `opening` ruchu, który do niej prowadzi.
 4. Klucz wariantu to nazwa obcięta przed pierwszym przecinkiem. Jeśli nie ma w niej części po dwukropku (sama rodzina debiutu) albo nazwy brak, kluczem jest rodzina i pierwszy ruch przeciwnika po pozycji wyjściowej.
 5. Prawdopodobieństwa ścieżek o tym samym kluczu się sumują. Wybierane jest `variant_count` (5) kluczy o największej sumie; przy remisie decyduje nazwa alfabetycznie.
-6. Linia główna wariantu to najbardziej prawdopodobna ścieżka grupy, przedłużona do ruchu `target_move`: przeciwnik gra najczęstszy ruch, użytkownik ruch według 4.1. Linia kończy się wcześniej, gdy w pozycji jest mniej niż `min_position_games` partii.
+6. Linia główna wariantu zaczyna się w pozycji wyjściowej. W pozycji przeciwnika brane są pod uwagę ruchy spełniające progi `min_branch_share` i `min_move_games`, pod którymi jest co najmniej jedna ścieżka wariantu niezakończona ruchem poniżej progów; wybierany jest ten z nich, pod którym ścieżki wariantu mają największą sumę prawdopodobieństw (remis: alfabetycznie UCI). W pozycji użytkownika wybierany jest ruch według 4.1. Od końca rozwiniętej ścieżki linia jest przedłużana do ruchu `target_move`: przeciwnik gra najczęstszy ruch (remis: alfabetycznie UCI), użytkownik ruch według 4.1. Linia kończy się wcześniej, gdy w pozycji jest mniej niż `min_position_games` partii. Gdy wszystkie ścieżki wariantu kończą się ruchem poniżej progów, linią główną jest jego najbardziej prawdopodobna ścieżka (remis: alfabetycznie UCI), przedłużona w ten sam sposób.
 7. Linia krótsza niż `min_move` pełnych ruchów ma oznaczenie "mało danych".
 8. Aplikacja pokazuje udział każdego wariantu i łączne pokrycie pięciu wariantów.
 
@@ -204,10 +204,12 @@ Katalog z konfiguracji (`data_dir`), pliki JSON z polem `schema_version`: repert
 | `explorer.url` | `https://explorer.lichess.org` |
 | `explorer.ratings` | `[1200, 1400]` |
 | `explorer.speeds` | `[blitz, rapid]` |
+| `explorer.request_interval_seconds` | 2.5 |
 | `repertoire.variant_count` | 5 |
 | `repertoire.split_move` | 5 |
 | `repertoire.min_move`, `repertoire.target_move` | 6, 10 |
 | `repertoire.min_branch_share` | 0.05 |
+| `repertoire.min_path_share` | 0.01 |
 | `repertoire.min_own_move_share` | 0.05 |
 | `repertoire.max_own_move_loss` | 0.03 |
 | `repertoire.min_mistake_share` | 0.03 |
@@ -226,7 +228,7 @@ Sekret: token Lichess (bez żadnych uprawnień) w zmiennej środowiskowej `LICHE
 - Python 3.12, Windows 11. Frontend: HTML, CSS i moduły ES bez frameworka, npm i budowania; biblioteki dołączone lokalnie, bez CDN.
 - Start aplikacji poniżej 3 s.
 - Ruch w przeglądaniu i ćwiczeniu: odpowiedź poniżej 200 ms.
-- Zapytania do explorera idą po jednym i są buforowane.
+- Zapytania do explorera idą po jednym, w odstępie co najmniej `explorer.request_interval_seconds`, i są buforowane.
 - Pierwsze budowanie debiutu przy wartościach startowych: cel do 10 minut (do potwierdzenia pomiarem).
 - Ponowne budowanie bez zmian: zero zapytań do explorera, zero nowych analiz silnika, poniżej 15 s.
 
@@ -257,7 +259,7 @@ Sekret: token Lichess (bez żadnych uprawnień) w zmiennej środowiskowej `LICHE
 
 | Nr | Pytanie | Rozstrzyga |
 |---|---|---|
-| O1 | Czy nazwy z explorera dają według 4.2 sensowne 5 wariantów dla obu debiutów? Czy wartości startowe progów są dobre? | zadanie T2 |
+| O1 | Czy nazwy z explorera dają według 4.2 sensowne 5 wariantów dla obu debiutów? Czy wartości startowe progów są dobre? | rozstrzygnięte 2026-11-28 (T2): 4.2 zmienione, listy wariantów obu debiutów zaakceptowane (z nazwą "Main Line" dla wariantu klasycznego Caro-Kann), progi zostają przy wartościach startowych; progów zależnych od silnika (`min_own_move_share`, `max_own_move_loss`, `min_mistake_share`, `opponent_mistake_loss`) nie sprawdzono |
 | O2 | Jak Agent SDK zachowuje się na subskrypcji: własne narzędzia, wyłączenie wbudowanych, strumień, błędy limitu? | zadanie T3 |
 | O3 | Czy chess.com zachowuje warianty i komentarze z importowanego PGN? | test dymny S7 |
 
