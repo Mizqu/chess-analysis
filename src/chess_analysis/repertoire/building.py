@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from chess_analysis.config import Opening, RepertoireConfig
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import Explorer, PositionStatistics
+from chess_analysis.notation import line_moves, named_move
 from chess_analysis.repertoire.mistakes import find_mistakes
 from chess_analysis.repertoire.model import (
     CandidateMove,
@@ -21,8 +22,6 @@ from chess_analysis.repertoire.model import (
     OwnPosition,
     Repertoire,
     Variant,
-    line_moves,
-    named_move,
     without_history,
 )
 from chess_analysis.repertoire.own_move import Recommendation, loss_of, recommend

@@ -10,7 +10,8 @@ from chess_analysis.config import RepertoireConfig
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import MoveStatistics
 from chess_analysis.move_quality import has_only_one_move, is_mistake, move_loss
-from chess_analysis.repertoire.model import Mistake, line_moves, without_history
+from chess_analysis.notation import line_moves
+from chess_analysis.repertoire.model import Mistake, without_history
 from chess_analysis.repertoire.variants import Statistics
 
 _PUNISHMENT_PLIES = 6

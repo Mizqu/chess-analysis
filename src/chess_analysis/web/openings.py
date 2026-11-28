@@ -7,10 +7,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from chess_analysis.config import Opening
+from chess_analysis.notation import NamedMove, named_move, played_moves
 from chess_analysis.repertoire.build_jobs import BuildJobs, BuildState
-from chess_analysis.repertoire.model import NamedMove, Repertoire, named_move
+from chess_analysis.repertoire.model import Repertoire
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
-from chess_analysis.web.notation import PlayedMove, played_moves
 
 
 class RepertoireSummary(BaseModel):
@@ -23,7 +23,7 @@ class OpeningSummary(BaseModel):
     id: str
     name: str
     color: Literal["white", "black"]
-    moves: list[PlayedMove]
+    moves: list[NamedMove]
     fen: str
     # Null while the opening is not built.
     repertoire: RepertoireSummary | None

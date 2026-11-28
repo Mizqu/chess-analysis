@@ -4,27 +4,20 @@ Positions are FEN, moves carry UCI and SAN. A `ply` counts the moves of a main
 line played before a position, so 0 is the starting position of the opening.
 """
 
-from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Literal
 
 import chess
 from pydantic import BaseModel, ConfigDict
+
+from chess_analysis.notation import LineMove, NamedMove
 
 
 class _Record(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
-class NamedMove(_Record):
-    uci: str
-    san: str
-
-
-class LineMove(NamedMove):
-    # The position after the move.
-    fen: str
-
-
+@dataclass(frozen=True)
 class CandidateMove(NamedMove):
     loss: float
 
@@ -84,20 +77,6 @@ class Repertoire(_Record):
     # The share of all variants together.
     coverage: float
     variants: tuple[Variant, ...]
-
-
-def named_move(board: chess.Board, move: chess.Move) -> NamedMove:
-    return NamedMove(uci=move.uci(), san=board.san(move))
-
-
-def line_moves(start: chess.Board, moves: Iterable[chess.Move]) -> tuple[LineMove, ...]:
-    """Describe `moves`, played one after another from `start`."""
-    board = start.copy(stack=False)
-    described = []
-    for move in moves:
-        san = board.san_and_push(move)
-        described.append(LineMove(uci=move.uci(), san=san, fen=board.fen()))
-    return tuple(described)
 
 
 def without_history(board: chess.Board) -> chess.Board:
