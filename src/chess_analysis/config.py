@@ -89,6 +89,7 @@ class ExplorerConfig(_Section):
     url: Annotated[str, AfterValidator(_require_http_url)]
     ratings: Annotated[list[RatingGroup], Field(min_length=1)]
     speeds: Annotated[list[Speed], Field(min_length=1)]
+    request_interval_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 
 class RepertoireConfig(_Section):

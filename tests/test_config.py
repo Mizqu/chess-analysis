@@ -16,7 +16,7 @@ REQUIRED_KEYS = """
 server server.port data_dir
 engine engine.path engine.threads engine.hash_mb engine.build_depth
 engine.analysis_depth engine.analysis_lines
-explorer explorer.url explorer.ratings explorer.speeds
+explorer explorer.url explorer.ratings explorer.speeds explorer.request_interval_seconds
 repertoire repertoire.variant_count repertoire.split_move repertoire.min_move
 repertoire.target_move repertoire.min_branch_share repertoire.min_own_move_share
 repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mistake_loss
@@ -93,6 +93,10 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("explorer.ratings", [1300]),
         ("explorer.ratings", []),
         ("explorer.speeds", "blitz"),
+        ("explorer.request_interval_seconds", 0),
+        ("explorer.request_interval_seconds", -2.5),
+        ("explorer.request_interval_seconds", "2.5"),
+        ("explorer.request_interval_seconds", float("inf")),
         ("repertoire.min_branch_share", 5),
         ("repertoire.max_own_move_loss", "0.03"),
         ("repertoire.min_move_games", None),
