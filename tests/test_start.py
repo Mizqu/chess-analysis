@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -32,9 +33,13 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def get_json_when_ready(url: str, server: subprocess.Popen) -> dict:
+def local_opener() -> urllib.request.OpenerDirector:
     # A system proxy must not intercept requests to the local server.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def get_json_when_ready(url: str, server: subprocess.Popen) -> dict:
+    opener = local_opener()
     deadline = time.monotonic() + START_TIMEOUT_SECONDS
     while True:
         assert server.poll() is None, "the server exited during start"
@@ -53,7 +58,7 @@ def test_server_listens_only_on_the_loopback_address(monkeypatch, config_data, w
 
     main(["--config", str(write_config(config_data))])
 
-    assert started == {"host": "127.0.0.1", "port": 9001}
+    assert (started["host"], started["port"]) == ("127.0.0.1", 9001)
 
 
 def test_start_command_serves_the_openings(tmp_path, config_data, write_config):
@@ -70,6 +75,43 @@ def test_start_command_serves_the_openings(tmp_path, config_data, write_config):
             server.wait(timeout=10)
 
     assert [opening["id"] for opening in listing["openings"]] == ["english", "caro-kann"]
+
+
+def test_the_application_stops_while_a_build_is_followed(tmp_path, config_data, write_config):
+    port = free_port()
+    config_data["server"]["port"] = port
+    # An explorer that accepts connections and never answers keeps the build running.
+    with socket.socket() as silent, (tmp_path / "server.log").open("w") as log:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        config_data["explorer"]["url"] = f"http://127.0.0.1:{silent.getsockname()[1]}"
+        server = subprocess.Popen(
+            command(write_config(config_data)),
+            env=environment() | {"LICHESS_TOKEN": "not-a-real-token"},
+            stdout=log,
+            stderr=log,
+            # So that Ctrl+Break reaches the server alone.
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+        try:
+            address = f"http://127.0.0.1:{port}/api/openings"
+            get_json_when_ready(address, server)
+            start = urllib.request.Request(
+                f"{address}/english/build",
+                data=b'{"refresh": false}',
+                headers={"Content-Type": "application/json"},
+            )
+            local_opener().open(start, timeout=5).close()
+            with local_opener().open(f"{address}/english/build/events", timeout=5) as events:
+                assert events.readline().rstrip() == b"event: progress"
+
+                server.send_signal(signal.CTRL_BREAK_EVENT)
+
+                server.wait(timeout=START_TIMEOUT_SECONDS)
+        finally:
+            if server.poll() is None:
+                server.kill()
+                server.wait(timeout=10)
 
 
 def test_start_with_a_missing_key_exits_with_its_name(config_data, write_config):
