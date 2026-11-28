@@ -10,6 +10,7 @@ import * as navigation from "./navigation.js"
 import {createOpeningList} from "./opening_list.js"
 import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own_move.js"
 import {createPositions} from "./positions.js"
+import {createPracticeView} from "./practice_view.js"
 import {createStatisticsTable} from "./statistics_table.js"
 import {createVariantList} from "./variant_list.js"
 
@@ -48,6 +49,16 @@ const renderOpenings = createOpeningList(section("openings"), {
 const renderVariants = createVariantList(section("variants"), {
     onSelect: (variantId) => navigate(navigation.variantPlace(
         state.repertoire, navigation.findVariant(state.repertoire, variantId))),
+    onPractise: (variantId) => practice.start(state.openingId, variantId),
+})
+// Takes the place of the study page, which would give the moves away.
+const practice = createPracticeView(section("practice"), {
+    study: document.querySelector("main"),
+    onProgress: (openingId, variantId, progress) => {
+        const entry = opening(openingId)
+        entry.practice = {...entry.practice, [variantId]: progress}
+        render()
+    },
 })
 const renderChoices = createChoiceList(section("choices"), {
     onShow: showChoice,
@@ -124,7 +135,7 @@ function render() {
     } else if (state.repertoireFailure !== null) {
         note = `Nie udało się wczytać repertuaru: ${state.repertoireFailure}`
     }
-    renderVariants(repertoire, place.variantId, note)
+    renderVariants(repertoire, place.variantId, note, opening().practice)
     renderChoices(repertoire, building)
     for (const [id, control] of Object.entries(controls)) {
         section(id).disabled = !control.enabled(place)
@@ -296,7 +307,8 @@ document.addEventListener("keydown", (event) => {
     const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
     // In a field the arrows move the cursor or change the value.
     const inField = event.target.matches("input:not([type=checkbox]), select, textarea")
-    if (control === undefined || modified || inField || state.place === null) {
+    const ignored = modified || inField || practice.active()
+    if (control === undefined || ignored || state.place === null) {
         return
     }
     event.preventDefault()

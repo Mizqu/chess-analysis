@@ -7,6 +7,7 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/chessboard.css">
     <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css">
+    <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/markers/markers.css">
     <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -66,6 +67,24 @@
             </section>
         </div>
     </main>
+    <div id="practice" hidden>
+        <div class="column board-column">
+            <section aria-label="Szachownica ćwiczenia">
+                <div data-board></div>
+            </section>
+        </div>
+        <section class="column details" aria-labelledby="practice-title">
+            <h2 id="practice-title">Ćwiczenie</h2>
+            <p data-variant></p>
+            <p data-status role="status"></p>
+            <p data-moves></p>
+            <div class="actions">
+                <button type="button" data-repeat>Ten wariant od nowa</button>
+                <button type="button" data-draw>Losowy wariant</button>
+                <button type="button" data-close>Wróć do nauki</button>
+            </div>
+        </section>
+    </div>
     <script type="module" src="/static/app.js"></script>
 </body>
 </html>

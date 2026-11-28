@@ -1,6 +1,7 @@
 // The chessboard: shows a position from one side and reports the moves played on it.
 
 import {COLOR, FEN, INPUT_EVENT_TYPE, Chessboard} from "./vendor/cm-chessboard/src/Chessboard.js"
+import {Markers} from "./vendor/cm-chessboard/src/extensions/markers/Markers.js"
 import {
     PROMOTION_DIALOG_RESULT_TYPE,
     PromotionDialog,
@@ -9,15 +10,18 @@ import {
 const ORIENTATIONS = {white: COLOR.white, black: COLOR.black}
 // Short enough for the whole move, drawn to its end, to take less than 200 ms.
 const ANIMATION_MILLISECONDS = 100
+// A highlighted square; app.css gives it its colour.
+const HIGHLIGHT = {class: "marker-highlight", slice: "markerSquare"}
 
-// `legalMoves` gives the legal moves of the shown position, `{uci, san, fen}`, and
+// `legalMoves` gives the legal moves of the shown position, objects with a `uci`, and
 // `onMove` receives the one that the user plays.
 export function createBoard(container, {legalMoves, onMove}) {
     const board = new Chessboard(container, {
         position: FEN.start,
         assetsUrl: "/static/vendor/cm-chessboard/assets/",
         style: {animationDuration: ANIMATION_MILLISECONDS},
-        extensions: [{class: PromotionDialog}],
+        // No markers of the library's own during a move: only `highlight` marks squares.
+        extensions: [{class: PromotionDialog}, {class: Markers, props: {autoMarkers: null}}],
     })
     let shown = null
     // What still has to be drawn; positions that were passed by meanwhile are skipped.
@@ -99,6 +103,18 @@ export function createBoard(container, {legalMoves, onMove}) {
                 board.getExtension(PromotionDialog).setDisplayState("hidden")
             }
             redraw()
+        },
+
+        // Takes back a move that was made on the board but not in the shown position.
+        restore: redraw,
+
+        // Highlights the squares of a move in UCI; null removes the highlight.
+        highlight(uci) {
+            board.removeMarkers()
+            if (uci !== null) {
+                board.addMarker(HIGHLIGHT, uci.slice(0, 2))
+                board.addMarker(HIGHLIGHT, uci.slice(2, 4))
+            }
         },
     }
 }

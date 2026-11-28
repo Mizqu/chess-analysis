@@ -2,8 +2,10 @@
 
 import mimetypes
 import os
+import random
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -16,6 +18,8 @@ from chess_analysis.assistant import Assistant, ClientFactory
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
+from chess_analysis.practice.progress import ProgressStore
+from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.analysis import analysis_router
@@ -25,6 +29,7 @@ from chess_analysis.web.local_only import LocalOnlyMiddleware
 from chess_analysis.web.openings import openings_router
 from chess_analysis.web.pgn import pgn_router
 from chess_analysis.web.positions import positions_router
+from chess_analysis.web.practice import practice_router
 
 _STATIC_DIR = Path(__file__).parent / "static"
 
@@ -59,6 +64,8 @@ def create_app(
         config.repertoire, config.engine.build_depth, explorer, engine, repertoires
     )
     assistant = Assistant(config, engine, explorer, create_client=claude_client)
+    progress = ProgressStore(config.data_dir)
+    practice = PracticeSessions(repertoires, progress, chance=random.Random(), today=date.today)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -75,9 +82,10 @@ def create_app(
     # The generated API documentation pages load their scripts from a CDN.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(LocalOnlyMiddleware, port=config.server.port)
-    app.include_router(openings_router(config.openings, repertoires, builds))
+    app.include_router(openings_router(config.openings, repertoires, builds, progress))
     app.include_router(builds_router(config.openings, repertoires, builds))
     app.include_router(pgn_router(config.openings, repertoires))
+    app.include_router(practice_router(config.openings, repertoires, practice))
     app.include_router(positions_router(explorer))
     app.include_router(analysis_router(engine, config.engine))
     app.include_router(chat_router(assistant, config.openings))
