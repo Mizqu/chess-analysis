@@ -2,13 +2,13 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, eksportu PGN i czatu z Claude'em. Czat nie ma jeszcze miejsca na stronie.
+Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, eksportu PGN, czatu i wyjaśnień.
 
 ## Wymagania
 
 - Windows 11, Python 3.12.
 - [Stockfish](https://stockfishchess.org/download/) dla Windows.
-- Do czatu: [Claude Code](https://code.claude.com/docs/en/setup) zalogowany na subskrypcję Claude (polecenie `claude`, potem `/login`). Bez logowania reszta aplikacji działa.
+- Do czatu i wyjaśnień wariantów: [Claude Code](https://code.claude.com/docs/en/setup) zalogowany na subskrypcję Claude (polecenie `claude`, potem `/login`). Bez logowania reszta aplikacji działa.
 
 ## Instalacja
 
@@ -38,6 +38,8 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 - **Tabela ruchów:** pozycje z cache pojawiają się od razu. O inne strona pyta explorer dopiero, gdy pozycja zostaje na szachownicy, i zadaje jedno takie pytanie naraz.
 - **Mój ruch:** w pozycji użytkownika można zapisać dowolny legalny ruch albo przywrócić polecany; repertuar buduje się wtedy od nowa. Lista `Twoje ruchy` pokazuje wszystkie zapisane wybory, także te, przez które nie przechodzi już żadna linia.
 - **Analiza:** po włączeniu dotyczy zawsze wyświetlanej pozycji, z wybraną liczbą linii i głębokością.
+- **Czat:** pytanie dotyczy wyświetlanej pozycji i pokazanego wariantu; `Enter` wysyła, `Shift+Enter` zaczyna nowy wiersz. Linia, którą pokazuje Claude, trafia od razu na szachownicę (z pierwszym ruchem) i zostaje w rozmowie jako przycisk; `Wróć do wariantu` wraca tam, skąd się na nią przeszło. Linia z odpowiedzi o innym debiucie niż wybrany czeka na kliknięcie. `Przerwij` zatrzymuje odpowiedź, a `Nowa rozmowa` czyści rozmowę.
+- **Plan wariantu:** `Wyjaśnij plan` prosi Claude'a o wyjaśnienie pokazanego wariantu; zapisane pojawia się od razu, także po przeładowaniu strony, a `Wygeneruj od nowa` zastępuje je nowym.
 
 ## Konfiguracja
 
@@ -102,7 +104,7 @@ Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/
 
 ## Eksport PGN
 
-Przycisk "Pobierz PGN" przy zbudowanym debiucie (`GET /api/openings/{id}/pgn`) pobiera plik `<id>.pgn` w UTF-8, po jednej partii na wariant. Partia prowadzi od pozycji początkowej linią główną do pozycji docelowej. Błędy przeciwnika są wariantami z komentarzem (udział i strata) i linią karzącą; błąd będący ruchem z linii głównej stoi jako wariant obok niej, a błąd w pozycji docelowej po powtórzonym ostatnim ruchu, bo wariant PGN potrzebuje ruchu, obok którego stoi. Przed zbudowaniem debiutu trasa zwraca 404. Eksport korzysta tylko z zapisanego repertuaru, więc działa bez sieci.
+Przycisk "Pobierz PGN" przy zbudowanym debiucie (`GET /api/openings/{id}/pgn`) pobiera plik `<id>.pgn` w UTF-8, po jednej partii na wariant. Partia prowadzi od pozycji początkowej linią główną do pozycji docelowej. Błędy przeciwnika są wariantami z komentarzem (udział i strata) i linią karzącą; błąd będący ruchem z linii głównej stoi jako wariant obok niej, a błąd w pozycji docelowej po powtórzonym ostatnim ruchu, bo wariant PGN potrzebuje ruchu, obok którego stoi. Zapisane wyjaśnienie Claude'a kończy partię wariantu jako komentarz. Przed zbudowaniem debiutu trasa zwraca 404. Eksport korzysta tylko z zapisanego repertuaru i zapisanych wyjaśnień, więc działa bez sieci.
 
 ## Czat z Claude'em
 
@@ -115,11 +117,17 @@ Przycisk "Pobierz PGN" przy zbudowanym debiucie (`GET /api/openings/{id}/pgn`) p
 | `error` | `kind` i `message` dla użytkownika |
 | `done` | puste; odpowiedź jest pełna |
 
-Strumień kończy się jednym zdarzeniem `done` albo `error`. Wartości `kind`: `not_logged_in`, `not_subscription`, `rate_limited`, `unreachable`, `server_error`, `too_many_steps`, `timeout`, `interrupted`, `unavailable`, `unexpected_permissions`, `failed`. Błędna pozycja, nieznany debiut i pusta wiadomość dają 422.
+Strumień kończy się jednym zdarzeniem `done` albo `error`. Wartości `kind`: `not_logged_in`, `not_subscription`, `rate_limited`, `unreachable`, `server_error`, `too_many_steps`, `timeout`, `interrupted`, `unavailable`, `unexpected_permissions`, `failed`. Błędna pozycja, nieznany debiut, wariant spoza repertuaru tego debiutu i pusta wiadomość dają 422.
 
 Rozmowa trwa do `DELETE /api/chat` albo zatrzymania aplikacji i nie jest zapisywana; po błędzie samej sesji (m.in. wygasłe logowanie) następna wiadomość zaczyna nową. Pytania są obsługiwane po jednym. Zamknięcie strumienia przez przeglądarkę przerywa odpowiedź, a rozmowa trwa dalej.
 
-Claude ma wyłącznie narzędzia `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica): bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
+Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i wariant z linią główną i błędami przeciwnika), `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica): bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
+
+## Wyjaśnienia wariantów
+
+`POST /api/openings/{id}/variants/{variant_id}/explanation` z `{"regenerate": false}` odpowiada strumieniem zdarzeń czatu. Zapisane wyjaśnienie przychodzi od razu, bez pytania do Claude'a; gdy go nie ma albo przy `true`, Claude pisze nowe (sekcje: struktura pionów, rozstawienie figur, plan na dalszą grę, błędy przeciwnika) w osobnej rozmowie, niezależnej od czatu i `DELETE /api/chat`. Zapisywana jest tylko pełna odpowiedź, tuż przed zdarzeniem `done`: przerwany strumień, błąd i pusta odpowiedź zostawiają poprzednie wyjaśnienie. Nieudany zapis kończy strumień błędem `not_saved`. Nieznany albo niezbudowany debiut i nieznany wariant dają 404.
+
+Wyjaśnienia są zapisywane w `data_dir/explanations`, razem z linią główną, której dotyczą. Gdy przebudowa zmieni linię główną, stare wyjaśnienie nie jest pokazywane ani eksportowane. `GET /api/openings/{id}` podaje aktualne wyjaśnienie w polu `explanation` wariantu.
 
 ## Testy
 
