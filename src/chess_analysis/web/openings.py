@@ -4,15 +4,15 @@ from typing import Literal
 
 import chess
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from chess_analysis.config import Opening
 from chess_analysis.notation import NamedMove, named_move, played_moves
 from chess_analysis.practice.progress import ProgressStore, VariantProgress
 from chess_analysis.repertoire.build_jobs import BuildJobs, BuildState
 from chess_analysis.repertoire.explanations import ExplanationStore
-from chess_analysis.repertoire.model import Repertoire
-from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
+from chess_analysis.repertoire.model import AssessedChoice, Repertoire
+from chess_analysis.repertoire.storage import Choice, DataFileError, RepertoireStore
 
 
 class RepertoireSummary(BaseModel):
@@ -39,17 +39,28 @@ class OpeningList(BaseModel):
     openings: list[OpeningSummary]
 
 
+class ChoiceAssessment(BaseModel):
+    loss: float
+    # The move loses more than a recommended move may.
+    warning: bool
+
+
 class SavedChoice(BaseModel):
     """The user's own move in a position, whether or not a main line passes through it."""
 
+    # With the move number of the game in which it was saved, or 1 when that is unknown.
     fen: str
     move: NamedMove
+    # Null until a build that succeeds has evaluated this move in this position.
+    assessment: ChoiceAssessment | None
 
 
 class RepertoireView(Repertoire):
     name: str
     # As saved now; the variants follow them after a build that succeeds.
     choices: list[SavedChoice]
+    # Shown as part of `choices`.
+    assessed_choices: tuple[AssessedChoice, ...] = Field(default=(), exclude=True)
 
 
 def find_opening(openings: list[Opening], opening_id: str) -> Opening:
@@ -109,15 +120,27 @@ def openings_router(
             choices = store.choices(opening.id)
         except DataFileError as error:
             raise HTTPException(500, detail=str(error)) from error
+        assessed = {(entry.position, entry.move): entry for entry in repertoire.assessed_choices}
         return RepertoireView(
             **dict(explanations.explained(repertoire)),
             name=opening.name,
-            choices=[_describe_choice(position, uci) for position, uci in choices.items()],
+            choices=[
+                _describe_choice(position, choice, assessed.get((position, choice.move)))
+                for position, choice in choices.items()
+            ],
         )
 
     return router
 
 
-def _describe_choice(position: str, uci: str) -> SavedChoice:
-    board = chess.Board(f"{position} 0 1")
-    return SavedChoice(fen=board.fen(), move=named_move(board, board.parse_uci(uci)))
+def _describe_choice(
+    position: str, choice: Choice, assessed: AssessedChoice | None
+) -> SavedChoice:
+    board = chess.Board(f"{position} 0 {choice.move_number or 1}")
+    return SavedChoice(
+        fen=board.fen(),
+        move=named_move(board, board.parse_uci(choice.move)),
+        assessment=None
+        if assessed is None
+        else ChoiceAssessment(loss=assessed.loss, warning=assessed.warning),
+    )

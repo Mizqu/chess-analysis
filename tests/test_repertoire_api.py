@@ -18,6 +18,8 @@ OWN_ADDRESS = "http://127.0.0.1:8765"
 AFTER_C4 = board_after("c4").fen()
 # The user (White) moves in it.
 OWN_POSITION = board_after("c4 e5").fen()
+# The user moves in it too, at move 3; no main line goes through it.
+OFF_LINE_POSITION = board_after("c4 e5 g3 Nc6").fen()
 
 
 class Lichess:
@@ -342,14 +344,93 @@ def test_a_choice_rebuilds_the_repertoire_and_removing_it_restores_it(serve, eng
     assert own["recommended"] == {"uci": "g2g3", "san": "g3"}
     assert changed["choices"] == [
         {
-            "fen": "rnbqkbnr/pppp1ppp/8/4p3/2P5/8/PP1PPPPP/RNBQKBNR w KQkq - 0 1",
+            "fen": "rnbqkbnr/pppp1ppp/8/4p3/2P5/8/PP1PPPPP/RNBQKBNR w KQkq - 0 2",
             "move": {"uci": "g1f3", "san": "Nf3"},
+            "assessment": {"loss": own["loss"], "warning": True},
         }
     ]
 
     assert choose(client, None, changed["choices"][0]["fen"]).status_code == 202
     assert events(client)[-1] == ("done", {})
     assert client.get("/api/openings/english").json() == recommended
+
+
+@pytest.mark.parametrize(
+    ("centipawns", "loss", "warned"), [(-20, 0.0184, False), (-200, 0.1762, True)]
+)
+def test_a_choice_off_the_main_lines_has_its_loss_and_move_number(
+    serve, engine, centipawns, loss, warned
+):
+    engine.rate("c4 e5 g3 Nc6", Nf3=centipawns)
+    first = serve(Lichess())
+    build(first)
+    recommended = first.get("/api/openings/english").json()
+
+    assert choose(first, "g1f3", OFF_LINE_POSITION).status_code == 202
+    assert events(first)[-1] == ("done", {})
+    shown = first.get("/api/openings/english").json()
+
+    [saved] = shown["choices"]
+    assert saved == {
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/2P5/6P1/PP1PPP1P/RNBQKBNR w KQkq - 0 3",
+        "move": {"uci": "g1f3", "san": "Nf3"},
+        "assessment": {"loss": pytest.approx(loss, abs=1e-4), "warning": warned},
+    }
+    assert shown["variants"] == recommended["variants"]
+    assert serve(Lichess()).get("/api/openings/english").json() == shown
+
+    assert choose(first, None, saved["fen"]).status_code == 202
+    assert events(first)[-1] == ("done", {})
+    assert first.get("/api/openings/english").json() == recommended
+
+
+def test_a_choice_has_no_assessment_until_a_build_has_evaluated_it(
+    serve, engine, monkeypatch
+):
+    client = serve(Lichess())
+    build(client)
+    choose(client, "g1f3", OFF_LINE_POSITION)
+    events(client)
+
+    # Another move in the same position, with a build that fails.
+    failing_engine(None, engine, monkeypatch)
+    choose(client, "d2d3", OFF_LINE_POSITION)
+    assert events(client)[-1][0] == "error"
+
+    [saved] = client.get("/api/openings/english").json()["choices"]
+    assert (saved["move"]["uci"], saved["assessment"]) == ("d2d3", None)
+
+
+def test_choices_and_a_repertoire_saved_by_an_earlier_version_are_shown(
+    serve, engine, configured
+):
+    engine.rate("c4 e5 g3 Nc6", Nf3=-200)
+    client = serve(Lichess())
+    build(client)
+    data_dir = Path(configured["data_dir"])
+    path = data_dir / "repertoires" / "english.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["schema_version"] = 1
+    del stored["repertoire"]["assessed_choices"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    position = board_after("c4 e5 g3 Nc6").epd()
+    (data_dir / "choices").mkdir()
+    (data_dir / "choices" / "english.json").write_text(
+        json.dumps({"schema_version": 1, "choices": {position: "g1f3"}}), encoding="utf-8"
+    )
+
+    [before] = client.get("/api/openings/english").json()["choices"]
+    assert build(client) == ("done", {})
+    [after] = client.get("/api/openings/english").json()["choices"]
+
+    # The move number was not saved then.
+    assert before == {
+        "fen": f"{position} 0 1",
+        "move": {"uci": "g1f3", "san": "Nf3"},
+        "assessment": None,
+    }
+    assert after["assessment"]["warning"] is True
+    assert after["fen"] == before["fen"]
 
 
 def test_a_choice_is_kept_for_the_next_start_of_the_application(serve, engine):
@@ -443,8 +524,11 @@ def test_a_rebuild_without_changes_needs_no_requests_and_no_new_analyses(
     configured["engine"].update(path=str(stockfish_path), threads=1, hash_mb=16, build_depth=8)
     lichess = Lichess()
     first = serve(lichess)
-    assert build(first) == ("done", {})
+    # A choice off the main lines needs an analysis of its own.
+    assert choose(first, "h2h4", OFF_LINE_POSITION).status_code == 202
+    assert events(first)[-1] == ("done", {})
     before = first.get("/api/openings/english").json()
+    assert before["choices"][0]["assessment"] is not None
     requests, processes = len(lichess.requests), len(engine_processes)
     assert (requests > 0, processes) == (True, 1)
 

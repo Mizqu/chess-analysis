@@ -91,13 +91,14 @@ class BuildJobs:
     def _run(self, opening: Opening, refresh: bool) -> None:
         error: str | None = "Budowanie zostało przerwane."
         try:
+            choices = self._store.choices(opening.id)
             repertoire = build_repertoire(
                 opening,
                 self._settings,
                 depth=self._depth,
                 explorer=self._explorer,
                 engine=self._engine,
-                choices=self._store.choices(opening.id),
+                choices={position: choice.move for position, choice in choices.items()},
                 refresh=refresh,
                 report=lambda progress: self._change(opening.id, progress=progress),
             )
