@@ -51,6 +51,71 @@ def get_json_when_ready(url: str, server: subprocess.Popen) -> dict:
             time.sleep(0.1)
 
 
+def run_python(script: str, config: Path) -> str:
+    """The last line that `script` prints in a fresh interpreter, given the configuration."""
+    finished = subprocess.run(
+        [sys.executable, "-c", script, str(config)],
+        env=environment(),
+        capture_output=True,
+        encoding="utf-8",
+        timeout=START_TIMEOUT_SECONDS,
+    )
+    assert finished.returncode == 0, finished.stderr
+    return finished.stdout.splitlines()[-1]
+
+
+# The start command with the server replaced by the requests of an opened page.
+OPEN_THE_PAGE = """\
+import sys
+import uvicorn
+from fastapi.testclient import TestClient
+from chess_analysis.__main__ import main
+
+def open_the_page(app, port, **options):
+    with TestClient(app, base_url=f"http://127.0.0.1:{port}") as client:
+        for path in ["/", "/api/analysis/defaults", "/api/openings"]:
+            client.get(path).raise_for_status()
+    print(sorted({"claude_agent_sdk", "mcp"} & set(sys.modules)))
+
+uvicorn.run = open_the_page
+main(["--config", sys.argv[1]])
+"""
+
+# The first question in an application whose Claude Code is missing.
+ASK_WITHOUT_CLAUDE_CODE = """\
+import sys
+from pathlib import Path
+from fastapi.testclient import TestClient
+from chess_analysis.config import load_config
+from chess_analysis.web.app import create_app
+
+def missing(options):
+    from claude_agent_sdk import CLINotFoundError
+    raise CLINotFoundError()
+
+app = create_app(load_config(Path(sys.argv[1])), claude_client=missing)
+with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+    response = client.post("/api/chat", json={
+        "message": "?",
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    })
+    print(response.text.replace("\\n", " "))
+"""
+
+
+def test_the_start_and_the_page_do_not_load_the_assistant_s_sdk(config_data, write_config):
+    assert run_python(OPEN_THE_PAGE, write_config(config_data)) == "[]"
+
+
+def test_the_first_question_of_a_fresh_start_reports_a_missing_claude_code(
+    config_data, write_config
+):
+    events = run_python(ASK_WITHOUT_CLAUDE_CODE, write_config(config_data))
+
+    assert events.startswith('event: error data: {"kind": "unavailable"')
+    assert "CLINotFoundError" in events
+
+
 def test_server_listens_only_on_the_loopback_address(monkeypatch, config_data, write_config):
     started = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, **options: started.update(options))

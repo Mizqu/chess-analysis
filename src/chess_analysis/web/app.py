@@ -9,7 +9,6 @@ from datetime import date
 from pathlib import Path
 
 import httpx
-from claude_agent_sdk import ClaudeSDKClient
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -46,7 +45,7 @@ def create_app(
     config: Config,
     *,
     explorer_transport: httpx.BaseTransport | None = None,
-    claude_client: ClientFactory = ClaudeSDKClient,
+    claude_client: ClientFactory | None = None,
 ) -> FastAPI:
     """Build the application.
 

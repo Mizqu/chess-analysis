@@ -1,10 +1,13 @@
 """Why an answer failed, told to the user."""
 
 from datetime import datetime
-
-from claude_agent_sdk import CLIConnectionError, RateLimitInfo, ResultMessage
+from typing import TYPE_CHECKING
 
 from chess_analysis.assistant.events import AnswerFailed
+
+# The application starts without loading the SDK, so this module does not load it.
+if TYPE_CHECKING:
+    from claude_agent_sdk import RateLimitInfo, ResultMessage
 
 NOT_LOGGED_IN = "not_logged_in"
 
@@ -54,20 +57,29 @@ def interrupted() -> AnswerFailed:
     return AnswerFailed("interrupted", "Odpowiedź została przerwana.")
 
 
+def unavailable(error: Exception) -> AnswerFailed:
+    return AnswerFailed(
+        "unavailable",
+        f"Nie można uruchomić Claude Code ({type(error).__name__}).",
+    )
+
+
 def broken(error: Exception) -> AnswerFailed:
-    """The failure behind an exception from Claude Code or from handling its messages."""
+    """The failure behind an exception from Claude Code or from handling its messages.
+
+    Needs the SDK to be loadable.
+    """
+    from claude_agent_sdk import CLIConnectionError
+
     if isinstance(error, CLIConnectionError):
-        return AnswerFailed(
-            "unavailable",
-            f"Nie można uruchomić Claude Code ({type(error).__name__}).",
-        )
+        return unavailable(error)
     return AnswerFailed(
         "failed", f"Rozmowa z Claude'em nie powiodła się ({type(error).__name__})."
     )
 
 
 def failed_turn(
-    result: ResultMessage, error: str | None, limit: RateLimitInfo | None
+    result: "ResultMessage", error: str | None, limit: "RateLimitInfo | None"
 ) -> AnswerFailed:
     """The failure of a turn that ended with `result`.
 
@@ -98,7 +110,7 @@ def failed_turn(
     return AnswerFailed("failed", f"Zapytanie do Claude'a nie powiodło się{detail}.")
 
 
-def _rate_limited(limit: RateLimitInfo | None) -> AnswerFailed:
+def _rate_limited(limit: "RateLimitInfo | None") -> AnswerFailed:
     # A short-lived 429 is reported without the type of a plan limit.
     if limit is not None and limit.status == "rejected" and limit.rate_limit_type:
         message = "Wyczerpany limit planu Claude."
