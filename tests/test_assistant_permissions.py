@@ -16,6 +16,7 @@ from chess_analysis.web.app import create_app
 OWN_ADDRESS = "http://127.0.0.1:8765"
 START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 ALLOWED_TOOLS = [
+    "mcp__chess__get_study_context",
     "mcp__chess__analyze_position",
     "mcp__chess__opening_statistics",
     "mcp__chess__show_line",
@@ -212,7 +213,7 @@ def test_a_login_made_later_is_used_by_the_next_question(start):
     "change",
     [
         {"tools": [*ALLOWED_TOOLS, "Bash"]},
-        {"tools": ALLOWED_TOOLS[:2]},
+        {"tools": ALLOWED_TOOLS[:3]},
         {"tools": None},
         {"mcp_servers": [{"name": "chess"}, {"name": "claude.ai Google Drive"}]},
         {"mcp_servers": []},

@@ -56,7 +56,7 @@ Adres: `http://127.0.0.1:8765`
 
 Statystyki pozycji spoza cache explorera wymagają sieci i tokenu w zmiennej środowiskowej `LICHESS_TOKEN`, odczytywanej przy starcie. Bez nich aplikacja startuje i działa na danych z cache.
 
-Czat (`POST /api/chat`) wymaga Claude Code zalogowanego na subskrypcję i sieci, a każde pytanie zużywa limit planu. Bez logowania aplikacja startuje, a czat zwraca zdarzenie `error`.
+Czat (`POST /api/chat`) i „Wyjaśnij plan” wymagają Claude Code zalogowanego na subskrypcję i sieci, a każde pytanie i każde nowe wyjaśnienie zużywa limit planu. Bez logowania aplikacja startuje, a oba zwracają zdarzenie `error`; zapisane wyjaśnienia są nadal widoczne.
 
 Port pochodzi z `server.port`. Aby uruchomić aplikację z innym portem lub pustym katalogiem danych, skopiuj `config.yaml` poza repozytorium, zmień `server.port` lub `data_dir` i podaj kopię w `--config`.
 

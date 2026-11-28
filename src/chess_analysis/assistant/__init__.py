@@ -9,9 +9,10 @@ from chess_analysis.assistant.events import (
     LineMove,
     ShownLine,
 )
-from chess_analysis.assistant.prompt import StudyContext
+from chess_analysis.assistant.prompt import EXPLANATION_REQUEST, StudyContext
 
 __all__ = [
+    "EXPLANATION_REQUEST",
     "Answer",
     "AnswerCompleted",
     "AnswerEvent",

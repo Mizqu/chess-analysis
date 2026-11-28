@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from chess_analysis.config import Opening
 from chess_analysis.notation import NamedMove, named_move, played_moves
 from chess_analysis.repertoire.build_jobs import BuildJobs, BuildState
+from chess_analysis.repertoire.explanations import ExplanationStore
 from chess_analysis.repertoire.model import Repertoire
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
 
@@ -65,7 +66,10 @@ def built_repertoire(store: RepertoireStore, opening: Opening) -> Repertoire:
 
 
 def openings_router(
-    openings: list[Opening], store: RepertoireStore, builds: BuildJobs
+    openings: list[Opening],
+    store: RepertoireStore,
+    explanations: ExplanationStore,
+    builds: BuildJobs,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/openings")
 
@@ -101,7 +105,7 @@ def openings_router(
         except DataFileError as error:
             raise HTTPException(500, detail=str(error)) from error
         return RepertoireView(
-            **dict(repertoire),
+            **dict(explanations.explained(repertoire)),
             name=opening.name,
             choices=[_describe_choice(position, uci) for position, uci in choices.items()],
         )

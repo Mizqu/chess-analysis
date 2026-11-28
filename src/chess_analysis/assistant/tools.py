@@ -14,16 +14,22 @@ from claude_agent_sdk import SdkMcpTool, tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from chess_analysis.assistant.events import ShownLine
+from chess_analysis.assistant.prompt import StudyContext
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Engine, EngineError, Line
 from chess_analysis.explorer import Explorer, ExplorerError, PositionStatistics
 from chess_analysis.notation import line_moves, played_moves, read_move, read_position
+from chess_analysis.repertoire.model import Variant
 
 _Fen = Annotated[str, Field(description="Pozycja w notacji FEN.")]
 
 
 class _Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class _NoInput(_Input):
+    pass
 
 
 class _AnalysisInput(_Input):
@@ -58,8 +64,19 @@ def chess_tools(
     explorer: Explorer,
     defaults: EngineConfig,
     show_line: Callable[[ShownLine], None],
+    study_context: Callable[[], StudyContext | None],
 ) -> list[SdkMcpTool]:
-    """The tools over `engine` and `explorer`; `show_line` puts a legal line on the board."""
+    """The tools over `engine` and `explorer`.
+
+    `show_line` puts a legal line on the board and `study_context` tells what the
+    user was looking at when asking the question that is being answered.
+    """
+
+    async def study(_: _NoInput) -> str:
+        context = study_context()
+        if context is None:
+            raise _Refused("Nie ma teraz pytania, którego kontekst można podać.")
+        return _json(_describe_context(context))
 
     async def analyse(request: _AnalysisInput) -> str:
         board = _position(request.fen)
@@ -94,6 +111,18 @@ def chess_tools(
         return f"Linia pokazana na szachownicy: {chess.Board(line.fen).variation_san(played)}"
 
     return [
+        _chess_tool(
+            "get_study_context",
+            "Co użytkownik widział, zadając pytanie: wyświetlana pozycja, debiut i wariant z "
+            "jego repertuaru. variant.main_line to linia główna od pozycji start_fen, z "
+            "pozycją po każdym ruchu; ostatnia z nich to pozycja docelowa. variant.mistakes "
+            "to częste błędy przeciwnika: fen (pozycja, w której można zagrać błąd), move, "
+            "share (udział ruchu, 0-1), loss (o ile spada oczekiwany wynik grającego, 0-1), "
+            "only_move (jest tylko jedna dobra odpowiedź) i punishment (linia karząca). "
+            "variant jest null, gdy pytanie nie dotyczy wariantu.",
+            _NoInput,
+            study,
+        ),
         _chess_tool(
             "analyze_position",
             "Analiza pozycji silnikiem Stockfish. Zwraca linie od najlepszej: ocenę z punktu "
@@ -170,6 +199,47 @@ def _shown_line(request: _LineInput) -> ShownLine:
         board.push(move)
         moves.append(move)
     return ShownLine(fen=start.fen(), moves=line_moves(start, moves), caption=request.caption)
+
+
+def _describe_context(context: StudyContext) -> dict:
+    opening, variant = context.opening, context.variant
+    return {
+        "position": {
+            "fen": context.board.fen(),
+            "side_to_move": chess.COLOR_NAMES[context.board.turn],
+        },
+        "opening": None
+        if opening is None
+        else {"name": opening.name, "user_color": opening.color},
+        "variant": None
+        if variant is None
+        else _describe_variant(opening.position().fen(), variant),
+    }
+
+
+def _describe_variant(start_fen: str, variant: Variant) -> dict:
+    # By ply: the position before the main line's first move, then after each move.
+    positions = [start_fen, *(move.fen for move in variant.moves)]
+    return {
+        "name": variant.name,
+        "share": round(variant.share, 4),
+        "low_data": variant.low_data,
+        "main_line": {
+            "start_fen": start_fen,
+            "moves": [{"san": move.san, "fen": move.fen} for move in variant.moves],
+        },
+        "mistakes": [
+            {
+                "fen": positions[mistake.ply],
+                "move": mistake.move.san,
+                "share": round(mistake.share, 4),
+                "loss": round(mistake.loss, 4),
+                "only_move": mistake.only_move,
+                "punishment": [reply.san for reply in mistake.punishment],
+            }
+            for mistake in variant.mistakes
+        ],
+    }
 
 
 def _describe_line(board: chess.Board, line: Line) -> dict:

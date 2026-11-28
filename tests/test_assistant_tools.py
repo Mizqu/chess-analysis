@@ -6,8 +6,11 @@ import json
 import chess
 import chess.engine
 import pytest
+from repertoire_fakes import CARO_KANN as CARO_KANN_OPENING
+from repertoire_samples import mistake, variant
 
 from chess_analysis.assistant.events import LineMove, ShownLine
+from chess_analysis.assistant.prompt import StudyContext
 from chess_analysis.assistant.tools import chess_tools
 from chess_analysis.config import load_config
 from chess_analysis.engine import Analysis, EngineError, Line
@@ -22,7 +25,9 @@ CARO_KANN = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 AFTER_D4 = "rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2"
 AFTER_D4_D5 = "rnbqkbnr/pp2pppp/2p5/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3"
 CASTLING = "4k3/8/8/8/8/8/8/4K2R w K - 0 1"
-TOOL_NAMES = ["analyze_position", "opening_statistics", "show_line"]
+TOOL_NAMES = ["get_study_context", "analyze_position", "opening_statistics", "show_line"]
+# The tools that are asked about a position.
+POSITION_TOOLS = TOOL_NAMES[1:]
 
 
 class EngineSubstitute:
@@ -65,13 +70,14 @@ def tools(config_data, write_config):
     """The tools over substitutes, with the lines that reached the board."""
     settings = load_config(write_config(config_data)).engine
 
-    def make(engine=None, explorer=None):
+    def make(engine=None, explorer=None, context=None):
         shown: list[ShownLine] = []
         made = chess_tools(
             engine or EngineSubstitute(),
             explorer or ExplorerSubstitute(),
             settings,
             shown.append,
+            lambda: context,
         )
         return {tool.name: tool for tool in made}, shown
 
@@ -86,13 +92,14 @@ def call(tool, arguments: dict) -> tuple[str, bool]:
 
 def valid_arguments(name: str) -> dict:
     return {
+        "get_study_context": {},
         "analyze_position": {"fen": CARO_KANN, "depth": 12, "lines": 2},
         "opening_statistics": {"fen": CARO_KANN},
         "show_line": {"fen": CARO_KANN, "moves": ["d4", "d5"], "caption": "Centrum"},
     }[name]
 
 
-def test_there_are_exactly_three_tools(tools):
+def test_there_are_exactly_four_tools(tools):
     made, _ = tools()
 
     assert list(made) == TOOL_NAMES
@@ -107,7 +114,8 @@ def test_a_tool_declares_the_inputs_of_the_specification(tools, name):
     fields = set(valid_arguments(name))
     assert schema["type"] == "object"
     assert set(schema["properties"]) == fields
-    assert set(schema["required"]) == fields
+    # A tool without inputs has no list of required ones.
+    assert set(schema.get("required", [])) == fields
     assert schema["additionalProperties"] is False
 
 
@@ -118,6 +126,104 @@ def test_the_analysis_tool_declares_the_allowed_ranges(tools):
 
     assert (properties["depth"]["minimum"], properties["depth"]["maximum"]) == (8, 30)
     assert (properties["lines"]["minimum"], properties["lines"]["maximum"]) == (1, 10)
+
+
+def study_context(**change) -> StudyContext:
+    """Looking at a position of a Caro-Kann variant that has two mistakes."""
+    mistakes = [
+        mistake("e4 c6", "Qh5", "d5", share=0.04, loss=0.3, opening=CARO_KANN_OPENING),
+        mistake(
+            "e4 c6 d4 d5",
+            "f3",
+            "dxe4 fxe4",
+            share=0.08,
+            loss=0.09,
+            opening=CARO_KANN_OPENING,
+        ),
+    ]
+    advance = variant("Advance", "d4 d5", *mistakes, opening=CARO_KANN_OPENING, share=0.31)
+    fields = {
+        "board": chess.Board(AFTER_D4),
+        "opening": CARO_KANN_OPENING,
+        "variant": advance,
+    }
+    return StudyContext(**(fields | change))
+
+
+def test_the_study_context_describes_the_position_and_the_variant(tools):
+    made, _ = tools(context=study_context())
+
+    answer, failed = call(made["get_study_context"], {})
+
+    assert not failed
+    assert json.loads(answer) == {
+        "position": {"fen": AFTER_D4, "side_to_move": "black"},
+        "opening": {"name": "Obrona Caro-Kann", "user_color": "black"},
+        "variant": {
+            "name": "Advance",
+            "share": 0.31,
+            "low_data": False,
+            "main_line": {
+                "start_fen": CARO_KANN,
+                "moves": [
+                    {"san": "d4", "fen": AFTER_D4},
+                    {"san": "d5", "fen": AFTER_D4_D5},
+                ],
+            },
+            "mistakes": [
+                {
+                    "fen": CARO_KANN,
+                    "move": "Qh5",
+                    "share": 0.04,
+                    "loss": 0.3,
+                    "only_move": False,
+                    "punishment": ["d5"],
+                },
+                {
+                    "fen": AFTER_D4_D5,
+                    "move": "f3",
+                    "share": 0.08,
+                    "loss": 0.09,
+                    "only_move": False,
+                    "punishment": ["dxe4", "fxe4"],
+                },
+            ],
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "opening"),
+    [
+        ({"variant": None}, {"name": "Obrona Caro-Kann", "user_color": "black"}),
+        ({"variant": None, "opening": None}, None),
+    ],
+    ids=["no variant", "no opening"],
+)
+def test_the_study_context_outside_a_variant(tools, change, opening):
+    made, _ = tools(context=study_context(**change))
+
+    answer, failed = call(made["get_study_context"], {})
+
+    assert not failed
+    assert json.loads(answer) == {
+        "position": {"fen": AFTER_D4, "side_to_move": "black"},
+        "opening": opening,
+        "variant": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("context", "arguments"),
+    [(None, {}), (study_context(), {"fen": CARO_KANN})],
+    ids=["no question", "an input"],
+)
+def test_the_study_context_cannot_be_asked_otherwise(tools, context, arguments):
+    made, _ = tools(context=context)
+
+    _, failed = call(made["get_study_context"], arguments)
+
+    assert failed
 
 
 def test_analysis_gives_white_s_view_and_san_moves(tools):
@@ -278,7 +384,7 @@ def test_a_line_without_moves_or_caption_is_refused(tools, change):
     assert shown == []
 
 
-@pytest.mark.parametrize("name", TOOL_NAMES)
+@pytest.mark.parametrize("name", POSITION_TOOLS)
 @pytest.mark.parametrize(
     "fen", ["not a position", "8/8/8/8/8/8/8/8 w - - 0 1"], ids=["text", "no kings"]
 )

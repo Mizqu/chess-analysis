@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import chess
 
 from chess_analysis.config import Opening
+from chess_analysis.repertoire.model import Variant
 
 SYSTEM_PROMPT = """\
 Jesteś trenerem debiutów szachowych w lokalnej aplikacji do nauki. Rozmawiasz z graczem \
@@ -13,6 +14,7 @@ amatorem, który widzi obok czatu szachownicę.
 Zasady:
 - Odpowiadaj po polsku.
 - Oceny pozycji, warianty (kolejne ruchy) i statystyki bierz wyłącznie z narzędzi: \
+get_study_context (wariant z repertuaru użytkownika: linia główna i błędy przeciwnika), \
 analyze_position (silnik Stockfish) i opening_statistics (partie z Lichess). Nie podawaj \
 ich z pamięci ani na wyczucie. Jeśli narzędzie zwróci błąd, powiedz o tym i nie zgaduj.
 - Gdy omawiasz konkretną linię, pokaż ją na szachownicy narzędziem show_line. Jeśli \
@@ -25,14 +27,36 @@ to, co użytkownik widzi w chwili pytania. "Ta pozycja" i "tutaj" oznaczają tę
 - Pisz zwięźle, zwykłym tekstem bez Markdown: aplikacja pokazuje go bez formatowania.
 """
 
+# Asked about a variant in a conversation of its own; the answer is saved as it is.
+EXPLANATION_REQUEST = """\
+Wyjaśnij plan tego wariantu. Linię główną i błędy przeciwnika daje get_study_context, a \
+ostatnia pozycja linii głównej to pozycja docelowa. Resztę sprawdź pozostałymi narzędziami, \
+oszczędnie: najwyżej kilka wywołań.
+
+Napisz cztery sekcje, każdą pod własnym nagłówkiem w osobnym wierszu, w tej kolejności:
+Struktura pionów
+Rozstawienie figur
+Plan na dalszą grę
+Błędy przeciwnika
+
+Pisz z punktu widzenia strony, którą gra użytkownik. Aplikacja zapisuje całą Twoją \
+odpowiedź jako wyjaśnienie wariantu i pokazuje ją później bez tej rozmowy, dlatego:
+- odpowiedzią są wyłącznie te cztery sekcje, bez wstępu, zakończenia i pytań do użytkownika;
+- przed wywołaniem narzędzi i między wywołaniami nic nie pisz;
+- nie używaj show_line, bo zapisywany jest sam tekst.
+"""
+
 
 @dataclass(frozen=True)
 class StudyContext:
-    """What the user is looking at: the position and, if any, the opening and variant."""
+    """What the user is looking at: the position and, if any, the opening and variant.
+
+    A variant comes with the opening whose repertoire holds it.
+    """
 
     board: chess.Board
     opening: Opening | None
-    variant_id: str | None
+    variant: Variant | None
 
 
 def question(message: str, context: StudyContext) -> str:
@@ -47,6 +71,6 @@ def question(message: str, context: StudyContext) -> str:
             f"Debiut: {context.opening.name} (ruchy wyjściowe: {moves}; "
             f"użytkownik gra {color})"
         )
-    if context.variant_id is not None:
-        facts.append(f"Identyfikator wariantu: {context.variant_id}")
+    if context.variant is not None:
+        facts.append(f"Wariant: {context.variant.name}")
     return "\n".join(["<kontekst_aplikacji>", *facts, "</kontekst_aplikacji>", "", message])

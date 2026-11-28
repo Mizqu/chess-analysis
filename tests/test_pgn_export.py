@@ -7,64 +7,17 @@ import chess.pgn
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from repertoire_fakes import CARO_KANN, ENGLISH, Engine, Explorer, board_after, build
+from repertoire_fakes import CARO_KANN, ENGLISH, Engine, Explorer, build
+from repertoire_samples import mistake, repertoire, variant
 
-from chess_analysis.config import Opening, load_config
-from chess_analysis.notation import LineMove, line_moves
+from chess_analysis.config import load_config
 from chess_analysis.pgn_export import repertoire_pgn
-from chess_analysis.repertoire.model import Mistake, Repertoire, Variant
+from chess_analysis.repertoire.explanations import ExplanationStore
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.app import create_app
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 KINGS = "English Opening: King's English Variation"
-
-
-def san_line(start: chess.Board, text: str) -> tuple[LineMove, ...]:
-    """The moves written in SAN, played from `start`."""
-    board = start.copy()
-    return line_moves(start, [board.push_san(san) for san in text.split()])
-
-
-def mistake(after: str, move: str, punishment: str, *, share: float, loss: float, opening=ENGLISH):
-    """A mistake in the position reached by the SAN moves `after` from the initial position."""
-    board = board_after(after)
-    [played, *reply] = san_line(board, f"{move} {punishment}")
-    return Mistake(
-        ply=board.ply() - opening.position().ply(),
-        move=played,
-        share=share,
-        games=500,
-        loss=loss,
-        only_move=False,
-        punishment=tuple(reply),
-    )
-
-
-def variant(name: str, line: str, *mistakes: Mistake, opening=ENGLISH, **changes) -> Variant:
-    fields = {
-        "id": name,
-        "name": name,
-        "share": 0.5,
-        "low_data": False,
-        "moves": san_line(opening.position(), line),
-        "own_positions": (),
-        "mistakes": mistakes,
-    }
-    return Variant(**(fields | changes))
-
-
-def repertoire(*variants: Variant, opening: Opening = ENGLISH) -> Repertoire:
-    start = opening.position()
-    return Repertoire(
-        opening_id=opening.id,
-        color=opening.color,
-        opening_moves=line_moves(start.root(), start.move_stack),
-        start_fen=start.fen(),
-        requested_variants=5,
-        coverage=1.0,
-        variants=variants,
-    )
 
 
 def read_games(text: str) -> list[chess.pgn.Game]:
@@ -266,11 +219,12 @@ def test_the_repertoire_of_an_opening_is_downloaded_as_one_file(
     client, config_data, tmp_path, opening, line
 ):
     built = repertoire(
-        variant("First", line, explanation="Źródło siły: pole d5.", opening=opening),
+        variant("First", line, opening=opening),
         variant("Second", line, opening=opening),
         opening=opening,
     )
     RepertoireStore(tmp_path / "data").save(built)
+    ExplanationStore(tmp_path / "data").save(built, built.variants[0], "Źródło siły: pole d5.")
 
     response = client.get(f"/api/openings/{opening.id}/pgn")
 
@@ -282,7 +236,11 @@ def test_the_repertoire_of_an_opening_is_downloaded_as_one_file(
         f"{opening.name} - First",
         f"{opening.name} - Second",
     ]
-    assert "Źródło siły: pole d5." in text
+    first, second = read_games(text)
+    assert first.end().comment == (
+        "Pozycja docelowa.\n\nWyjaśnienie Claude'a:\nŹródło siły: pole d5."
+    )
+    assert second.end().comment == "Pozycja docelowa."
 
 
 @pytest.mark.parametrize(("opening_id", "reason"), [("english", "zbudowany"), ("french", "french")])
