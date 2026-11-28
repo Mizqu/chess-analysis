@@ -331,3 +331,24 @@ h3 {
     width: 100%;
     text-align: left;
 }
+
+#practice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1.5rem;
+}
+
+.variant-practice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.6rem;
+    padding: 0.25rem 0.1rem 0;
+}
+
+.cm-chessboard .markers .marker.marker-highlight {
+    fill: #2e8b2e;
+    opacity: 0.5;
+}

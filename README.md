@@ -2,7 +2,7 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, eksportu PGN, czatu i wyjaśnień.
+Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, ćwiczenie wariantów, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, ćwiczenia, eksportu PGN, czatu i wyjaśnień.
 
 ## Wymagania
 
@@ -40,6 +40,17 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 - **Analiza:** po włączeniu dotyczy zawsze wyświetlanej pozycji, z wybraną liczbą linii i głębokością.
 - **Czat:** pytanie dotyczy wyświetlanej pozycji i pokazanego wariantu; `Enter` wysyła, `Shift+Enter` zaczyna nowy wiersz. Linia, którą pokazuje Claude, trafia od razu na szachownicę (z pierwszym ruchem) i zostaje w rozmowie jako przycisk; `Wróć do wariantu` wraca tam, skąd się na nią przeszło. Linia z odpowiedzi o innym debiucie niż wybrany czeka na kliknięcie. `Przerwij` zatrzymuje odpowiedź, a `Nowa rozmowa` czyści rozmowę.
 - **Plan wariantu:** `Wyjaśnij plan` prosi Claude'a o wyjaśnienie pokazanego wariantu; zapisane pojawia się od razu, także po przeładowaniu strony, a `Wygeneruj od nowa` zastępuje je nowym.
+
+## Ćwiczenie
+
+`Ćwicz` przy wariancie albo `Ćwicz losowy wariant` (częstszy wariant wypada częściej) zastępuje stronę do nauki szachownicą ćwiczenia. Aplikacja gra ruchy wyjściowe i ruchy przeciwnika z linii głównej, a swoje ruchy wykonuje się przeciąganiem albo kliknięciem. Po pierwszym błędzie w pozycji próbuje się jeszcze raz; od drugiego właściwy ruch jest podświetlony. Na końcu linii widać pozycję docelową i liczbę błędów, a przy wariancie zapisuje się liczba przejść, błędy z ostatniego i jego data (`data_dir/practice`). Ćwiczenie korzysta tylko z zapisanego repertuaru, więc działa bez sieci, Stockfisha i Claude'a.
+
+| Żądanie | Działanie |
+|---|---|
+| `POST /api/practice/sessions` z `{"opening_id": ..., "variant_id": ...}` | nowe ćwiczenie (201); bez `variant_id` wariant jest losowany według udziału; nieznany lub niezbudowany debiut i nieznany wariant dają 404 |
+| `POST /api/practice/sessions/{id}/moves` z `{"move": ...}` | ocena ruchu (UCI); nielegalny ruch daje 422 i nie liczy się jako błąd, nieznane ćwiczenie 404, zakończone 409 |
+
+Obie odpowiadają stanem ćwiczenia: zagrane ruchy, pozycja i legalne ruchy, a właściwy ruch (`hint`) dopiero po drugim błędzie w pozycji. Ćwiczenia żyją do zatrzymania aplikacji. Gdy przebudowa repertuaru zmieni linię ćwiczonego wariantu, następny ruch daje 409 i ćwiczenie trzeba zacząć od nowa; przebudowa, która linii nie zmienia, nie przeszkadza.
 
 ## Konfiguracja
 

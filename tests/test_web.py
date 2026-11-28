@@ -34,6 +34,7 @@ def test_openings_are_listed_in_configuration_order(client):
                 "fen": "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1",
                 "repertoire": None,
                 "build": None,
+                "practice": {},
             },
             {
                 "id": "caro-kann",
@@ -43,6 +44,7 @@ def test_openings_are_listed_in_configuration_order(client):
                 "fen": "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
                 "repertoire": None,
                 "build": None,
+                "practice": {},
             },
         ]
     }
