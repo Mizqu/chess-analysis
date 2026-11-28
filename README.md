@@ -56,6 +56,12 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 
 Token Lichess nie należy do konfiguracji: czyta się go ze zmiennej środowiskowej `LICHESS_TOKEN`. W obecnym zakresie aplikacja go nie potrzebuje.
 
+## Analiza pozycji
+
+`POST /api/analysis` z polami `fen`, `depth` (8-30) i `lines` (1-10) zwraca linie Stockfisha, od najlepszej: ocenę z punktu widzenia białych (`cp` w setnych piona albo `mate`, liczbę ruchów do mata, ujemną, gdy matują czarne) oraz ruchy w UCI i SAN. Błędna pozycja daje 422, awaria silnika 503; następne żądanie uruchamia silnik ponownie.
+
+Wyniki są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
+
 ## Testy
 
 Zobacz [TESTING.md](TESTING.md).
