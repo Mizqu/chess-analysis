@@ -1,3 +1,8 @@
+html {
+    /* A scroll bar that comes and goes would resize the board, also while it is turning. */
+    scrollbar-gutter: stable;
+}
+
 body {
     margin: 0;
     padding: 1rem;

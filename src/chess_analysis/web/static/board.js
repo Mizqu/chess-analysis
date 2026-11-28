@@ -7,8 +7,8 @@ import {
 } from "./vendor/cm-chessboard/src/extensions/promotion-dialog/PromotionDialog.js"
 
 const ORIENTATIONS = {white: COLOR.white, black: COLOR.black}
-// Short, so that stepping through a line feels immediate.
-const ANIMATION_MILLISECONDS = 150
+// Short enough for the whole move, drawn to its end, to take less than 200 ms.
+const ANIMATION_MILLISECONDS = 100
 
 // `legalMoves` gives the legal moves of the shown position, `{uci, san, fen}`, and
 // `onMove` receives the one that the user plays.
@@ -65,12 +65,19 @@ export function createBoard(container, {legalMoves, onMove}) {
         if (moves.length === 0) {
             return false
         }
+        // The piece is placed at once: while the library animates a clicked move, a click
+        // elsewhere leaves it with no target square to finish on.
+        event.animate = false
         if (moves.length === 1) {
             onMove(moves[0])
         } else {
             // A promotion: one legal move for every piece that the pawn can become.
+            const asked = shown
             board.showPromotionDialog(event.squareTo, event.piece.charAt(0), (result) => {
-                if (result.type === PROMOTION_DIALOG_RESULT_TYPE.pieceSelected) {
+                // The choice counts only for the position in which it was asked for.
+                const wanted = result.type === PROMOTION_DIALOG_RESULT_TYPE.pieceSelected
+                    && shown === asked
+                if (wanted) {
                     const piece = result.piece.charAt(1)
                     onMove(moves.find((move) => move.uci.endsWith(piece)))
                 } else {
@@ -87,6 +94,10 @@ export function createBoard(container, {legalMoves, onMove}) {
                 return
             }
             shown = {orientation, fen}
+            // An open promotion question belongs to the position that was shown before.
+            if (board.isPromotionDialogShown()) {
+                board.getExtension(PromotionDialog).setDisplayState("hidden")
+            }
             redraw()
         },
     }

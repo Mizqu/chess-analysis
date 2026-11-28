@@ -49,20 +49,23 @@ export function createOwnMovePanel(section, {onChoose}) {
     return whenChanged((repertoire, fen, own, legalMoves, building, failure) => {
         section.hidden = repertoire === null || sideToMove(fen) !== repertoire.color
         if (section.hidden) {
+            container.replaceChildren()
             return
         }
         const saved = repertoire.choices.find((choice) => samePosition(choice.fen, fen)) ?? null
         const parts = own === null
             ? [element("p", "muted", "Ta pozycja nie leży na linii pokazanego wariantu.")]
             : position(own)
+        // The variants follow the saved choices only after a build that succeeds.
+        const remedy = building ? "" : " Zbuduj debiut ponownie."
         if (saved !== null && saved.move.uci !== own?.chosen?.uci) {
             const pending = own === null
                 ? ""
-                : " Repertuar jeszcze go nie uwzględnia: zbuduj debiut ponownie."
+                : ` Repertuar jeszcze go nie uwzględnia.${remedy}`
             parts.push(element("p", "notice", `Zapisany wybór: ${saved.move.san}.${pending}`))
         } else if (saved === null && own !== null && own.chosen !== null) {
-            parts.push(element("p", "notice", "Wybór jest usunięty, ale repertuar jeszcze go "
-                + "uwzględnia: zbuduj debiut ponownie."))
+            parts.push(element("p", "notice",
+                `Wybór jest usunięty, ale repertuar jeszcze go uwzględnia.${remedy}`))
         }
 
         const select = element("select", "")
@@ -113,6 +116,7 @@ export function createChoiceList(section, {onShow, onRestore}) {
     return whenChanged((repertoire, building) => {
         section.hidden = repertoire === null || repertoire.choices.length === 0
         if (section.hidden) {
+            container.replaceChildren()
             return
         }
         const items = repertoire.choices.map((choice) => {
