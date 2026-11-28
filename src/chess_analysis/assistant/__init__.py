@@ -1,0 +1,27 @@
+"""A conversation with Claude about chess positions, with the application's chess tools."""
+
+from chess_analysis.assistant.answer import Answer
+from chess_analysis.assistant.conversation import Assistant, ClientFactory
+from chess_analysis.assistant.events import (
+    AnswerCompleted,
+    AnswerEvent,
+    AnswerFailed,
+    AnswerText,
+    LineMove,
+    ShownLine,
+)
+from chess_analysis.assistant.prompt import EXPLANATION_REQUEST, StudyContext
+
+__all__ = [
+    "EXPLANATION_REQUEST",
+    "Answer",
+    "AnswerCompleted",
+    "AnswerEvent",
+    "AnswerFailed",
+    "AnswerText",
+    "Assistant",
+    "ClientFactory",
+    "LineMove",
+    "ShownLine",
+    "StudyContext",
+]

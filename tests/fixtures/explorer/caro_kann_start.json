@@ -1,0 +1,355 @@
+{
+ "request": {
+  "url": "https://explorer.lichess.org/lichess",
+  "params": {
+   "variant": "standard",
+   "ratings": "1200,1400",
+   "speeds": "blitz,rapid",
+   "until": "2026-10",
+   "moves": 250,
+   "topGames": 0,
+   "recentGames": 0,
+   "fen": "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+  },
+  "authorized": true
+ },
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "white": 30762440,
+  "draws": 2506573,
+  "black": 31876937,
+  "moves": [
+   {
+    "uci": "d2d4",
+    "san": "d4",
+    "averageRating": 1431,
+    "white": 11517505,
+    "draws": 894334,
+    "black": 11173288,
+    "game": null,
+    "opening": {
+     "eco": "B12",
+     "name": "Caro-Kann Defense"
+    }
+   },
+   {
+    "uci": "g1f3",
+    "san": "Nf3",
+    "averageRating": 1422,
+    "white": 10300502,
+    "draws": 874105,
+    "black": 10854264,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "f1c4",
+    "san": "Bc4",
+    "averageRating": 1414,
+    "white": 3082211,
+    "draws": 259256,
+    "black": 3649039,
+    "game": null,
+    "opening": {
+     "eco": "B10",
+     "name": "Caro-Kann Defense: Hillbilly Attack"
+    }
+   },
+   {
+    "uci": "b1c3",
+    "san": "Nc3",
+    "averageRating": 1417,
+    "white": 1898507,
+    "draws": 160364,
+    "black": 2030218,
+    "game": null,
+    "opening": {
+     "eco": "B10",
+     "name": "Caro-Kann Defense"
+    }
+   },
+   {
+    "uci": "f2f4",
+    "san": "f4",
+    "averageRating": 1456,
+    "white": 980520,
+    "draws": 63822,
+    "black": 969224,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "d2d3",
+    "san": "d3",
+    "averageRating": 1421,
+    "white": 721591,
+    "draws": 66194,
+    "black": 777454,
+    "game": null,
+    "opening": {
+     "eco": "B10",
+     "name": "Caro-Kann Defense: Breyer Variation"
+    }
+   },
+   {
+    "uci": "e4e5",
+    "san": "e5",
+    "averageRating": 1393,
+    "white": 461672,
+    "draws": 38298,
+    "black": 475374,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "c2c4",
+    "san": "c4",
+    "averageRating": 1439,
+    "white": 485620,
+    "draws": 36932,
+    "black": 436778,
+    "game": null,
+    "opening": {
+     "eco": "B10",
+     "name": "Caro-Kann Defense: Accelerated Panov Attack"
+    }
+   },
+   {
+    "uci": "d1f3",
+    "san": "Qf3",
+    "averageRating": 1389,
+    "white": 434235,
+    "draws": 37020,
+    "black": 480782,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "c2c3",
+    "san": "c3",
+    "averageRating": 1425,
+    "white": 239991,
+    "draws": 20117,
+    "black": 254696,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "d1h5",
+    "san": "Qh5",
+    "averageRating": 1348,
+    "white": 135352,
+    "draws": 12505,
+    "black": 187304,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g2g3",
+    "san": "g3",
+    "averageRating": 1413,
+    "white": 111319,
+    "draws": 9760,
+    "black": 118283,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b2b3",
+    "san": "b3",
+    "averageRating": 1420,
+    "white": 95935,
+    "draws": 7226,
+    "black": 102126,
+    "game": null,
+    "opening": {
+     "eco": "B10",
+     "name": "Caro-Kann Defense: Euwe Attack"
+    }
+   },
+   {
+    "uci": "f2f3",
+    "san": "f3",
+    "averageRating": 1379,
+    "white": 54576,
+    "draws": 5593,
+    "black": 74744,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "a2a3",
+    "san": "a3",
+    "averageRating": 1429,
+    "white": 53051,
+    "draws": 4262,
+    "black": 56549,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "h2h3",
+    "san": "h3",
+    "averageRating": 1423,
+    "white": 37692,
+    "draws": 3223,
+    "black": 39373,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g1e2",
+    "san": "Ne2",
+    "averageRating": 1452,
+    "white": 33674,
+    "draws": 2357,
+    "black": 33729,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "f1d3",
+    "san": "Bd3",
+    "averageRating": 1383,
+    "white": 26663,
+    "draws": 2493,
+    "black": 34514,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "f1e2",
+    "san": "Be2",
+    "averageRating": 1429,
+    "white": 26274,
+    "draws": 2399,
+    "black": 30812,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "a2a4",
+    "san": "a4",
+    "averageRating": 1411,
+    "white": 12590,
+    "draws": 1050,
+    "black": 14343,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b2b4",
+    "san": "b4",
+    "averageRating": 1359,
+    "white": 9932,
+    "draws": 1005,
+    "black": 16022,
+    "game": null,
+    "opening": {
+     "eco": "B10",
+     "name": "Caro-Kann Defense: Labahn Attack"
+    }
+   },
+   {
+    "uci": "h2h4",
+    "san": "h4",
+    "averageRating": 1402,
+    "white": 10410,
+    "draws": 887,
+    "black": 11617,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "d1e2",
+    "san": "Qe2",
+    "averageRating": 1402,
+    "white": 9476,
+    "draws": 724,
+    "black": 10999,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "d1g4",
+    "san": "Qg4",
+    "averageRating": 1347,
+    "white": 5317,
+    "draws": 672,
+    "black": 13935,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g1h3",
+    "san": "Nh3",
+    "averageRating": 1355,
+    "white": 6817,
+    "draws": 719,
+    "black": 10946,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g2g4",
+    "san": "g4",
+    "averageRating": 1375,
+    "white": 6256,
+    "draws": 628,
+    "black": 8553,
+    "game": null,
+    "opening": {
+     "eco": "B10",
+     "name": "Caro-Kann Defense: Spike Variation"
+    }
+   },
+   {
+    "uci": "e1e2",
+    "san": "Ke2",
+    "averageRating": 1403,
+    "white": 2454,
+    "draws": 286,
+    "black": 4662,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "f1b5",
+    "san": "Bb5",
+    "averageRating": 1374,
+    "white": 1165,
+    "draws": 169,
+    "black": 3635,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b1a3",
+    "san": "Na3",
+    "averageRating": 1339,
+    "white": 991,
+    "draws": 139,
+    "black": 2307,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "f1a6",
+    "san": "Ba6",
+    "averageRating": 1394,
+    "white": 142,
+    "draws": 34,
+    "black": 1367,
+    "game": null,
+    "opening": null
+   }
+  ],
+  "recentGames": [],
+  "topGames": [],
+  "opening": {
+   "eco": "B10",
+   "name": "Caro-Kann Defense"
+  }
+ }
+}

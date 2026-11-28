@@ -1,0 +1,203 @@
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from chess_analysis.config import load_config
+from chess_analysis.web.app import create_app
+
+OWN_ADDRESS = "http://127.0.0.1:8765"
+
+
+@pytest.fixture
+def app(config_data, write_config):
+    return create_app(load_config(write_config(config_data)))
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app, base_url=OWN_ADDRESS) as client:
+        yield client
+
+
+def test_openings_are_listed_in_configuration_order(client):
+    response = client.get("/api/openings")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "openings": [
+            {
+                "id": "english",
+                "name": "Partia angielska",
+                "color": "white",
+                "moves": [{"uci": "c2c4", "san": "c4"}],
+                "fen": "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1",
+                "repertoire": None,
+                "build": None,
+                "practice": {},
+            },
+            {
+                "id": "caro-kann",
+                "name": "Obrona Caro-Kann",
+                "color": "black",
+                "moves": [{"uci": "e2e4", "san": "e4"}, {"uci": "c7c6", "san": "c6"}],
+                "fen": "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+                "repertoire": None,
+                "build": None,
+                "practice": {},
+            },
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "content_type"),
+    [
+        ("/", "text/html"),
+        ("/static/app.js", "text/javascript"),
+        ("/static/app.css", "text/css"),
+        ("/static/vendor/cm-chessboard/src/Chessboard.js", "text/javascript"),
+        ("/static/vendor/cm-chessboard/assets/chessboard.css", "text/css"),
+        ("/static/vendor/cm-chessboard/assets/pieces/standard.svg", "image/svg+xml"),
+    ],
+)
+def test_page_and_its_files_are_served_locally(client, path, content_type):
+    response = client.get(path)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(content_type)
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_generated_documentation_pages_are_off(client, path):
+    assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "evil.example",
+        "evil.example:8765",
+        "127.0.0.1.evil.example:8765",
+        "127.0.0.1",
+        "127.0.0.1:9999",
+        "0.0.0.0:8765",
+        "",
+    ],
+)
+def test_foreign_host_is_rejected(client, host):
+    response = client.get("/api/openings", headers={"host": host})
+
+    assert response.status_code == 403
+    assert "openings" not in response.text
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://evil.example",
+        "http://evil.example:8765",
+        "https://127.0.0.1:8765",
+        "http://127.0.0.1:9999",
+        "http://127.0.0.1",
+        "null",
+        "",
+    ],
+)
+def test_foreign_origin_is_rejected(client, origin):
+    response = client.get("/api/openings", headers={"origin": origin})
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/"), ("GET", "/static/app.js"), ("POST", "/api/openings"), ("OPTIONS", "/absent")],
+)
+def test_rejection_covers_every_path_and_method(client, method, path):
+    response = client.request(method, path, headers={"origin": "http://evil.example"})
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"origin": OWN_ADDRESS},
+        {"host": "localhost:8765"},
+        {"host": "localhost:8765", "origin": "http://localhost:8765"},
+    ],
+)
+def test_own_address_is_accepted(client, headers):
+    assert client.get("/api/openings", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("port", "host", "status"),
+    [
+        (9001, "127.0.0.1:9001", 200),
+        (9001, "127.0.0.1:8765", 403),
+        (80, "127.0.0.1", 200),
+        (80, "evil.example", 403),
+    ],
+)
+def test_accepted_address_follows_the_configured_port(
+    port, host, status, config_data, write_config
+):
+    config_data["server"]["port"] = port
+    app = create_app(load_config(write_config(config_data)))
+
+    response = TestClient(app).get("/api/openings", headers={"host": host})
+
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [],
+        [(b"host", b"127.0.0.1:8765"), (b"host", b"evil.example")],
+        [(b"host", b"127.0.0.1:8765"), (b"origin", OWN_ADDRESS.encode()), (b"origin", b"null")],
+    ],
+)
+def test_absent_or_repeated_headers_are_rejected(app, headers):
+    # An HTTP client cannot send these requests, so the application is called directly.
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/openings",
+        "query_string": b"",
+        "headers": headers,
+    }
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(app(scope, receive, send))
+
+    assert sent[0]["status"] == 403
+
+
+def test_websocket_from_a_foreign_origin_is_closed(app):
+    sent = []
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "websocket",
+        "path": "/",
+        "headers": [(b"host", b"127.0.0.1:8765"), (b"origin", b"http://evil.example")],
+    }
+    asyncio.run(app(scope, receive, send))
+
+    assert [message["type"] for message in sent] == ["websocket.close"]
+    assert sent[0]["code"] == 1008

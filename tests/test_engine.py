@@ -1,0 +1,587 @@
+"""Position analysis. Tests marked `engine` run the real Stockfish."""
+
+import json
+import logging
+import os
+import signal
+import threading
+import time
+from pathlib import Path
+
+import chess
+import pytest
+from chess.engine import Cp
+
+from chess_analysis.config import EngineConfig
+from chess_analysis.engine import Abandonment, AnalysisAbandoned, Engine, EngineError
+from chess_analysis.move_quality import expected_score, move_loss
+
+DEPTH = 8
+# Deep enough that one thread is still searching when a test interrupts it.
+ENDLESS_DEPTH = 60
+WAIT_SECONDS = 20
+
+START = chess.STARTING_FEN
+AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+WHITE_MATES_IN_ONE = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
+BLACK_MATES_IN_ONE = "r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1"
+CHECKMATE = "R5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1"
+STALEMATE = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"
+TWO_LEGAL_MOVES = "k7/8/8/8/8/8/8/K6r w - - 0 1"
+CASTLING = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1"
+WHITE_WITHOUT_QUEEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR {turn} KQkq - 0 1"
+
+
+def settings(path: Path, **change) -> EngineConfig:
+    values = {
+        "path": str(path),
+        "threads": 1,
+        "hash_mb": 16,
+        "build_depth": DEPTH,
+        "analysis_depth": DEPTH,
+        "analysis_lines": 3,
+    }
+    return EngineConfig(**(values | change))
+
+
+def moves(*ucis: str) -> list[chess.Move]:
+    return [chess.Move.from_uci(uci) for uci in ucis]
+
+
+def first_moves(analysis) -> list[str]:
+    return [line.move.uci() for line in analysis.lines]
+
+
+@pytest.fixture
+def data_dir(tmp_path) -> Path:
+    return tmp_path / "data"
+
+
+@pytest.fixture
+def make_engine(data_dir):
+    """Engines that share one data directory and are closed after the test."""
+    made: list[Engine] = []
+
+    def make(path: Path, **change) -> Engine:
+        engine = Engine(settings(path, **change), data_dir)
+        made.append(engine)
+        return engine
+
+    yield make
+    for engine in made:
+        engine.close()
+
+
+@pytest.fixture
+def engine(make_engine, stockfish_path) -> Engine:
+    return make_engine(stockfish_path)
+
+
+@pytest.fixture
+def unusable_path(tmp_path) -> Path:
+    path = tmp_path / "not-an-engine.exe"
+    path.write_bytes(b"")
+    return path
+
+
+@pytest.fixture
+def unusable_engine(make_engine, unusable_path) -> Engine:
+    """An engine that fails whenever the answer is not already on disk."""
+    return make_engine(unusable_path)
+
+
+def kill(process) -> None:
+    os.kill(process.transport.get_pid(), signal.SIGTERM)
+    process.returncode.result(timeout=WAIT_SECONDS)
+
+
+class RunningAnalysis:
+    """An analysis in another thread that does not end by itself."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        processes: list,
+        *,
+        fen: str = START,
+        abandonment: Abandonment | None = None,
+    ) -> None:
+        self.outcome = None
+        self._thread = threading.Thread(
+            target=self._run, args=(engine, fen, abandonment), daemon=True
+        )
+        self._thread.start()
+        deadline = time.monotonic() + WAIT_SECONDS
+        while not processes:
+            assert time.monotonic() < deadline, "the engine did not start"
+            time.sleep(0.01)
+        time.sleep(0.5)
+        assert self.running(), f"the analysis ended too early: {self.outcome!r}"
+
+    def _run(self, engine: Engine, fen: str, abandonment: Abandonment | None) -> None:
+        try:
+            self.outcome = engine.analyse(chess.Board(fen), ENDLESS_DEPTH, 5, abandonment)
+        except Exception as error:
+            self.outcome = error
+
+    def running(self) -> bool:
+        return self._thread.is_alive()
+
+    def result(self):
+        self._thread.join(WAIT_SECONDS)
+        assert not self._thread.is_alive(), "the analysis did not end"
+        return self.outcome
+
+
+@pytest.mark.engine
+@pytest.mark.parametrize("fen", [START, AFTER_E4], ids=["white", "black"])
+@pytest.mark.parametrize("count", [1, 3, 10])
+def test_requested_number_of_lines_comes_best_first(engine, fen, count):
+    board = chess.Board(fen)
+
+    analysis = engine.analyse(board, DEPTH, count)
+
+    assert len(analysis.lines) == count
+    assert len(set(first_moves(analysis))) == count
+    for line in analysis.lines:
+        replay = board.copy()
+        for move in line.moves:
+            assert replay.is_legal(move)
+            replay.push(move)
+    scores = [expected_score(line.score, board.turn) for line in analysis.lines]
+    assert scores == sorted(scores, reverse=True)
+    assert board.fen() == fen
+
+
+@pytest.mark.engine
+def test_a_position_with_fewer_legal_moves_gives_a_line_for_each(engine):
+    analysis = engine.analyse(chess.Board(TWO_LEGAL_MOVES), DEPTH, 10)
+
+    assert sorted(first_moves(analysis)) == ["a1a2", "a1b2"]
+
+
+@pytest.mark.parametrize("fen", [CHECKMATE, STALEMATE], ids=["checkmate", "stalemate"])
+def test_a_finished_position_has_no_lines_and_needs_no_engine(unusable_engine, fen):
+    assert unusable_engine.analyse(chess.Board(fen), DEPTH, 3).lines == ()
+    assert unusable_engine.evaluate_moves(chess.Board(fen), DEPTH, []).lines == ()
+
+
+@pytest.mark.engine
+@pytest.mark.parametrize(
+    ("fen", "move", "mate_for_white"),
+    [(WHITE_MATES_IN_ONE, "a1a8", 1), (BLACK_MATES_IN_ONE, "a8a1", -1)],
+    ids=["white", "black"],
+)
+def test_mate_in_one_is_found(engine, fen, move, mate_for_white):
+    board = chess.Board(fen)
+
+    best = engine.analyse(board, DEPTH, 1).lines[0]
+
+    assert best.moves == tuple(moves(move))
+    assert best.score.white().mate() == mate_for_white
+    assert expected_score(best.score, board.turn) == 1.0
+
+
+@pytest.mark.engine
+@pytest.mark.parametrize("turn", ["w", "b"])
+def test_scores_read_from_white_whoever_moves(engine, turn):
+    board = chess.Board(WHITE_WITHOUT_QUEEN.format(turn=turn))
+
+    best = engine.analyse(board, DEPTH, 1).lines[0]
+
+    assert best.score.white() < Cp(-300)
+    assert expected_score(best.score, chess.BLACK) > 0.75
+
+
+@pytest.mark.engine
+@pytest.mark.parametrize(
+    ("fen", "candidates"),
+    [(START, ["g2g4", "f2f3"]), (AFTER_E4, ["g7g5", "f7f6"])],
+    ids=["white", "black"],
+)
+def test_evaluated_moves_come_with_the_best_move_in_one_analysis(engine, fen, candidates):
+    board = chess.Board(fen)
+    best = engine.analyse(board, DEPTH, 1).lines[0].move
+
+    analysis = engine.evaluate_moves(board, DEPTH, moves(*candidates))
+
+    assert sorted(first_moves(analysis)) == sorted([best.uci(), *candidates])
+    top = analysis.lines[0]
+    assert top.move.uci() not in candidates
+    for line in analysis.lines[1:]:
+        assert move_loss(top.score, line.score, board.turn) > 0.02
+
+
+@pytest.mark.engine
+def test_the_best_move_is_not_listed_twice(engine):
+    board = chess.Board(WHITE_MATES_IN_ONE)
+
+    analysis = engine.evaluate_moves(board, DEPTH, moves("a1a8", "h2h3", "h2h3"))
+
+    assert first_moves(analysis) == ["a1a8", "h2h3"]
+    assert analysis.lines[0].score.white().mate() == 1
+
+
+@pytest.mark.engine
+def test_the_best_move_alone_needs_no_second_analysis(engine, data_dir):
+    board = chess.Board(WHITE_MATES_IN_ONE)
+
+    analysis = engine.evaluate_moves(board, DEPTH, moves("a1a8"))
+
+    assert first_moves(analysis) == ["a1a8"]
+    assert analysis == engine.analyse(board, DEPTH, 1)
+    assert len(list(data_dir.rglob("*.json"))) == 1
+
+
+@pytest.mark.engine
+def test_castling_written_as_king_takes_rook_is_evaluated_as_castling(engine):
+    analysis = engine.evaluate_moves(chess.Board(CASTLING), DEPTH, moves("e1h1", "e1c1"))
+
+    assert {"e1g1", "e1c1"} <= set(first_moves(analysis))
+    assert "e1h1" not in first_moves(analysis)
+
+
+@pytest.mark.parametrize("move", ["e2e5", "e7e5", "0000"])
+def test_an_illegal_move_is_refused(unusable_engine, move):
+    with pytest.raises(ValueError, match=move):
+        unusable_engine.evaluate_moves(chess.Board(), DEPTH, moves(move))
+
+
+@pytest.mark.parametrize(
+    "fen",
+    ["8/8/8/8/8/8/8/8 w - - 0 1", "4k3/8/8/8/8/8/8/4R1K1 w - - 0 1"],
+    ids=["no kings", "side not to move in check"],
+)
+def test_an_impossible_position_is_refused_before_the_engine_sees_it(unusable_engine, fen):
+    with pytest.raises(ValueError, match="pozycja"):
+        unusable_engine.analyse(chess.Board(fen), DEPTH, 1)
+
+
+@pytest.mark.engine
+def test_depth_lines_and_settings_reach_the_engine(make_engine, stockfish_path, caplog):
+    engine = make_engine(stockfish_path, threads=2, hash_mb=32)
+
+    with caplog.at_level(logging.DEBUG, logger="chess.engine"):
+        engine.analyse(chess.Board(), 11, 4)
+
+    sent = [record.getMessage().partition(" << ")[2] for record in caplog.records]
+    assert "setoption name Threads value 2" in sent
+    assert "setoption name Hash value 32" in sent
+    assert "setoption name MultiPV value 4" in sent
+    assert "go depth 11" in sent
+
+
+@pytest.mark.engine
+def test_a_repeated_analysis_is_read_from_disk(engine, make_engine, unusable_path, data_dir):
+    board = chess.Board(AFTER_E4)
+    lines = engine.analyse(board, DEPTH, 3)
+    evaluation = engine.evaluate_moves(board, DEPTH, moves("g7g5"))
+    engine.close()
+
+    reader = make_engine(unusable_path)
+
+    assert reader.analyse(board, DEPTH, 3) == lines
+    assert reader.evaluate_moves(board, DEPTH, moves("g7g5")) == evaluation
+    stored = list(data_dir.rglob("*.json"))
+    assert len(stored) == 3  # three lines, the best move, the evaluated moves
+    assert all(json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 1 for path in stored)
+    assert not [path for path in data_dir.rglob("*") if path.is_file() and path not in stored]
+
+
+@pytest.mark.engine
+def test_a_mate_score_survives_the_disk(engine, make_engine, unusable_path):
+    board = chess.Board(BLACK_MATES_IN_ONE)
+    fresh = engine.analyse(board, DEPTH, 2)
+
+    cached = make_engine(unusable_path).analyse(board, DEPTH, 2)
+
+    assert cached == fresh
+    assert cached.lines[0].score.white().mate() == -1
+
+
+@pytest.mark.engine
+def test_requests_for_the_same_lines_share_one_cache_entry(engine, make_engine, unusable_path):
+    board = chess.Board(TWO_LEGAL_MOVES)
+    fresh = engine.analyse(board, DEPTH, 10)
+
+    assert make_engine(unusable_path).analyse(board, DEPTH, 2) == fresh
+
+
+@pytest.mark.engine
+def test_the_move_number_and_the_history_do_not_split_the_cache(
+    engine, make_engine, unusable_path
+):
+    fresh = engine.analyse(chess.Board(AFTER_E4), DEPTH, 2)
+    reader = make_engine(unusable_path)
+    played = chess.Board()
+    played.push_san("e4")
+
+    assert reader.analyse(played, DEPTH, 2) == fresh
+    assert reader.analyse(chess.Board(AFTER_E4.replace(" 0 1", " 0 7")), DEPTH, 2) == fresh
+
+
+@pytest.mark.engine
+@pytest.mark.parametrize(
+    ("fen", "depth", "count", "candidates"),
+    [
+        (START, DEPTH, 2, None),
+        (AFTER_E4, DEPTH + 1, 2, None),
+        (AFTER_E4, DEPTH, 3, None),
+        (AFTER_E4.replace(" b ", " w "), DEPTH, 2, None),
+        (AFTER_E4.replace("KQkq", "KQ"), DEPTH, 2, None),
+        (AFTER_E4.replace(" 0 1", " 40 1"), DEPTH, 2, None),
+        (AFTER_E4, DEPTH, 2, ["a7a6"]),
+    ],
+    ids=["position", "depth", "lines", "turn", "castling", "fifty-move clock", "moves"],
+)
+def test_a_different_request_is_not_served_from_the_cache(
+    engine, make_engine, unusable_path, fen, depth, count, candidates
+):
+    engine.analyse(chess.Board(AFTER_E4), DEPTH, 2)
+    engine.evaluate_moves(chess.Board(AFTER_E4), DEPTH, moves("h7h6"))
+    reader = make_engine(unusable_path)
+    board = chess.Board(fen)
+
+    with pytest.raises(EngineError):
+        if candidates is None:
+            reader.analyse(board, depth, count)
+        else:
+            reader.evaluate_moves(board, depth, moves(*candidates))
+
+
+@pytest.mark.engine
+@pytest.mark.parametrize(
+    "damage",
+    [b"{", b"\xff", b'{"schema_version": 0}'],
+    ids=["cut short", "not text", "another schema"],
+)
+def test_an_unusable_cache_file_is_replaced(engine, make_engine, unusable_path, data_dir, damage):
+    board = chess.Board(WHITE_MATES_IN_ONE)
+    engine.analyse(board, DEPTH, 1)
+    [stored] = data_dir.rglob("*.json")
+    stored.write_bytes(damage)
+
+    analysis = engine.analyse(board, DEPTH, 1)
+
+    assert first_moves(analysis) == ["a1a8"]
+    assert make_engine(unusable_path).analyse(board, DEPTH, 1) == analysis
+
+
+def test_a_program_that_is_not_an_engine_is_reported_with_its_path(unusable_engine, unusable_path):
+    with pytest.raises(EngineError) as caught:
+        unusable_engine.analyse(chess.Board(), DEPTH, 1)
+
+    assert str(unusable_path) in str(caught.value)
+
+
+@pytest.mark.engine
+def test_a_setting_the_engine_rejects_leaves_no_process(
+    make_engine, stockfish_path, engine_processes
+):
+    engine = make_engine(stockfish_path, hash_mb=10**9)
+
+    with pytest.raises(EngineError, match="Hash"):
+        engine.analyse(chess.Board(), DEPTH, 1)
+
+    assert engine_processes[0].returncode.done()
+
+
+@pytest.mark.engine
+def test_a_crash_fails_the_running_analysis_and_the_next_one_restarts(
+    engine, engine_processes, data_dir
+):
+    running = RunningAnalysis(engine, engine_processes)
+
+    kill(engine_processes[0])
+
+    assert isinstance(running.result(), EngineError)
+    assert list(data_dir.rglob("*.json")) == []
+    assert len(engine.analyse(chess.Board(), DEPTH, 2).lines) == 2
+    assert len(engine_processes) == 2
+
+
+@pytest.mark.engine
+def test_a_crash_between_analyses_is_repaired_by_the_next_one(engine, engine_processes):
+    engine.analyse(chess.Board(), DEPTH, 1)
+    kill(engine_processes[0])
+
+    assert len(engine.analyse(chess.Board(), DEPTH, 2).lines) == 2
+    assert len(engine_processes) == 2
+
+
+@pytest.mark.engine
+def test_one_process_serves_consecutive_analyses(engine, engine_processes):
+    engine.analyse(chess.Board(), DEPTH, 1)
+    engine.analyse(chess.Board(AFTER_E4), DEPTH, 1)
+
+    assert len(engine_processes) == 1
+
+
+@pytest.mark.engine
+def test_closing_ends_the_process_for_good(engine, engine_processes):
+    engine.analyse(chess.Board(), DEPTH, 1)
+
+    engine.close()
+
+    assert engine_processes[0].returncode.done()
+    with pytest.raises(EngineError):
+        engine.analyse(chess.Board(AFTER_E4), DEPTH, 1)
+    assert len(engine_processes) == 1
+    engine.close()
+
+
+@pytest.mark.engine
+def test_closing_interrupts_a_running_analysis_and_stores_nothing(
+    engine, engine_processes, data_dir
+):
+    running = RunningAnalysis(engine, engine_processes)
+
+    engine.close()
+
+    assert engine_processes[0].returncode.done()
+    assert isinstance(running.result(), EngineError)
+    assert list(data_dir.rglob("*.json")) == []
+
+
+@pytest.mark.engine
+def test_a_stored_analysis_does_not_wait_for_a_running_one(
+    engine, make_engine, stockfish_path, engine_processes
+):
+    stored = make_engine(stockfish_path).analyse(chess.Board(AFTER_E4), DEPTH, 1)
+    engine_processes.clear()
+    running = RunningAnalysis(engine, engine_processes)
+    answered = []
+    reader = threading.Thread(
+        target=lambda: answered.append(engine.analyse(chess.Board(AFTER_E4), DEPTH, 1)),
+        daemon=True,
+    )
+
+    reader.start()
+    reader.join(WAIT_SECONDS / 4)
+
+    assert answered == [stored]
+    engine.close()
+    running.result()
+
+
+@pytest.mark.engine
+def test_concurrent_requests_search_one_at_a_time_and_once_each(engine, caplog):
+    depth = 12
+    positions = [START, AFTER_E4, CASTLING, START, AFTER_E4, CASTLING]
+    found = {}
+
+    def run(index: int, fen: str) -> None:
+        found[index] = engine.analyse(chess.Board(fen), depth, 2)
+
+    threads = [threading.Thread(target=run, args=item) for item in enumerate(positions)]
+    with caplog.at_level(logging.DEBUG, logger="chess.engine"):
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(WAIT_SECONDS)
+
+    sent = [record.getMessage().partition(" << ")[2] for record in caplog.records]
+    # The engine is never told to cut a search short for the next one.
+    assert "stop" not in sent
+    assert sent.count(f"go depth {depth}") == 3
+    assert [found[index] for index in range(3)] == [found[index] for index in range(3, 6)]
+    assert all(len(analysis.lines) == 2 for analysis in found.values())
+
+
+def test_closing_an_engine_that_never_started_is_harmless(unusable_engine):
+    unusable_engine.close()
+    unusable_engine.close()
+
+    with pytest.raises(EngineError):
+        unusable_engine.analyse(chess.Board(), DEPTH, 1)
+
+
+@pytest.mark.engine
+def test_abandoning_a_running_analysis_ends_it_stores_nothing_and_keeps_the_process(
+    engine, engine_processes, data_dir
+):
+    abandonment = Abandonment()
+    running = RunningAnalysis(engine, engine_processes, abandonment=abandonment)
+
+    abandonment.abandon()
+
+    assert isinstance(running.result(), AnalysisAbandoned)
+    assert list(data_dir.rglob("*.json")) == []
+    assert not engine_processes[0].returncode.done()
+    assert len(engine.analyse(chess.Board(AFTER_E4), DEPTH, 2).lines) == 2
+    assert len(engine_processes) == 1
+
+
+@pytest.mark.engine
+def test_an_analysis_abandoned_while_it_waits_leaves_the_running_one_alone(
+    engine, engine_processes, data_dir, caplog
+):
+    # Stands for an analysis of a repertoire build, which nobody abandons.
+    building = RunningAnalysis(engine, engine_processes)
+    abandonment = Abandonment()
+    outcome = []
+
+    def browse() -> None:
+        try:
+            engine.analyse(chess.Board(AFTER_E4), DEPTH, 1, abandonment)
+        except AnalysisAbandoned as error:
+            outcome.append(error)
+
+    waiting = threading.Thread(target=browse, daemon=True)
+    with caplog.at_level(logging.DEBUG, logger="chess.engine"):
+        waiting.start()
+        waiting.join(0.5)
+        assert waiting.is_alive()
+
+        abandonment.abandon()
+        waiting.join(WAIT_SECONDS)
+
+    assert len(outcome) == 1
+    assert building.running()
+    sent = [record.getMessage().partition(" << ")[2] for record in caplog.records]
+    assert not [command for command in sent if command == "stop" or command.startswith("go ")]
+    assert list(data_dir.rglob("*.json")) == []
+    engine.close()
+    building.result()
+
+
+@pytest.mark.engine
+def test_an_analysis_that_nobody_abandons_is_not_stopped_by_another_one_s_abandonment(
+    engine, engine_processes
+):
+    abandonment = Abandonment()
+    first = RunningAnalysis(engine, engine_processes, abandonment=abandonment)
+    abandonment.abandon()
+    first.result()
+    building = RunningAnalysis(engine, engine_processes, fen=AFTER_E4)
+
+    # A late repetition must not reach the search that runs now.
+    abandonment.abandon()
+    time.sleep(0.5)
+
+    assert building.running()
+    engine.close()
+    building.result()
+
+
+def test_an_analysis_abandoned_before_it_starts_needs_no_engine(unusable_engine, data_dir):
+    abandonment = Abandonment()
+    abandonment.abandon()
+
+    with pytest.raises(AnalysisAbandoned):
+        unusable_engine.analyse(chess.Board(), DEPTH, 1, abandonment)
+
+    assert list(data_dir.rglob("*.json")) == []
+
+
+@pytest.mark.engine
+def test_abandoning_a_finished_analysis_keeps_its_stored_result(
+    engine, make_engine, unusable_path
+):
+    abandonment = Abandonment()
+    found = engine.analyse(chess.Board(), DEPTH, 2, abandonment)
+
+    abandonment.abandon()
+
+    assert make_engine(unusable_path).analyse(chess.Board(), DEPTH, 2) == found
+    assert len(engine.analyse(chess.Board(AFTER_E4), DEPTH, 1).lines) == 1

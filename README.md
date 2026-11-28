@@ -1,0 +1,152 @@
+# Nauka debiutów
+
+Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
+
+Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, ćwiczenie wariantów, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, ćwiczenia, eksportu PGN, czatu i wyjaśnień.
+
+## Wymagania
+
+- Windows 11, Python 3.12.
+- [Stockfish](https://stockfishchess.org/download/) dla Windows.
+- Do czatu i wyjaśnień wariantów: [Claude Code](https://code.claude.com/docs/en/setup) zalogowany na subskrypcję Claude (polecenie `claude`, potem `/login`). Bez logowania reszta aplikacji działa.
+
+## Instalacja
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e .
+```
+
+Ustaw w `config.yaml` co najmniej `engine.path` (plik Stockfisha) i `data_dir` (katalog poza repozytorium).
+
+## Uruchomienie
+
+```powershell
+python -m chess_analysis --config config.yaml
+```
+
+Potem otwórz `http://127.0.0.1:8765` (port z `server.port`). Aplikację zatrzymuje `Ctrl+C`.
+
+Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host` lub `Origin`.
+
+## Strona
+
+- **Debiuty:** `Zbuduj` buduje repertuar i pokazuje postęp; `Zbuduj ponownie` korzysta z cache, a `Odśwież dane` pobiera dane explorera od nowa. W trakcie budowania przyciski budowania i zmiany ruchu są wyłączone. Po nieudanym budowaniu zostaje poprzedni repertuar, a pod debiutem stoi przyczyna.
+- **Wariant:** ruchy przechodzi się przyciskami i strzałkami w lewo i w prawo; `Pozycja docelowa` prowadzi na koniec linii głównej. Błąd przeciwnika pokazuje na szachownicy ten ruch i linię karzącą.
+- **Szachownica:** z wyświetlanej pozycji można zagrać dowolny legalny ruch (kliknięciem albo przeciągnięciem, także z wyborem figury przy promocji); `Wróć do wariantu` wraca tam, skąd odeszło się od linii.
+- **Tabela ruchów:** pozycje z cache pojawiają się od razu. O inne strona pyta explorer dopiero, gdy pozycja zostaje na szachownicy, i zadaje jedno takie pytanie naraz.
+- **Mój ruch:** w pozycji użytkownika można zapisać dowolny legalny ruch albo przywrócić polecany; repertuar buduje się wtedy od nowa. Lista `Twoje ruchy` pokazuje wszystkie zapisane wybory, także te, przez które nie przechodzi już żadna linia, ze stratą każdego. Wybór, który traci więcej niż `repertoire.max_own_move_loss`, ma ostrzeżenie. Stratę liczy budowanie, więc pojawia się po jego udanym zakończeniu.
+- **Analiza:** po włączeniu dotyczy zawsze wyświetlanej pozycji, z wybraną liczbą linii i głębokością.
+- **Czat:** pytanie dotyczy wyświetlanej pozycji i pokazanego wariantu; `Enter` wysyła, `Shift+Enter` zaczyna nowy wiersz. Linia, którą pokazuje Claude, trafia od razu na szachownicę (z pierwszym ruchem) i zostaje w rozmowie jako przycisk; `Wróć do wariantu` wraca tam, skąd się na nią przeszło. Linia z odpowiedzi o innym debiucie niż wybrany czeka na kliknięcie. `Przerwij` zatrzymuje odpowiedź, a `Nowa rozmowa` czyści rozmowę.
+- **Plan wariantu:** `Wyjaśnij plan` prosi Claude'a o wyjaśnienie pokazanego wariantu; zapisane pojawia się od razu, także po przeładowaniu strony, a `Wygeneruj od nowa` zastępuje je nowym.
+
+## Ćwiczenie
+
+`Ćwicz` przy wariancie albo `Ćwicz losowy wariant` (częstszy wariant wypada częściej) zastępuje stronę do nauki szachownicą ćwiczenia. Aplikacja gra ruchy wyjściowe i ruchy przeciwnika z linii głównej, a swoje ruchy wykonuje się przeciąganiem albo kliknięciem. Po pierwszym błędzie w pozycji próbuje się jeszcze raz; od drugiego właściwy ruch jest podświetlony. Na końcu linii widać pozycję docelową i liczbę błędów, a przy wariancie zapisuje się liczba przejść, błędy z ostatniego i jego data (`data_dir/practice`). Ćwiczenie korzysta tylko z zapisanego repertuaru, więc działa bez sieci, Stockfisha i Claude'a.
+
+| Żądanie | Działanie |
+|---|---|
+| `POST /api/practice/sessions` z `{"opening_id": ..., "variant_id": ...}` | nowe ćwiczenie (201); bez `variant_id` wariant jest losowany według udziału; nieznany lub niezbudowany debiut i nieznany wariant dają 404 |
+| `POST /api/practice/sessions/{id}/moves` z `{"move": ...}` | ocena ruchu (UCI); nielegalny ruch daje 422 i nie liczy się jako błąd, nieznane ćwiczenie 404, zakończone 409 |
+
+Obie odpowiadają stanem ćwiczenia: zagrane ruchy, pozycja i legalne ruchy, a właściwy ruch (`hint`) dopiero po drugim błędzie w pozycji. Ćwiczenia żyją do zatrzymania aplikacji. Gdy przebudowa repertuaru zmieni linię ćwiczonego wariantu, następny ruch daje 409 i ćwiczenie trzeba zacząć od nowa; przebudowa, która linii nie zmienia, nie przeszkadza.
+
+## Konfiguracja
+
+Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych. Przy brakującym, nieznanym lub błędnym kluczu aplikacja nie startuje i podaje jego nazwę.
+
+| Klucz | Znaczenie |
+|---|---|
+| `server.port` | port serwera (1-65535) |
+| `data_dir` | katalog na dane aplikacji |
+| `engine.path` | plik wykonywalny Stockfisha; musi istnieć |
+| `engine.threads`, `engine.hash_mb` | wątki i pamięć silnika |
+| `engine.build_depth` | głębokość analizy przy budowaniu repertuaru |
+| `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy pozycji |
+| `explorer.url` | adres Lichess Opening Explorer |
+| `explorer.ratings` | przedziały rankingowe Lichess: 0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500 |
+| `explorer.speeds` | tempa: `ultraBullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence` |
+| `explorer.request_interval_seconds` | najmniejszy odstęp w sekundach między zapytaniami do explorera (więcej niż 0) |
+| `repertoire.variant_count` | liczba wariantów na debiut |
+| `repertoire.split_move` | numer ruchu, do którego drzewo się rozgałęzia |
+| `repertoire.min_move`, `repertoire.target_move` | minimalna i docelowa długość linii w ruchach; `min_move` nie większe niż `target_move` |
+| `repertoire.min_branch_share`, `repertoire.min_own_move_share` | minimalny udział ruchu przeciwnika i własnego (0-1) |
+| `repertoire.min_path_share` | najmniejsze prawdopodobieństwo ścieżki, przy którym pozycja jest jeszcze rozwijana (0-1) |
+| `repertoire.max_own_move_loss` | największa dopuszczalna strata własnego ruchu (0-1) |
+| `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
+| `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
+| `openings` | lista debiutów: `id` (małe litery, cyfry, myślniki), `name`, `moves` (ruchy w SAN od pozycji początkowej), `color` (`white` lub `black`) |
+| `assistant.model` | model Claude'a |
+
+Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zmiennej środowiskowej `LICHESS_TOKEN` (token bez żadnych uprawnień, tworzony w ustawieniach konta Lichess). Bez tokenu aplikacja startuje i odpowiada z cache, a pytanie o nową pozycję kończy się komunikatem o tokenie.
+
+## Dane explorera
+
+Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają. Klucz wpisu obejmuje pozycję, `explorer.url`, `explorer.ratings` i `explorer.speeds`, więc po zmianie filtrów dane są pobierane od nowa. Zapytania idą po jednym; po statusie 429 aplikacja czeka 60 s i próbuje jeszcze raz.
+
+`GET /api/positions?fen=<FEN>` zwraca legalne ruchy (z pozycją po każdym) i statystyki. Z parametrem `cached_only=true` odpowiada bez zapytania do explorera, a dla pozycji spoza cache `statistics` jest puste. Błąd explorera trafia do pola `error`, a legalne ruchy są zwracane mimo niego.
+
+## Analiza pozycji
+
+`POST /api/analysis` z polami `fen`, `depth` (8-30) i `lines` (1-10) zwraca linie Stockfisha, od najlepszej: ocenę z punktu widzenia białych (`cp` w setnych piona albo `mate`, liczbę ruchów do mata, ujemną, gdy matują czarne) oraz ruchy w UCI i SAN. Błędna pozycja daje 422, awaria silnika 503; następne żądanie uruchamia silnik ponownie. `GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji.
+
+Zerwanie żądania (zmiana pozycji na stronie) przerywa jego przeszukiwanie, a niedokończony wynik nie jest zapisywany. Silnik liczy jedną analizę naraz, więc w trakcie budowania repertuaru analiza czeka na swoją kolej; analizy budowania nie są przerywane.
+
+Wyniki są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
+
+## Repertuar
+
+Repertuar to warianty debiutu zbudowane według rozdziału 4 specyfikacji z danych explorera i analiz Stockfisha (głębokość `engine.build_depth`).
+
+| Żądanie | Działanie |
+|---|---|
+| `GET /api/openings` | debiuty; `repertoire` (puste przed zbudowaniem) i `build` (stan ostatniego budowania od startu aplikacji) |
+| `POST /api/openings/{id}/build` z `{"refresh": false}` | budowanie w tle (202); `true` pobiera dane explorera od nowa; w trakcie innego budowania 409 |
+| `GET /api/openings/{id}/build/events` | strumień SSE: `progress` (`stage`, `done`, `total`), potem `done` albo `error` (`message`); klient zamyka strumień po jednym z dwóch ostatnich |
+| `GET /api/openings/{id}` | warianty z liniami, moimi ruchami (polecany, własny wybór, straty), błędami przeciwnika i zapisanymi wyborami (`choices`: `fen`, `move`, `assessment` ze stratą `loss` i ostrzeżeniem `warning`, puste do udanego budowania z tym wyborem); przed zbudowaniem 404 |
+| `PUT /api/openings/{id}/choices` z `{"fen": ..., "move": ...}` | zapis własnego ruchu (UCI) albo jego usunięcie (`null`) i przebudowa (202) |
+
+W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `lines` i `mistakes` gotowe warianty. W wariancie `ply` to liczba ruchów linii głównej zagranych przed daną pozycją.
+
+Pierwsze budowanie debiutu trwa przy wartościach startowych kilka minut (cel: do 10), głównie przez czas silnika i odstępy między zapytaniami do explorera. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
+
+Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/choices` (osobno dla każdego debiutu, dla pozycji bez liczników ruchów, więc także przy transpozycji; obok ruchu zapisuje się numer ruchu partii, z którego strona numeruje ruchy w tej pozycji poza liniami wariantów). Wybór zapisany bez numeru, przez wcześniejszą wersję aplikacji, numeruje od 1, dopóki nie zapisze się go ponownie. Po zmianie progów w konfiguracji zbuduj debiut ponownie; po zmianie ruchów wyjściowych lub koloru stary repertuar nie jest pokazywany.
+
+## Eksport PGN
+
+Przycisk "Pobierz PGN" przy zbudowanym debiucie (`GET /api/openings/{id}/pgn`) pobiera plik `<id>.pgn` w UTF-8, po jednej partii na wariant. Partia prowadzi od pozycji początkowej linią główną do pozycji docelowej. Błędy przeciwnika są wariantami z komentarzem (udział i strata) i linią karzącą; błąd będący ruchem z linii głównej stoi jako wariant obok niej, a błąd w pozycji docelowej po powtórzonym ostatnim ruchu, bo wariant PGN potrzebuje ruchu, obok którego stoi. Zapisane wyjaśnienie Claude'a kończy partię wariantu jako komentarz. Przed zbudowaniem debiutu trasa zwraca 404. Eksport korzysta tylko z zapisanego repertuaru i zapisanych wyjaśnień, więc działa bez sieci.
+
+## Czat z Claude'em
+
+`POST /api/chat` z polami `message`, `fen` (wyświetlana pozycja) oraz opcjonalnymi `opening_id` i `variant_id` odpowiada strumieniem zdarzeń SSE. Dane każdego zdarzenia to JSON:
+
+| Zdarzenie | Dane |
+|---|---|
+| `text` | `text`: kolejny fragment odpowiedzi (zwykły tekst) |
+| `board` | linia do pokazania na szachownicy: `fen` (pozycja wyjściowa), `moves` (`uci`, `san` i `fen` po ruchu), `caption` |
+| `error` | `kind` i `message` dla użytkownika |
+| `done` | puste; odpowiedź jest pełna |
+
+Strumień kończy się jednym zdarzeniem `done` albo `error`. Wartości `kind`: `not_logged_in`, `not_subscription`, `rate_limited`, `unreachable`, `server_error`, `too_many_steps`, `timeout`, `interrupted`, `unavailable`, `unexpected_permissions`, `failed`. Błędna pozycja, nieznany debiut, wariant spoza repertuaru tego debiutu i pusta wiadomość dają 422.
+
+Rozmowa trwa do `DELETE /api/chat` albo zatrzymania aplikacji i nie jest zapisywana; po błędzie samej sesji (m.in. wygasłe logowanie) następna wiadomość zaczyna nową. Pytania są obsługiwane po jednym. Zamknięcie strumienia przez przeglądarkę przerywa odpowiedź, a rozmowa trwa dalej.
+
+Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i wariant z linią główną i błędami przeciwnika), `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica): bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
+
+## Wyjaśnienia wariantów
+
+`POST /api/openings/{id}/variants/{variant_id}/explanation` z `{"regenerate": false}` odpowiada strumieniem zdarzeń czatu. Zapisane wyjaśnienie przychodzi od razu, bez pytania do Claude'a; gdy go nie ma albo przy `true`, Claude pisze nowe (sekcje: struktura pionów, rozstawienie figur, plan na dalszą grę, błędy przeciwnika) w osobnej rozmowie, niezależnej od czatu i `DELETE /api/chat`. Zapisywana jest tylko pełna odpowiedź, tuż przed zdarzeniem `done`: przerwany strumień, błąd i pusta odpowiedź zostawiają poprzednie wyjaśnienie. Nieudany zapis kończy strumień błędem `not_saved`. Nieznany albo niezbudowany debiut i nieznany wariant dają 404.
+
+Wyjaśnienia są zapisywane w `data_dir/explanations`, razem z linią główną, której dotyczą. Gdy przebudowa zmieni linię główną, stare wyjaśnienie nie jest pokazywane ani eksportowane. `GET /api/openings/{id}` podaje aktualne wyjaśnienie w polu `explanation` wariantu.
+
+## Testy
+
+Zobacz [TESTING.md](TESTING.md).
+
+## Biblioteki dołączone
+
+`src/chess_analysis/web/static/vendor/cm-chessboard/` to [cm-chessboard](https://github.com/shaack/cm-chessboard) z paczki npm (wersja w jego `package.json`), bez plików SCSS i zestawu figur Staunty.
+
+- Kod: MIT (plik `LICENSE` w tym katalogu).
+- Figury `assets/pieces/standard.svg`: Wikimedia Commons, autorzy Cburnett i Rfc1394, zmienione przez autora biblioteki, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

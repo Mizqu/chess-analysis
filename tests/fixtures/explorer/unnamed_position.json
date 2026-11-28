@@ -1,0 +1,138 @@
+{
+ "request": {
+  "url": "https://explorer.lichess.org/lichess",
+  "params": {
+   "variant": "standard",
+   "ratings": "1200,1400",
+   "speeds": "blitz,rapid",
+   "until": "2026-10",
+   "moves": 250,
+   "topGames": 0,
+   "recentGames": 0,
+   "fen": "rnbqkbnr/2ppppp1/1p6/p6p/P1P4P/8/1P1PPPP1/RNBQKBNR w KQkq - 0 4"
+  },
+  "authorized": true
+ },
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "white": 19,
+  "draws": 20,
+  "black": 16,
+  "moves": [
+   {
+    "uci": "f2f4",
+    "san": "f4",
+    "averageRating": 1402,
+    "white": 3,
+    "draws": 6,
+    "black": 3,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "e2e4",
+    "san": "e4",
+    "averageRating": 1329,
+    "white": 3,
+    "draws": 5,
+    "black": 2,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b1c3",
+    "san": "Nc3",
+    "averageRating": 1469,
+    "white": 3,
+    "draws": 1,
+    "black": 5,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "d2d4",
+    "san": "d4",
+    "averageRating": 1323,
+    "white": 5,
+    "draws": 2,
+    "black": 2,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b2b3",
+    "san": "b3",
+    "averageRating": 1350,
+    "white": 2,
+    "draws": 3,
+    "black": 1,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g2g3",
+    "san": "g3",
+    "averageRating": 1543,
+    "white": 0,
+    "draws": 2,
+    "black": 1,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g1f3",
+    "san": "Nf3",
+    "averageRating": 1309,
+    "white": 2,
+    "draws": 0,
+    "black": 0,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "d2d3",
+    "san": "d3",
+    "averageRating": 1303,
+    "white": 1,
+    "draws": 0,
+    "black": 0,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g1h3",
+    "san": "Nh3",
+    "averageRating": 1492,
+    "white": 0,
+    "draws": 0,
+    "black": 1,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g2g4",
+    "san": "g4",
+    "averageRating": 1500,
+    "white": 0,
+    "draws": 0,
+    "black": 1,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b2b4",
+    "san": "b4",
+    "averageRating": 1174,
+    "white": 0,
+    "draws": 1,
+    "black": 0,
+    "game": null,
+    "opening": null
+   }
+  ],
+  "recentGames": [],
+  "topGames": [],
+  "opening": null
+ }
+}

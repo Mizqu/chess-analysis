@@ -1,0 +1,184 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from chess_analysis.config import ConfigError, load_config
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+
+# Positions after the opening moves of the specification (chapter 1).
+AFTER_C4 = "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1"
+AFTER_E4_C6 = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+
+# Every key of the specification, chapter 7.
+REQUIRED_KEYS = """
+server server.port data_dir
+engine engine.path engine.threads engine.hash_mb engine.build_depth
+engine.analysis_depth engine.analysis_lines
+explorer explorer.url explorer.ratings explorer.speeds explorer.request_interval_seconds
+repertoire repertoire.variant_count repertoire.split_move repertoire.min_move
+repertoire.target_move repertoire.min_branch_share repertoire.min_path_share
+repertoire.min_own_move_share
+repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mistake_loss
+repertoire.min_move_games repertoire.min_position_games
+openings openings.0.id openings.0.name openings.0.moves openings.0.color
+assistant assistant.model
+""".split()
+
+
+def locate(data: dict, key: str):
+    """Return the container and the last step of a dotted configuration key."""
+    *steps, last = [int(step) if step.isdigit() else step for step in key.split(".")]
+    for step in steps:
+        data = data[step]
+    return data, last
+
+
+def rejection(path: Path) -> str:
+    with pytest.raises(ConfigError) as caught:
+        load_config(path)
+    return str(caught.value)
+
+
+def test_valid_configuration_is_loaded(config_data, write_config):
+    config = load_config(write_config(config_data))
+
+    assert config.server.port == 8765
+    assert config.data_dir == Path(config_data["data_dir"])
+    assert config.engine.path == Path(config_data["engine"]["path"])
+    assert config.explorer.ratings == [1200, 1400]
+    assert config.repertoire.max_own_move_loss == 0.03
+    assert [(o.id, o.color, o.position().fen()) for o in config.openings] == [
+        ("english", "white", AFTER_C4),
+        ("caro-kann", "black", AFTER_E4_C6),
+    ]
+
+
+def test_repository_configuration_is_valid(config_data, write_config):
+    data = yaml.safe_load((REPOSITORY / "config.yaml").read_text(encoding="utf-8"))
+    # The Stockfish location differs between machines; the rest must be valid anywhere.
+    data["engine"]["path"] = config_data["engine"]["path"]
+
+    config = load_config(write_config(data))
+
+    assert config.server.port == 8765
+    assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
+        ("Partia angielska", "white", AFTER_C4),
+        ("Obrona Caro-Kann", "black", AFTER_E4_C6),
+    ]
+
+
+@pytest.mark.parametrize("key", REQUIRED_KEYS)
+def test_missing_key_is_named(key, config_data, write_config):
+    container, last = locate(config_data, key)
+    del container[last]
+
+    assert f"  {key}: brak klucza" in rejection(write_config(config_data))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("server", 8765),
+        ("server.port", "8765"),
+        ("server.port", 70000),
+        ("data_dir", ""),
+        ("data_dir", 5),
+        ("engine.threads", 1.5),
+        ("engine.hash_mb", 0),
+        ("engine.build_depth", True),
+        ("engine.analysis_depth", 31),
+        ("engine.analysis_lines", 11),
+        ("explorer.url", "explorer.lichess.org"),
+        ("explorer.ratings", [1300]),
+        ("explorer.ratings", []),
+        ("explorer.speeds", "blitz"),
+        ("explorer.request_interval_seconds", 0),
+        ("explorer.request_interval_seconds", -2.5),
+        ("explorer.request_interval_seconds", "2.5"),
+        ("explorer.request_interval_seconds", float("inf")),
+        ("repertoire.min_branch_share", 5),
+        ("repertoire.min_path_share", -0.01),
+        ("repertoire.max_own_move_loss", "0.03"),
+        ("repertoire.min_move_games", None),
+        ("openings", []),
+        ("openings.0.id", "Partia angielska"),
+        ("openings.0.name", ""),
+        ("openings.0.moves", []),
+        ("openings.0.moves", "c4"),
+        ("openings.0.color", "green"),
+        ("assistant.model", ""),
+    ],
+)
+def test_wrong_value_names_the_key(key, value, config_data, write_config):
+    container, last = locate(config_data, key)
+    container[last] = value
+
+    assert f"  {key}" in rejection(write_config(config_data))
+
+
+@pytest.mark.parametrize(
+    ("moves", "named_move"),
+    [
+        (["e5"], "'e5'"),
+        (["e4", "e4"], "'e4' (półruch 2)"),
+        (["e4", "xyz"], "'xyz'"),
+        (["--"], "'--'"),
+    ],
+)
+def test_illegal_opening_move_is_rejected(moves, named_move, config_data, write_config):
+    config_data["openings"][1]["moves"] = moves
+
+    message = rejection(write_config(config_data))
+
+    assert "  openings.1.moves: " in message
+    assert named_move in message
+
+
+def test_unknown_key_is_named(config_data, write_config):
+    config_data["engine"]["thread"] = 4
+
+    assert "  engine.thread: nieznany klucz" in rejection(write_config(config_data))
+
+
+def test_repeated_opening_id_is_rejected(config_data, write_config):
+    config_data["openings"][1]["id"] = "english"
+
+    message = rejection(write_config(config_data))
+
+    assert "  openings: " in message
+    assert "'english'" in message
+
+
+def test_minimum_line_longer_than_target_is_rejected(config_data, write_config):
+    config_data["repertoire"]["min_move"] = 11
+
+    message = rejection(write_config(config_data))
+
+    assert "  repertoire: " in message
+    assert "min_move" in message
+
+
+def test_missing_engine_file_is_reported_with_its_path(tmp_path, config_data, write_config):
+    absent = tmp_path / "absent-stockfish.exe"
+    config_data["engine"]["path"] = str(absent)
+
+    message = rejection(write_config(config_data))
+
+    assert "  engine.path: " in message
+    assert str(absent) in message
+
+
+def test_missing_configuration_file_is_reported(tmp_path):
+    absent = tmp_path / "absent.yaml"
+
+    assert str(absent) in rejection(absent)
+
+
+@pytest.mark.parametrize("content", [b"server: [", b"\xff\xfe\x00", b"", b"- a list\n"])
+def test_unusable_file_content_is_reported(content, tmp_path):
+    path = tmp_path / "broken.yaml"
+    path.write_bytes(content)
+
+    assert str(path) in rejection(path)

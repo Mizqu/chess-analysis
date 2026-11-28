@@ -1,0 +1,264 @@
+{
+ "request": {
+  "url": "https://explorer.lichess.org/lichess",
+  "params": {
+   "variant": "standard",
+   "ratings": "1200,1400",
+   "speeds": "blitz,rapid",
+   "until": "2026-10",
+   "moves": 250,
+   "topGames": 0,
+   "recentGames": 0,
+   "fen": "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1"
+  },
+  "authorized": true
+ },
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "white": 21568774,
+  "draws": 1610446,
+  "black": 19055452,
+  "moves": [
+   {
+    "uci": "e7e5",
+    "san": "e5",
+    "averageRating": 1420,
+    "white": 9390246,
+    "draws": 680839,
+    "black": 8246457,
+    "game": null,
+    "opening": {
+     "eco": "A20",
+     "name": "English Opening: King's English Variation"
+    }
+   },
+   {
+    "uci": "d7d5",
+    "san": "d5",
+    "averageRating": 1416,
+    "white": 2350738,
+    "draws": 170954,
+    "black": 1922694,
+    "game": null,
+    "opening": {
+     "eco": "A10",
+     "name": "English Opening: Anglo-Scandinavian Defense"
+    }
+   },
+   {
+    "uci": "g8f6",
+    "san": "Nf6",
+    "averageRating": 1452,
+    "white": 2097520,
+    "draws": 161982,
+    "black": 2004593,
+    "game": null,
+    "opening": {
+     "eco": "A15",
+     "name": "English Opening: Anglo-Indian Defense"
+    }
+   },
+   {
+    "uci": "c7c5",
+    "san": "c5",
+    "averageRating": 1434,
+    "white": 2150617,
+    "draws": 168068,
+    "black": 1878895,
+    "game": null,
+    "opening": {
+     "eco": "A30",
+     "name": "English Opening: Symmetrical Variation"
+    }
+   },
+   {
+    "uci": "e7e6",
+    "san": "e6",
+    "averageRating": 1438,
+    "white": 1846689,
+    "draws": 137217,
+    "black": 1646162,
+    "game": null,
+    "opening": {
+     "eco": "A13",
+     "name": "English Opening: Agincourt Defense"
+    }
+   },
+   {
+    "uci": "g7g6",
+    "san": "g6",
+    "averageRating": 1444,
+    "white": 988031,
+    "draws": 78955,
+    "black": 947527,
+    "game": null,
+    "opening": {
+     "eco": "A10",
+     "name": "English Opening: Great Snake Variation"
+    }
+   },
+   {
+    "uci": "c7c6",
+    "san": "c6",
+    "averageRating": 1443,
+    "white": 771153,
+    "draws": 62747,
+    "black": 736817,
+    "game": null,
+    "opening": {
+     "eco": "A11",
+     "name": "English Opening: Caro-Kann Defensive System"
+    }
+   },
+   {
+    "uci": "d7d6",
+    "san": "d6",
+    "averageRating": 1425,
+    "white": 621585,
+    "draws": 48623,
+    "black": 534853,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b7b6",
+    "san": "b6",
+    "averageRating": 1439,
+    "white": 404169,
+    "draws": 30706,
+    "black": 367992,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b8c6",
+    "san": "Nc6",
+    "averageRating": 1402,
+    "white": 380862,
+    "draws": 27551,
+    "black": 311516,
+    "game": null,
+    "opening": {
+     "eco": "A10",
+     "name": "English Opening: Anglo-Lithuanian Variation"
+    }
+   },
+   {
+    "uci": "f7f5",
+    "san": "f5",
+    "averageRating": 1441,
+    "white": 264573,
+    "draws": 18598,
+    "black": 231215,
+    "game": null,
+    "opening": {
+     "eco": "A10",
+     "name": "English Opening: Anglo-Dutch Defense"
+    }
+   },
+   {
+    "uci": "a7a6",
+    "san": "a6",
+    "averageRating": 1423,
+    "white": 72826,
+    "draws": 5762,
+    "black": 57901,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b7b5",
+    "san": "b5",
+    "averageRating": 1433,
+    "white": 55531,
+    "draws": 3925,
+    "black": 44298,
+    "game": null,
+    "opening": {
+     "eco": "A10",
+     "name": "English Opening: Jaenisch Gambit"
+    }
+   },
+   {
+    "uci": "a7a5",
+    "san": "a5",
+    "averageRating": 1396,
+    "white": 40002,
+    "draws": 4012,
+    "black": 27731,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "f7f6",
+    "san": "f6",
+    "averageRating": 1408,
+    "white": 36505,
+    "draws": 2511,
+    "black": 25548,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g7g5",
+    "san": "g5",
+    "averageRating": 1404,
+    "white": 32662,
+    "draws": 2222,
+    "black": 23752,
+    "game": null,
+    "opening": {
+     "eco": "A10",
+     "name": "English Opening: Myers Defense"
+    }
+   },
+   {
+    "uci": "h7h6",
+    "san": "h6",
+    "averageRating": 1421,
+    "white": 26993,
+    "draws": 2314,
+    "black": 21612,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "h7h5",
+    "san": "h5",
+    "averageRating": 1400,
+    "white": 26926,
+    "draws": 2398,
+    "black": 20228,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b8a6",
+    "san": "Na6",
+    "averageRating": 1341,
+    "white": 8218,
+    "draws": 798,
+    "black": 3796,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "g8h6",
+    "san": "Nh6",
+    "averageRating": 1384,
+    "white": 2928,
+    "draws": 264,
+    "black": 1865,
+    "game": null,
+    "opening": null
+   }
+  ],
+  "recentGames": [],
+  "topGames": [],
+  "opening": {
+   "eco": "A10",
+   "name": "English Opening"
+  }
+ }
+}
