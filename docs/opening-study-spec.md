@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 
 # Nauka debiutów: specyfikacja
@@ -165,7 +165,7 @@ Serwer nasłuchuje na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host
 | `GET /api/openings/{id}/build/events` | postęp (SSE: `progress`, `done`, `error`) |
 | `GET /api/openings/{id}` | warianty, linie, błędy przeciwnika |
 | `PUT /api/openings/{id}/choices` (`fen`, `move` lub `null`) | zapis lub usunięcie wyboru i przebudowa |
-| `GET /api/positions` (`fen`) | legalne ruchy i statystyki explorera |
+| `GET /api/positions` (`fen`, `cached_only` opcjonalnie) | legalne ruchy i statystyki explorera; z `cached_only` odpowiedź od razu, statystyki tylko z cache |
 | `POST /api/analysis` (`fen`, `depth`, `lines`) | analiza silnika |
 | `POST /api/practice/sessions` (`opening_id`, `variant_id` opcjonalnie) | nowe ćwiczenie |
 | `POST /api/practice/sessions/{id}/moves` (`move`) | ruch w ćwiczeniu |
@@ -227,7 +227,7 @@ Sekret: token Lichess (bez żadnych uprawnień) w zmiennej środowiskowej `LICHE
 
 - Python 3.12, Windows 11. Frontend: HTML, CSS i moduły ES bez frameworka, npm i budowania; biblioteki dołączone lokalnie, bez CDN.
 - Start aplikacji poniżej 3 s.
-- Ruch w przeglądaniu i ćwiczeniu: odpowiedź poniżej 200 ms.
+- Ruch w przeglądaniu i ćwiczeniu: odpowiedź poniżej 200 ms. Limit obejmuje szachownicę i pozycje z cache. Ruch figury odpowiada od razu, a tabela ruchów pozycji spoza cache explorera doładowuje się osobno i może trwać dłużej, bo zapytania z przeglądania też zachowują odstęp między zapytaniami do explorera.
 - Zapytania do explorera idą po jednym, w odstępie co najmniej `explorer.request_interval_seconds`, i są buforowane.
 - Pierwsze budowanie debiutu przy wartościach startowych: cel do 10 minut (do potwierdzenia pomiarem).
 - Ponowne budowanie bez zmian: zero zapytań do explorera, zero nowych analiz silnika, poniżej 15 s.
