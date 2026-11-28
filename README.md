@@ -2,7 +2,7 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru i czatu z Claude'em.
+Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, eksportu PGN i czatu z Claude'em.
 
 ## Wymagania
 
@@ -88,6 +88,10 @@ W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `li
 Pierwsze budowanie debiutu trwa przy wartościach startowych kilka minut (cel: do 10), głównie przez czas silnika i odstępy między zapytaniami do explorera. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
 
 Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/choices` (osobno dla każdego debiutu, dla pozycji bez liczników ruchów, więc także przy transpozycji). Po zmianie progów w konfiguracji zbuduj debiut ponownie; po zmianie ruchów wyjściowych lub koloru stary repertuar nie jest pokazywany.
+
+## Eksport PGN
+
+Przycisk "Pobierz PGN" przy zbudowanym debiucie (`GET /api/openings/{id}/pgn`) pobiera plik `<id>.pgn` w UTF-8, po jednej partii na wariant. Partia prowadzi od pozycji początkowej linią główną do pozycji docelowej. Błędy przeciwnika są wariantami z komentarzem (udział i strata) i linią karzącą; błąd będący ruchem z linii głównej stoi jako wariant obok niej, a błąd w pozycji docelowej po powtórzonym ostatnim ruchu, bo wariant PGN potrzebuje ruchu, obok którego stoi. Przed zbudowaniem debiutu trasa zwraca 404. Eksport korzysta tylko z zapisanego repertuaru, więc działa bez sieci.
 
 ## Czat z Claude'em
 

@@ -119,6 +119,17 @@ ol {
     flex: 1 1 10rem;
 }
 
+.pgn-download {
+    display: inline-block;
+    padding: 0.3rem 0.75rem;
+    border: 1px solid #c9c2b6;
+    border-radius: 0.4rem;
+    background: #fff;
+    color: #6b4f2a;
+    font-size: 0.9rem;
+    text-decoration: none;
+}
+
 .opening-name,
 .variant-share {
     font-weight: 600;

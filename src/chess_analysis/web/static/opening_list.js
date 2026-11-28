@@ -1,6 +1,7 @@
 // The configured openings: the state of their repertoires and the buttons that build them.
 
 import {INITIAL_FEN, formatLine, formatShare} from "./formatting.js"
+import {pgnDownloadLink} from "./pgn_download.js"
 import {button, element} from "./rendering.js"
 
 const COLOR_NAMES = {white: "białe", black: "czarne"}
@@ -25,7 +26,8 @@ export function createOpeningList(container, {onSelect, onBuild}) {
         const state = element("p", "opening-state")
         const build = button("action", "Zbuduj", () => onBuild(opening.id, false))
         const refresh = button("action", "Odśwież dane", () => onBuild(opening.id, true))
-        const actions = element("div", "actions", build, refresh)
+        const download = pgnDownloadLink(opening)
+        const actions = element("div", "actions", build, refresh, download)
         const bar = element("progress")
         const stage = element("span")
         const progress = element("div", "build-progress", bar, stage)
@@ -33,7 +35,7 @@ export function createOpeningList(container, {onSelect, onBuild}) {
         failure.setAttribute("role", "alert")
         container.append(
             element("li", "opening-card", select, state, actions, progress, failure))
-        return {select, state, build, refresh, bar, stage, progress, failure}
+        return {select, state, build, refresh, download, bar, stage, progress, failure}
     }
 
     // `refusals` maps an opening to why the server did not start its build.
@@ -52,6 +54,8 @@ export function createOpeningList(container, {onSelect, onBuild}) {
                     + `pokrycie ${formatShare(repertoire.coverage)}`
             card.build.textContent = repertoire === null ? "Zbuduj" : "Zbuduj ponownie"
             card.refresh.hidden = repertoire === null
+            // There is a file to download once the opening is built.
+            card.download.hidden = repertoire === null
             // One build runs at a time.
             const busy = running === undefined ? "" : `Trwa budowanie debiutu „${running.name}”.`
             card.build.disabled = card.refresh.disabled = running !== undefined

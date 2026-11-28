@@ -1,17 +1,17 @@
 // The study page: composes the opening list, the board and the panels around it.
 
-import {createAnalysisPanel} from "./analysis-panel.js"
+import {createAnalysisPanel} from "./analysis_panel.js"
 import {requestJson} from "./api.js"
 import {createBoard} from "./board.js"
 import {followBuild} from "./builds.js"
-import {createMistakeList} from "./mistake-list.js"
-import {createMoveList} from "./move-list.js"
+import {createMistakeList} from "./mistake_list.js"
+import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
-import {createOpeningList} from "./opening-list.js"
-import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own-move.js"
+import {createOpeningList} from "./opening_list.js"
+import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own_move.js"
 import {createPositions} from "./positions.js"
-import {createStatisticsTable} from "./statistics-table.js"
-import {createVariantList} from "./variant-list.js"
+import {createStatisticsTable} from "./statistics_table.js"
+import {createVariantList} from "./variant_list.js"
 
 // How long to wait before asking again after the connection to a build was lost.
 const RECONNECT_MILLISECONDS = 2000
