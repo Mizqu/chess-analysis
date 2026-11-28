@@ -1,0 +1,34 @@
+"""Assemble the web application."""
+
+import mimetypes
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from chess_analysis.config import Config
+from chess_analysis.web.local_only import LocalOnlyMiddleware
+from chess_analysis.web.openings import openings_router
+
+_STATIC_DIR = Path(__file__).parent / "static"
+
+# The Windows registry can map these extensions to types that make a browser
+# refuse ES modules and style sheets.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
+
+
+def create_app(config: Config) -> FastAPI:
+    # The generated API documentation pages load their scripts from a CDN.
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(LocalOnlyMiddleware, port=config.server.port)
+    app.include_router(openings_router(config.openings))
+
+    @app.get("/")
+    def page() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "index.html")
+
+    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+    return app
