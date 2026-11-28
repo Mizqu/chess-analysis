@@ -1,3 +1,4 @@
+import {pgnDownloadLink} from "./pgn_download.js"
 import {Chessboard, COLOR, FEN} from "./vendor/cm-chessboard/src/Chessboard.js"
 
 const COLOR_NAMES = {white: "białe", black: "czarne"}
@@ -61,9 +62,13 @@ async function loadOpenings() {
     }
     const {openings} = await response.json()
     const buttons = openings.map(openingButton)
-    openingList.replaceChildren(...buttons.map((button) => {
+    openingList.replaceChildren(...buttons.map((button, index) => {
         const item = document.createElement("li")
         item.append(button)
+        // There is a file to download once the opening is built.
+        if (openings[index].repertoire) {
+            item.append(pgnDownloadLink(openings[index]))
+        }
         return item
     }))
     statusLine.hidden = true
