@@ -12,7 +12,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from chess_analysis.config import Config
+from chess_analysis.engine import Engine
 from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
+from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.local_only import LocalOnlyMiddleware
 from chess_analysis.web.openings import openings_router
 from chess_analysis.web.positions import positions_router
@@ -34,12 +36,14 @@ def create_app(config: Config, *, explorer_transport: httpx.BaseTransport | None
         os.environ.get(TOKEN_VARIABLE),
         transport=explorer_transport,
     )
+    engine = Engine(config.engine, config.data_dir)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
+            engine.close()
             explorer.close()
 
     # The generated API documentation pages load their scripts from a CDN.
@@ -47,6 +51,7 @@ def create_app(config: Config, *, explorer_transport: httpx.BaseTransport | None
     app.add_middleware(LocalOnlyMiddleware, port=config.server.port)
     app.include_router(openings_router(config.openings))
     app.include_router(positions_router(explorer))
+    app.include_router(analysis_router(engine))
 
     @app.get("/")
     def page() -> FileResponse:

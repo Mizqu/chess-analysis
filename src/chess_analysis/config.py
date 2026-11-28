@@ -66,6 +66,9 @@ Share = Annotated[float, Field(ge=0, le=1)]
 # Rating groups and speeds that the Lichess Opening Explorer accepts.
 RatingGroup = Literal[0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500]
 Speed = Literal["ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"]
+# The ranges that a position analysis accepts.
+AnalysisDepth = Annotated[int, Field(ge=8, le=30)]
+AnalysisLineCount = Annotated[int, Field(ge=1, le=10)]
 
 
 class _Section(BaseModel):
@@ -81,8 +84,8 @@ class EngineConfig(_Section):
     threads: PositiveInt
     hash_mb: PositiveInt
     build_depth: PositiveInt
-    analysis_depth: Annotated[int, Field(ge=8, le=30)]
-    analysis_lines: Annotated[int, Field(ge=1, le=10)]
+    analysis_depth: AnalysisDepth
+    analysis_lines: AnalysisLineCount
 
 
 class ExplorerConfig(_Section):
