@@ -10,7 +10,7 @@ engine:
   path: D:/chess_engines/stockfish/stockfish/stockfish-windows-x86-64-universal.exe
   threads: 8
   hash_mb: 1024
-  build_depth: 20
+  build_depth: 19
   analysis_depth: 20
   analysis_lines: 3
 

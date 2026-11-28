@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 
 # Nauka debiutów: specyfikacja
@@ -199,7 +199,7 @@ Katalog z konfiguracji (`data_dir`), pliki JSON z polem `schema_version`: repert
 | `data_dir` | poza repozytorium, np. `D:/chess_analysis_data` |
 | `engine.path` | ścieżka do Stockfisha |
 | `engine.threads`, `engine.hash_mb` | 8, 1024 |
-| `engine.build_depth` | 20 |
+| `engine.build_depth` | 19 |
 | `engine.analysis_depth`, `engine.analysis_lines` | 20, 3 |
 | `explorer.url` | `https://explorer.lichess.org` |
 | `explorer.ratings` | `[1200, 1400]` |
