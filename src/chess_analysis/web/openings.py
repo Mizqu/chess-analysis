@@ -56,6 +56,14 @@ def find_opening(openings: list[Opening], opening_id: str) -> Opening:
     raise HTTPException(404, detail=f"Nie ma debiutu {opening_id!r}.")
 
 
+def built_repertoire(store: RepertoireStore, opening: Opening) -> Repertoire:
+    """The repertoire of the opening; one not built yet is answered with 404."""
+    repertoire = store.load(opening)
+    if repertoire is None:
+        raise HTTPException(404, detail="Debiut nie jest jeszcze zbudowany.")
+    return repertoire
+
+
 def openings_router(
     openings: list[Opening], store: RepertoireStore, builds: BuildJobs
 ) -> APIRouter:
@@ -87,9 +95,7 @@ def openings_router(
     @router.get("/{opening_id}")
     def show_repertoire(opening_id: str) -> RepertoireView:
         opening = find_opening(openings, opening_id)
-        repertoire = store.load(opening)
-        if repertoire is None:
-            raise HTTPException(404, detail="Debiut nie jest jeszcze zbudowany.")
+        repertoire = built_repertoire(store, opening)
         try:
             choices = store.choices(opening.id)
         except DataFileError as error:
