@@ -64,7 +64,8 @@ class Variant(_Record):
     moves: tuple[LineMove, ...]
     own_positions: tuple[OwnPosition, ...]
     mistakes: tuple[Mistake, ...]
-    # Claude's explanation of the variant as plain text; building leaves it empty.
+    # Claude's explanation of the main line as plain text. It is kept apart from the
+    # repertoire, so building leaves it empty.
     explanation: str | None = None
 
 
@@ -79,6 +80,9 @@ class Repertoire(_Record):
     # The share of all variants together.
     coverage: float
     variants: tuple[Variant, ...]
+
+    def find_variant(self, variant_id: str) -> Variant | None:
+        return next((variant for variant in self.variants if variant.id == variant_id), None)
 
 
 def without_history(board: chess.Board) -> chess.Board:

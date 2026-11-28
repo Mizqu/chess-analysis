@@ -1,9 +1,10 @@
-"""One conversation with Claude about the position on the board.
+"""Questions to Claude about the position on the board.
 
-The conversation lives in one Claude Code process, which keeps its context between
-messages. Each answer runs in a task of its own, so that whoever reads it can stop
-reading: the task then interrupts Claude, reads the turn to its end and keeps the
-process for the next message.
+A conversation lives in one Claude Code process, which keeps its context between
+messages; an assistant either keeps one or answers every question in a new one.
+Each answer runs in a task of its own, so that whoever reads it can stop reading:
+the task then interrupts Claude and reads the turn to its end, so that the process
+can take a next message.
 """
 
 import asyncio
@@ -113,7 +114,9 @@ class _Session:
 class Assistant:
     """Answers questions with Claude, one at a time.
 
-    Belongs to one event loop. `close` ends the Claude Code process.
+    With `keep_conversation` a question continues the conversation of the ones before
+    it; without it each question has a conversation of its own, which ends with the
+    answer. Belongs to one event loop. `close` ends the Claude Code process.
     """
 
     def __init__(
@@ -123,13 +126,17 @@ class Assistant:
         explorer: Explorer,
         *,
         create_client: ClientFactory,
+        keep_conversation: bool,
     ) -> None:
         self._model = config.assistant.model
         self._work_dir = config.data_dir / _WORK_DIRECTORY
         self._create_client = create_client
+        self._keep_conversation = keep_conversation
         self._tools = [
             self._counted(chess_tool)
-            for chess_tool in chess_tools(engine, explorer, config.engine, self._show_line)
+            for chess_tool in chess_tools(
+                engine, explorer, config.engine, self._show_line, lambda: self._context
+            )
         ]
         # Held while a question is answered and while the session is ended.
         self._turn = asyncio.Lock()
@@ -138,6 +145,8 @@ class Assistant:
         # Answers that are waiting for their turn or being given.
         self._open: set[Answer] = set()
         self._current: Answer | None = None
+        # What the user was looking at when asking for the current answer.
+        self._context: StudyContext | None = None
         self._tasks: set[asyncio.Task] = set()
         self._running_tools = 0
         self._finished_tools = 0
@@ -149,7 +158,7 @@ class Assistant:
             answer.abandon()
             return answer
         self._open.add(answer)
-        task = asyncio.create_task(self._answer(question(message, context), answer))
+        task = asyncio.create_task(self._answer(message, context, answer))
         # The loop keeps only a weak reference to a task.
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -166,15 +175,15 @@ class Assistant:
         self._closed = True
         await self.new_conversation()
 
-    async def _answer(self, prompt: str, answer: Answer) -> None:
+    async def _answer(self, message: str, context: StudyContext, answer: Answer) -> None:
         try:
             async with self._turn:
                 # It may have been abandoned while it waited.
                 if answer.finished:
                     return
-                self._current = answer
+                self._current, self._context = answer, context
                 try:
-                    await self._exchange(prompt, answer)
+                    await self._exchange(question(message, context), answer)
                 except AssistantError as error:
                     _log.warning("Zakończono sesję Claude Code: %s", error)
                     answer.emit(error.failure)
@@ -185,7 +194,9 @@ class Assistant:
                     answer.emit(broken(error))
                     await self._end_session()
                 finally:
-                    self._current = None
+                    self._current = self._context = None
+                    if not self._keep_conversation:
+                        await self._end_session()
         finally:
             # A reader never waits for an answer that nothing will finish.
             answer.emit(interrupted())

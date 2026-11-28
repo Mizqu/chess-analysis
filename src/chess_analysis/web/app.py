@@ -21,10 +21,12 @@ from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
 from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
+from chess_analysis.repertoire.explanations import ExplanationStore
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
 from chess_analysis.web.chat import chat_router
+from chess_analysis.web.explanations import explanations_router
 from chess_analysis.web.local_only import LocalOnlyMiddleware
 from chess_analysis.web.openings import openings_router
 from chess_analysis.web.pgn import pgn_router
@@ -63,7 +65,14 @@ def create_app(
     builds = BuildJobs(
         config.repertoire, config.engine.build_depth, explorer, engine, repertoires
     )
-    assistant = Assistant(config, engine, explorer, create_client=claude_client)
+    explanations = ExplanationStore(config.data_dir)
+    chat = Assistant(
+        config, engine, explorer, create_client=claude_client, keep_conversation=True
+    )
+    # Apart from the chat, so that an explanation depends on its variant alone.
+    explainer = Assistant(
+        config, engine, explorer, create_client=claude_client, keep_conversation=False
+    )
     progress = ProgressStore(config.data_dir)
     practice = PracticeSessions(repertoires, progress, chance=random.Random(), today=date.today)
 
@@ -72,9 +81,10 @@ def create_app(
         try:
             yield
         finally:
-            # The assistant goes first: its tools use the engine and the explorer.
+            # The assistants go first: their tools use the engine and the explorer.
             try:
-                await assistant.close()
+                await chat.close()
+                await explainer.close()
             finally:
                 engine.close()
                 explorer.close()
@@ -82,13 +92,18 @@ def create_app(
     # The generated API documentation pages load their scripts from a CDN.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(LocalOnlyMiddleware, port=config.server.port)
-    app.include_router(openings_router(config.openings, repertoires, builds, progress))
+    app.include_router(
+        openings_router(config.openings, repertoires, explanations, builds, progress)
+    )
     app.include_router(builds_router(config.openings, repertoires, builds))
-    app.include_router(pgn_router(config.openings, repertoires))
+    app.include_router(pgn_router(config.openings, repertoires, explanations))
     app.include_router(practice_router(config.openings, repertoires, practice))
     app.include_router(positions_router(explorer))
     app.include_router(analysis_router(engine, config.engine))
-    app.include_router(chat_router(assistant, config.openings))
+    app.include_router(chat_router(chat, config.openings, repertoires))
+    app.include_router(
+        explanations_router(config.openings, repertoires, explanations, explainer)
+    )
 
     @app.get("/")
     def page() -> FileResponse:

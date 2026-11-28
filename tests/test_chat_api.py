@@ -2,14 +2,12 @@
 
 import json
 import os
-import socket
-import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 import httpx
 import pytest
-import uvicorn
 from claude_agent_sdk import CLINotFoundError, ProcessError
 from claude_substitute import (
     CallTool,
@@ -25,16 +23,19 @@ from claude_substitute import (
     text,
 )
 from fastapi.testclient import TestClient
+from repertoire_fakes import CARO_KANN as CARO_KANN_OPENING
+from repertoire_samples import repertoire, variant
+from served_app import TIMEOUT_SECONDS, events_of, serve, wait_for  # noqa: F401
 
 from chess_analysis.assistant import conversation
 from chess_analysis.config import load_config
+from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.app import create_app
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 CARO_KANN = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 AFTER_D4 = "rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2"
 SHOW_D4 = CallTool("show_line", {"fen": CARO_KANN, "moves": ["d4"], "caption": "Centrum"})
-TIMEOUT_SECONDS = 10
 
 
 @pytest.fixture(autouse=True)
@@ -62,44 +63,6 @@ def start(config_data, write_config):
         client.__exit__(None, None, None)
 
 
-@pytest.fixture
-def serve(config_data, write_config):
-    """The application behind a real server, so that requests overlap and can be cut."""
-    running: list[tuple[uvicorn.Server, threading.Thread, httpx.Client]] = []
-
-    def run(claude: ClaudeSubstitute) -> httpx.Client:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        config_data["server"]["port"] = port
-        app = create_app(load_config(write_config(config_data)), claude_client=claude)
-        server = uvicorn.Server(
-            uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-        )
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        client = httpx.Client(
-            base_url=f"http://127.0.0.1:{port}", timeout=TIMEOUT_SECONDS, trust_env=False
-        )
-        running.append((server, thread, client))
-        wait_for(lambda: server.started)
-        return client
-
-    yield run
-    for server, thread, client in running:
-        client.close()
-        server.should_exit = True
-        thread.join(TIMEOUT_SECONDS)
-        assert not thread.is_alive()
-
-
-def wait_for(condition) -> None:
-    deadline = time.monotonic() + TIMEOUT_SECONDS
-    while not condition():
-        assert time.monotonic() < deadline, "the condition did not come true in time"
-        time.sleep(0.01)
-
-
 def body(**change) -> dict:
     return {
         "message": "Co tutaj grać?",
@@ -107,16 +70,6 @@ def body(**change) -> dict:
         "opening_id": "caro-kann",
         "variant_id": None,
     } | change
-
-
-def events_of(lines):
-    """The events of a stream, each as soon as it is complete."""
-    name = None
-    for line in lines:
-        if line.startswith("event: "):
-            name = line.removeprefix("event: ")
-        elif line.startswith("data: "):
-            yield name, json.loads(line.removeprefix("data: "))
 
 
 def ask(client, **change) -> list[tuple[str, dict]]:
@@ -211,7 +164,16 @@ def test_the_analysis_tool_uses_the_application_s_engine(start, config_data):
     assert events[-1] == DONE
 
 
-def test_a_message_carries_the_displayed_position_and_the_variant(start):
+@pytest.fixture
+def advance_variant(config_data) -> None:
+    """A stored Caro-Kann repertoire with the one variant `advance`."""
+    built = repertoire(
+        variant("advance", "d4 d5", opening=CARO_KANN_OPENING), opening=CARO_KANN_OPENING
+    )
+    RepertoireStore(Path(config_data["data_dir"])).save(built)
+
+
+def test_a_message_carries_the_displayed_position_and_the_variant(start, advance_variant):
     claude = ClaudeSubstitute(answer("Tak."))
 
     ask(start(claude), message="Co tu grać?", variant_id="advance")
@@ -222,11 +184,56 @@ def test_a_message_carries_the_displayed_position_and_the_variant(start):
         f"Wyświetlana pozycja (FEN): {CARO_KANN}\n"
         "Na ruchu: białe\n"
         "Debiut: Obrona Caro-Kann (ruchy wyjściowe: 1. e4 c6; użytkownik gra czarnymi)\n"
-        "Identyfikator wariantu: advance\n"
+        "Wariant: advance\n"
         "</kontekst_aplikacji>\n"
         "\n"
         "Co tu grać?"
     )
+
+
+def test_the_context_tool_tells_what_the_question_was_asked_about(start, advance_variant):
+    call = CallTool("get_study_context", {})
+    claude = ClaudeSubstitute(
+        [init(), call, *answer("Raz.")[1:]], [init(), call, *answer("Dwa.")[1:]]
+    )
+    client = start(claude)
+
+    ask(client, variant_id="advance")
+    # The same conversation, from a position that is outside any variant.
+    ask(client, fen=AFTER_D4, opening_id=None)
+
+    [(first, first_failed), (second, second_failed)] = claude.clients[0].tool_results
+    assert (first_failed, second_failed) == (False, False)
+    first, second = json.loads(first), json.loads(second)
+    assert first["position"]["fen"] == CARO_KANN
+    assert first["variant"]["name"] == "advance"
+    assert [move["san"] for move in first["variant"]["main_line"]["moves"]] == ["d4", "d5"]
+    assert second == {
+        "position": {"fen": AFTER_D4, "side_to_move": "black"},
+        "opening": None,
+        "variant": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"variant_id": "exchange"},
+        {"variant_id": "advance", "opening_id": None},
+        {"variant_id": "advance", "opening_id": "english"},
+    ],
+    ids=["unknown", "without an opening", "of another opening"],
+)
+def test_a_variant_that_the_repertoire_does_not_hold_is_rejected(
+    start, advance_variant, change
+):
+    claude = ClaudeSubstitute()
+
+    response = start(claude).post("/api/chat", json=body(**change))
+
+    assert response.status_code == 422
+    assert change["variant_id"] in response.json()["detail"]
+    assert claude.clients == []
 
 
 def test_a_message_without_an_opening_carries_the_position(start):

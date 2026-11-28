@@ -45,6 +45,10 @@
                 <h2 id="mistakes-title">Błędy przeciwnika</h2>
                 <div data-content></div>
             </section>
+            <section id="explanation" aria-labelledby="explanation-title" hidden>
+                <h2 id="explanation-title">Plan wariantu</h2>
+                <div data-content></div>
+            </section>
         </div>
         <div class="column details">
             <section id="analysis" aria-labelledby="analysis-title">
@@ -56,6 +60,19 @@
                 </div>
                 <p data-status role="status"></p>
                 <ol data-result></ol>
+            </section>
+            <section id="chat" aria-labelledby="chat-title">
+                <h2 id="chat-title">Czat z Claude'em</h2>
+                <ol data-messages></ol>
+                <form>
+                    <textarea name="message" rows="3" aria-label="Wiadomość do Claude'a"
+                        placeholder="Zapytaj o pozycję na szachownicy"></textarea>
+                    <div class="actions">
+                        <button type="submit">Wyślij</button>
+                        <button type="button" data-stop hidden>Przerwij</button>
+                        <button type="button" data-new>Nowa rozmowa</button>
+                    </div>
+                </form>
             </section>
             <section id="own-move" aria-labelledby="own-move-title" hidden>
                 <h2 id="own-move-title">Mój ruch</h2>

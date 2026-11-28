@@ -1,9 +1,11 @@
 // Where the user is: a position of a variant's main line, of a line that punishes
-// a mistake, or of moves tried from either of them.
+// a mistake, of a line that Claude shows, or of moves tried from any of them.
 //
 // A place holds the `line` that is followed, the `index` of a position in it and
 // the moves `explored` from that position. `variantId` is null while no variant is
 // shown and `mistake` is the number of the shown mistake, or null on a main line.
+// A place on a line of Claude's also holds `claude`: the line's `caption` and its
+// `origin`, the place that was left for it.
 
 import {samePosition} from "./formatting.js"
 
@@ -33,6 +35,20 @@ export function mistakePlace(repertoire, variant, number) {
     return {variantId: variant.id, mistake: number, line, index: mistake.ply + 1, explored: []}
 }
 
+// Follows a line `{fen, moves, caption}` of Claude's, with its first move played.
+export function claudePlace(previous, {fen, moves, caption}) {
+    // From one line of Claude's to the next, the way back stays the same.
+    const origin = previous.claude?.origin ?? previous
+    return {
+        variantId: origin.variantId,
+        mistake: null,
+        line: [{fen, move: null}, ...moves.map(position)],
+        index: 1,
+        explored: [],
+        claude: {caption, origin},
+    }
+}
+
 export function findVariant(repertoire, variantId) {
     return repertoire?.variants.find((variant) => variant.id === variantId) ?? null
 }
@@ -44,7 +60,7 @@ export function currentPosition(place) {
 
 // Whether the board shows something else than a main line.
 export function isOffVariant(place) {
-    return place.mistake !== null || place.explored.length > 0
+    return place.claude !== undefined || place.mistake !== null || place.explored.length > 0
 }
 
 export function canStepBack(place) {
@@ -81,6 +97,9 @@ export function play(place, move) {
 
 // Back to the main line, to the position where it was left.
 export function returnToVariant(repertoire, place) {
+    if (place.claude !== undefined) {
+        return returnToVariant(repertoire, place.claude.origin)
+    }
     const variant = findVariant(repertoire, place.variantId)
     if (variant === null || place.mistake === null) {
         return {...place, explored: []}
@@ -107,6 +126,11 @@ export function findOnMainLines(repertoire, fen, preferredId = null) {
 // The place in a newly built repertoire that corresponds to `previous`: the same
 // position where it still exists.
 export function restorePlace(previous, repertoire) {
+    // A line of Claude's stays on the board; only the way back follows the repertoire.
+    if (previous.claude !== undefined) {
+        const origin = restorePlace(previous.claude.origin, repertoire)
+        return {...previous, variantId: origin.variantId, claude: {...previous.claude, origin}}
+    }
     const base = previous.line[previous.index]
     // A position that was shown by itself stays so while no main line reaches it.
     if (previous.variantId === null && findOnMainLines(repertoire, base.fen) === null) {

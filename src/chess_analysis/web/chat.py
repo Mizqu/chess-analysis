@@ -1,32 +1,17 @@
 """Routes of the conversation with Claude."""
 
-import dataclasses
-from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, StringConstraints
 
-from chess_analysis.assistant import (
-    Answer,
-    AnswerCompleted,
-    AnswerEvent,
-    AnswerFailed,
-    AnswerText,
-    Assistant,
-    ShownLine,
-    StudyContext,
-)
+from chess_analysis.assistant import Assistant, StudyContext
 from chess_analysis.config import Opening
+from chess_analysis.repertoire.model import Variant
+from chess_analysis.repertoire.storage import RepertoireStore
+from chess_analysis.web.answer_events import named_events
 from chess_analysis.web.notation import parse_position
 from chess_analysis.web.server_sent_events import EventStream
-
-_EVENT_NAMES: dict[type[AnswerEvent], str] = {
-    AnswerText: "text",
-    ShownLine: "board",
-    AnswerFailed: "error",
-    AnswerCompleted: "done",
-}
 
 
 class ChatRequest(BaseModel):
@@ -38,7 +23,9 @@ class ChatRequest(BaseModel):
     variant_id: str | None = None
 
 
-def chat_router(assistant: Assistant, openings: list[Opening]) -> APIRouter:
+def chat_router(
+    assistant: Assistant, openings: list[Opening], repertoires: RepertoireStore
+) -> APIRouter:
     router = APIRouter(prefix="/api/chat")
     by_id = {opening.id: opening for opening in openings}
 
@@ -50,11 +37,12 @@ def chat_router(assistant: Assistant, openings: list[Opening]) -> APIRouter:
             opening = by_id.get(request.opening_id)
             if opening is None:
                 raise HTTPException(422, detail=f"Nieznany debiut {request.opening_id!r}.")
-        answer = assistant.ask(
-            request.message, StudyContext(board, opening, request.variant_id)
-        )
+        variant = None
+        if request.variant_id is not None:
+            variant = _variant(repertoires, opening, request.variant_id)
+        answer = assistant.ask(request.message, StudyContext(board, opening, variant))
         # A reader who leaves also stops Claude.
-        return EventStream(_named_events(answer), on_close=answer.abandon)
+        return EventStream(named_events(answer), on_close=answer.abandon)
 
     @router.delete("", status_code=204)
     async def start_a_new_conversation() -> None:
@@ -63,6 +51,14 @@ def chat_router(assistant: Assistant, openings: list[Opening]) -> APIRouter:
     return router
 
 
-async def _named_events(answer: Answer) -> AsyncIterator[tuple[str, dict]]:
-    async for event in answer.events():
-        yield _EVENT_NAMES[type(event)], dataclasses.asdict(event)
+def _variant(
+    repertoires: RepertoireStore, opening: Opening | None, variant_id: str
+) -> Variant:
+    """The variant of the opening's repertoire; an unknown one is answered with 422."""
+    repertoire = None if opening is None else repertoires.load(opening)
+    variant = None if repertoire is None else repertoire.find_variant(variant_id)
+    if variant is None:
+        raise HTTPException(
+            422, detail=f"Nie ma wariantu {variant_id!r} w repertuarze debiutu."
+        )
+    return variant

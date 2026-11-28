@@ -4,6 +4,8 @@ import {createAnalysisPanel} from "./analysis_panel.js"
 import {requestJson} from "./api.js"
 import {createBoard} from "./board.js"
 import {followBuild} from "./builds.js"
+import {createChatPanel} from "./chat_panel.js"
+import {createExplanationPanel} from "./explanation_panel.js"
 import {createMistakeList} from "./mistake_list.js"
 import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
@@ -82,6 +84,32 @@ const renderStatistics = createStatisticsTable(section("statistics"), {
     },
 })
 const analysis = createAnalysisPanel(section("analysis"))
+const explanation = createExplanationPanel(section("explanation"), {
+    onSaved: async (openingId) => {
+        if (openingId === state.openingId) {
+            await loadRepertoire()
+        }
+    },
+})
+createChatPanel(section("chat"), {
+    context: () => state.place === null
+        ? null
+        : {fen: shownFen(), opening_id: state.openingId, variant_id: state.place.variantId},
+    // A line of an answer about another opening waits until the user asks for it.
+    onLine: (openingId, line) => {
+        if (openingId === state.openingId) {
+            showLine(line)
+        }
+    },
+    onShowLine: async (openingId, line) => {
+        if (openingId !== state.openingId) {
+            await selectOpening(openingId)
+        }
+        if (openingId === state.openingId) {
+            showLine(line)
+        }
+    },
+})
 
 const controls = {
     "to-start": {
@@ -146,6 +174,7 @@ function render() {
     renderOwnMove(repertoire, fen, own, legalMoves, building, choiceFailure)
     renderStatistics(statistics, legalMoves, failure, own, building)
     analysis.show(fen, building)
+    explanation.show(state.openingId, variant)
 }
 
 function navigate(place) {
@@ -157,13 +186,17 @@ function playMove(move) {
     navigate(navigation.play(state.place, move))
 }
 
+function showLine(line) {
+    navigate(navigation.claudePlace(state.place, line))
+}
+
 function selectOpening(openingId) {
     state.openingId = openingId
     state.repertoire = null
     state.repertoireFailure = null
     repertoireRequest += 1
     navigate(navigation.positionPlace(opening().fen))
-    loadRepertoire()
+    return loadRepertoire()
 }
 
 // Loads the repertoire of the selected opening, keeping the board where it is
