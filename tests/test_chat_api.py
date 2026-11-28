@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +28,7 @@ from repertoire_fakes import CARO_KANN as CARO_KANN_OPENING
 from repertoire_samples import repertoire, variant
 from served_app import TIMEOUT_SECONDS, events_of, serve, wait_for  # noqa: F401
 
-from chess_analysis.assistant import conversation
+from chess_analysis.assistant import claude_session
 from chess_analysis.config import load_config
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.app import create_app
@@ -426,6 +427,23 @@ def test_claude_code_that_cannot_start_is_reported_and_tried_again(start):
     assert ask(client) == [said("Tak."), DONE]
 
 
+def test_an_sdk_that_cannot_be_loaded_is_reported_and_tried_again(start, monkeypatch):
+    claude = ClaudeSubstitute(answer("Tak."))
+    client = start(claude)
+
+    with monkeypatch.context() as broken_installation:
+        # The import of the module that loads the SDK fails.
+        broken_installation.setitem(
+            sys.modules, "chess_analysis.assistant.claude_session", None
+        )
+        [(name, data)] = ask(client)
+
+    assert (name, data["kind"]) == ("error", "unavailable")
+    assert "ModuleNotFoundError" in data["message"]
+    assert claude.clients == []
+    assert ask(client) == [said("Tak."), DONE]
+
+
 @pytest.mark.parametrize(
     "breakdown", [ProcessError("exit", exit_code=1), StreamEnd(), RuntimeError("boom")]
 )
@@ -445,7 +463,7 @@ def test_a_broken_response_ends_with_an_error_and_a_new_client(start, breakdown)
 
 
 def test_a_silent_claude_is_given_up(start, monkeypatch):
-    monkeypatch.setattr(conversation, "_SILENCE_LIMIT_SECONDS", 0.05)
+    monkeypatch.setattr(claude_session, "_SILENCE_LIMIT_SECONDS", 0.05)
     claude = ClaudeSubstitute([init(), Pause()])
 
     events = ask(start(claude))
@@ -455,7 +473,7 @@ def test_a_silent_claude_is_given_up(start, monkeypatch):
 
 
 def test_silence_during_a_tool_call_is_not_given_up(start, monkeypatch, explorer_fixture):
-    monkeypatch.setattr(conversation, "_SILENCE_LIMIT_SECONDS", 0.3)
+    monkeypatch.setattr(claude_session, "_SILENCE_LIMIT_SECONDS", 0.3)
     monkeypatch.setenv("LICHESS_TOKEN", "token")
 
     def slow(request: httpx.Request) -> httpx.Response:
@@ -517,7 +535,7 @@ def test_a_reader_who_leaves_before_the_turn_begins_still_interrupts_it(serve):
 
 
 def test_an_interrupt_that_does_not_end_the_turn_drops_the_client(serve, monkeypatch):
-    monkeypatch.setattr(conversation, "_INTERRUPT_LIMIT_SECONDS", 0.05)
+    monkeypatch.setattr(claude_session, "_INTERRUPT_LIMIT_SECONDS", 0.05)
     claude = ClaudeSubstitute(interrupted_turn(), answer("Nowy klient."))
     claude.interrupt_hangs = True
     client = serve(claude)

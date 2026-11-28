@@ -8,107 +8,34 @@ can take a next message.
 """
 
 import asyncio
-import dataclasses
+import importlib
 import logging
-from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
-from claude_agent_sdk import (
-    AssistantMessage,
-    ClaudeAgentOptions,
-    ClaudeSDKClient,
-    Message,
-    RateLimitEvent,
-    RateLimitInfo,
-    ResultMessage,
-    SdkMcpTool,
-    StreamEvent,
-    SystemMessage,
-)
-
-from chess_analysis.assistant.claude_code import (
-    check_account,
-    check_session,
-    client_options,
-    remove_claude_environment,
-)
-from chess_analysis.assistant.events import (
-    AnswerCompleted,
-    AnswerEvent,
-    AnswerFailed,
-    AnswerText,
-    ShownLine,
-)
+from chess_analysis.assistant.answer import Answer
 from chess_analysis.assistant.failures import (
-    NOT_LOGGED_IN,
     AssistantError,
     broken,
-    ended_without_result,
-    failed_turn,
     interrupted,
-    silence,
-    unexpected_permissions,
+    unavailable,
 )
-from chess_analysis.assistant.prompt import SYSTEM_PROMPT, StudyContext, question
-from chess_analysis.assistant.tools import chess_tools
+from chess_analysis.assistant.prompt import StudyContext
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import Explorer
 
-# Claude Code's working directory, inside the data directory. It stays empty.
-_WORK_DIRECTORY = "assistant"
-# The longest silence of Claude Code, with no tool running, before an answer is given
-# up. Without a network Claude Code can retry for a long time without a result.
-_SILENCE_LIMIT_SECONDS = 120
-# How long an interrupted turn may take to end before its process is dropped.
-_INTERRUPT_LIMIT_SECONDS = 15
+if TYPE_CHECKING:
+    from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+
+    from chess_analysis.assistant.claude_session import ClaudeSession
+
+ClientFactory = Callable[["ClaudeAgentOptions"], "ClaudeSDKClient"]
+
+# Loaded with the first question: it loads the Claude Agent SDK.
+_SESSION_MODULE = "chess_analysis.assistant.claude_session"
 
 _log = logging.getLogger(__name__)
-
-ClientFactory = Callable[[ClaudeAgentOptions], ClaudeSDKClient]
-
-
-class Answer:
-    """The events of one answer, ending with `AnswerCompleted` or `AnswerFailed`."""
-
-    def __init__(self) -> None:
-        self._events: asyncio.Queue[AnswerEvent] = asyncio.Queue()
-        self._abandoned = asyncio.Event()
-        self.finished = False
-
-    async def events(self) -> AsyncIterator[AnswerEvent]:
-        while True:
-            event = await self._events.get()
-            yield event
-            if isinstance(event, AnswerCompleted | AnswerFailed):
-                return
-
-    def emit(self, event: AnswerEvent) -> None:
-        """Add an event; nothing follows the final one."""
-        if self.finished:
-            return
-        self.finished = isinstance(event, AnswerCompleted | AnswerFailed)
-        self._events.put_nowait(event)
-
-    def abandon(self) -> None:
-        """Stop an unfinished answer; a finished one stays as it is."""
-        if self.finished:
-            return
-        self.emit(interrupted())
-        self._abandoned.set()
-
-    async def wait_until_abandoned(self) -> None:
-        await self._abandoned.wait()
-
-
-@dataclass
-class _Session:
-    """A connected client, which holds the context of the conversation."""
-
-    client: ClaudeSDKClient
-    options: ClaudeAgentOptions
-    # Reported only when it changes, so it outlives a turn.
-    limit: RateLimitInfo | None = None
 
 
 class Assistant:
@@ -116,7 +43,8 @@ class Assistant:
 
     With `keep_conversation` a question continues the conversation of the ones before
     it; without it each question has a conversation of its own, which ends with the
-    answer. Belongs to one event loop. `close` ends the Claude Code process.
+    answer. `create_client` replaces the client that talks to Claude Code. Belongs to
+    one event loop. `close` ends the Claude Code process.
     """
 
     def __init__(
@@ -125,31 +53,21 @@ class Assistant:
         engine: Engine,
         explorer: Explorer,
         *,
-        create_client: ClientFactory,
+        create_client: ClientFactory | None,
         keep_conversation: bool,
     ) -> None:
-        self._model = config.assistant.model
-        self._work_dir = config.data_dir / _WORK_DIRECTORY
+        self._config = config
+        self._engine = engine
+        self._explorer = explorer
         self._create_client = create_client
         self._keep_conversation = keep_conversation
-        self._tools = [
-            self._counted(chess_tool)
-            for chess_tool in chess_tools(
-                engine, explorer, config.engine, self._show_line, lambda: self._context
-            )
-        ]
         # Held while a question is answered and while the session is ended.
         self._turn = asyncio.Lock()
-        self._session: _Session | None = None
+        self._session: ClaudeSession | None = None
         self._closed = False
         # Answers that are waiting for their turn or being given.
         self._open: set[Answer] = set()
-        self._current: Answer | None = None
-        # What the user was looking at when asking for the current answer.
-        self._context: StudyContext | None = None
         self._tasks: set[asyncio.Task] = set()
-        self._running_tools = 0
-        self._finished_tools = 0
 
     def ask(self, message: str, context: StudyContext) -> Answer:
         """Start answering `message`, after the answers asked for before it."""
@@ -181,9 +99,11 @@ class Assistant:
                 # It may have been abandoned while it waited.
                 if answer.finished:
                     return
-                self._current, self._context = answer, context
                 try:
-                    await self._exchange(question(message, context), answer)
+                    session = await self._connected()
+                    # Or while Claude Code was starting.
+                    if not answer.finished:
+                        await session.exchange(message, context, answer)
                 except AssistantError as error:
                     _log.warning("Zakończono sesję Claude Code: %s", error)
                     answer.emit(error.failure)
@@ -194,7 +114,6 @@ class Assistant:
                     answer.emit(broken(error))
                     await self._end_session()
                 finally:
-                    self._current = self._context = None
                     if not self._keep_conversation:
                         await self._end_session()
         finally:
@@ -202,132 +121,27 @@ class Assistant:
             answer.emit(interrupted())
             self._open.discard(answer)
 
-    async def _exchange(self, prompt: str, answer: Answer) -> None:
-        """Send `prompt` and pass the response on until it ends or is abandoned."""
-        session = await self._connected()
-        if answer.finished:
-            return
-        await session.client.query(prompt)
-        # Set when Claude Code has described the session, which opens the turn.
-        begun = asyncio.Event()
-        reading = asyncio.create_task(self._relay(session, answer, begun))
-        abandoned = asyncio.create_task(answer.wait_until_abandoned())
-        beginning = asyncio.create_task(begun.wait())
-        try:
-            await asyncio.wait({reading, abandoned}, return_when=asyncio.FIRST_COMPLETED)
-            if not reading.done():
-                async with asyncio.timeout(_INTERRUPT_LIMIT_SECONDS):
-                    # An interrupt that arrives before the turn has begun has no effect.
-                    await asyncio.wait(
-                        {reading, beginning}, return_when=asyncio.FIRST_COMPLETED
-                    )
-                    if not reading.done():
-                        await session.client.interrupt()
-                    # The rest of the turn must be read, or it would open the next answer.
-                    await reading
-            reading.result()
-        finally:
-            tasks = (reading, abandoned, beginning)
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-
-    async def _relay(self, session: _Session, answer: Answer, begun: asyncio.Event) -> None:
-        """Turn Claude's messages into answer events, up to the result that ends the turn."""
-        messages = session.client.receive_response()
-        error = None
-        wrote = False
-        new_block = False
-        while True:
-            message = await self._next_message(messages)
-            match message:
-                case SystemMessage(subtype="init"):
-                    check_session(message.data, session.options)
-                    begun.set()
-                case StreamEvent(parent_tool_use_id=None):
-                    kind = message.event.get("type")
-                    delta = message.event.get("delta") or {}
-                    if kind == "content_block_start":
-                        new_block = True
-                    elif kind == "content_block_delta" and delta.get("type") == "text_delta":
-                        if not begun.is_set():
-                            raise AssistantError(
-                                unexpected_permissions(), "odpowiedź przed opisem sesji"
-                            )
-                        # Text on both sides of a tool call comes in separate blocks.
-                        separator = "\n\n" if wrote and new_block else ""
-                        answer.emit(AnswerText(separator + delta["text"]))
-                        wrote, new_block = True, False
-                case AssistantMessage() if message.error is not None:
-                    # Its text describes the error and is not a part of the answer.
-                    error = message.error
-                case RateLimitEvent():
-                    session.limit = message.rate_limit_info
-                case ResultMessage():
-                    if not message.is_error:
-                        answer.emit(AnswerCompleted())
-                        return
-                    failure = failed_turn(message, error, session.limit)
-                    # Only a new process is sure to see a new login.
-                    if failure.kind == NOT_LOGGED_IN:
-                        raise AssistantError(failure)
-                    answer.emit(failure)
-                    return
-                case None:
-                    raise AssistantError(ended_without_result())
-
-    async def _next_message(self, messages: AsyncIterator[Message]) -> Message | None:
-        waiting = asyncio.ensure_future(anext(messages, None))
-        try:
-            while True:
-                finished_tools = self._finished_tools
-                done, _ = await asyncio.wait({waiting}, timeout=_SILENCE_LIMIT_SECONDS)
-                if done:
-                    return waiting.result()
-                # A deep analysis or a paused explorer keeps Claude Code silent.
-                if not self._running_tools and finished_tools == self._finished_tools:
-                    raise AssistantError(silence())
-        finally:
-            waiting.cancel()
-
-    async def _connected(self) -> _Session:
+    async def _connected(self) -> "ClaudeSession":
         if self._session is None:
-            remove_claude_environment()
-            self._work_dir.mkdir(parents=True, exist_ok=True)
-            options = client_options(self._model, SYSTEM_PROMPT, self._tools, self._work_dir)
-            client = self._create_client(options)
             try:
-                await client.connect()
-                check_account(await client.get_server_info())
+                # In a thread: loading takes long enough to hold up every other request.
+                claude_session = await asyncio.to_thread(
+                    importlib.import_module, _SESSION_MODULE
+                )
+            except Exception as error:
+                raise AssistantError(unavailable(error)) from error
+            session = claude_session.ClaudeSession(
+                self._config, self._engine, self._explorer, self._create_client
+            )
+            try:
+                await session.connect()
             except BaseException:
-                await _disconnect(client)
+                await session.close()
                 raise
-            self._session = _Session(client, options)
+            self._session = session
         return self._session
 
     async def _end_session(self) -> None:
         session, self._session = self._session, None
         if session is not None:
-            await _disconnect(session.client)
-
-    def _show_line(self, line: ShownLine) -> None:
-        if self._current is not None:
-            self._current.emit(line)
-
-    def _counted(self, chess_tool: SdkMcpTool) -> SdkMcpTool:
-        async def handle(arguments: dict) -> dict:
-            self._running_tools += 1
-            try:
-                return await chess_tool.handler(arguments)
-            finally:
-                self._running_tools -= 1
-                self._finished_tools += 1
-
-        return dataclasses.replace(chess_tool, handler=handle)
-
-
-async def _disconnect(client: ClaudeSDKClient) -> None:
-    try:
-        await client.disconnect()
-    except Exception as error:
-        _log.warning("Nie udało się zamknąć Claude Code: %s", type(error).__name__)
+            await session.close()
