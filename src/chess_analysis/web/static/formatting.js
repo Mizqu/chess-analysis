@@ -9,6 +9,8 @@ const PAWNS = new Intl.NumberFormat("pl-PL", {
     maximumFractionDigits: 2,
     signDisplay: "exceptZero",
 })
+// A date without a time is read as midnight UTC, so it is written in UTC too.
+const DATE = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium", timeZone: "UTC"})
 
 export function formatShare(share) {
     return PERCENT.format(share)
@@ -16,6 +18,11 @@ export function formatShare(share) {
 
 export function formatCount(count) {
     return COUNT.format(count)
+}
+
+// A date written as "2026-11-28".
+export function formatDate(date) {
+    return DATE.format(new Date(date))
 }
 
 // An evaluation from White's point of view: pawns, or the moves to mate.
