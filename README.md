@@ -84,7 +84,7 @@ Repertuar to warianty debiutu zbudowane według rozdziału 4 specyfikacji z dany
 
 W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `lines` i `mistakes` gotowe warianty. W wariancie `ply` to liczba ruchów linii głównej zagranych przed daną pozycją.
 
-Pierwsze budowanie debiutu trwa kilka minut, głównie przez odstępy między zapytaniami do explorera i czas silnika. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
+Pierwsze budowanie debiutu trwa kilka do kilkunastu minut, głównie przez czas silnika i odstępy między zapytaniami do explorera. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
 
 Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/choices` (osobno dla każdego debiutu, dla pozycji bez liczników ruchów, więc także przy transpozycji). Po zmianie progów w konfiguracji zbuduj debiut ponownie; po zmianie ruchów wyjściowych lub koloru stary repertuar nie jest pokazywany.
 
