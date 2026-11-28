@@ -290,3 +290,44 @@ button.san {
     flex: 0 0 3.5rem;
     text-align: right;
 }
+
+h3 {
+    margin: 0.5rem 0 0.25rem;
+    font-size: 0.95rem;
+}
+
+/* Plain text as it was written, with its own line breaks. */
+.claude-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#chat [data-messages] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 24rem;
+    margin-bottom: 0.5rem;
+    overflow-y: auto;
+}
+
+#chat .message.user {
+    padding: 0 0.5rem;
+    border-radius: 0.4rem;
+    background: #ebe6dc;
+}
+
+#chat textarea {
+    box-sizing: border-box;
+    width: 100%;
+    margin-bottom: 0.4rem;
+    font: inherit;
+    resize: vertical;
+}
+
+.claude-line {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    text-align: left;
+}

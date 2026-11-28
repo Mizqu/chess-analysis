@@ -8,6 +8,10 @@ import {button, element, whenChanged} from "./rendering.js"
 // the position after that many tried moves.
 export function createMoveList(container, {onGoTo, onExplored}) {
     return whenChanged((repertoire, place) => {
+        if (place.claude !== undefined) {
+            container.replaceChildren(...claudeLine(place, onGoTo, onExplored))
+            return
+        }
         const variant = findVariant(repertoire, place.variantId)
         if (variant === null) {
             container.replaceChildren(...triedMoves(place, onExplored))
@@ -49,6 +53,24 @@ export function createMoveList(container, {onGoTo, onExplored}) {
         }
         container.replaceChildren(...parts)
     })
+}
+
+function claudeLine(place, onGoTo, onExplored) {
+    const onTried = place.explored.length > 0
+    const start = button("move", "Początek linii", () => onGoTo(0))
+    const moves = element("ol", "moves", item(start, !onTried && place.index === 0))
+    place.line.slice(1).forEach((entry, previous) => {
+        const index = previous + 1
+        const move = button("move off-line",
+            numberedMove(place.line[previous].fen, entry.move.san), () => onGoTo(index))
+        moves.append(item(move, !onTried && place.index === index))
+    })
+    return [
+        element("h2", "", "Linia Claude'a"),
+        element("p", "notice", place.claude.caption),
+        moves,
+        ...triedMoves(place, onExplored),
+    ]
 }
 
 function triedMoves(place, onExplored) {
