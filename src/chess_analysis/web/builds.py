@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 
 import chess
@@ -82,7 +82,7 @@ def _legal_move(board: chess.Board, uci: str) -> chess.Move:
 
 
 @contextmanager
-def _refusals():
+def _refusals() -> Iterator[None]:
     """Answer with the reason why a build did not start."""
     try:
         yield

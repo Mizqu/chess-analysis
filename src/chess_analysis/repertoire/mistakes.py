@@ -1,5 +1,6 @@
 """Find the opponent's mistakes along a main line (specification 4.3)."""
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -34,13 +35,17 @@ def find_mistakes(
     statistics: Statistics,
     engine: Engine,
     depth: int,
+    abandoned: threading.Event,
 ) -> tuple[Mistake, ...]:
     """The mistakes in `positions`, those of a main line, that matter most.
 
-    `color` is the user's. The mistakes are ordered by share times loss.
+    `color` is the user's. The mistakes are ordered by share times loss. Setting
+    `abandoned` ends the search early, with a result that is of no use.
     """
     found: dict[tuple[str, str], _Found] = {}
     for ply, board in enumerate(positions):
+        if abandoned.is_set():
+            return ()
         if board.turn == color or board.is_game_over():
             continue
         for mistake in _in_position(ply, board, settings, statistics, engine, depth):
@@ -51,7 +56,9 @@ def find_mistakes(
         key=lambda mistake: (-mistake.share * mistake.loss, mistake.ply, mistake.entry.uci),
     )
     return tuple(
-        _with_punishment(mistake, color, engine, depth) for mistake in ranked[:_LISTED_MISTAKES]
+        _with_punishment(mistake, color, engine, depth)
+        for mistake in ranked[:_LISTED_MISTAKES]
+        if not abandoned.is_set()
     )
 
 

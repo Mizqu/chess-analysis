@@ -1,7 +1,9 @@
 """Build the repertoire of an opening from explorer statistics and engine analyses."""
 
 import hashlib
+import threading
 from collections.abc import Callable, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Literal
@@ -15,6 +17,7 @@ from chess_analysis.explorer import Explorer, PositionStatistics
 from chess_analysis.repertoire.mistakes import find_mistakes
 from chess_analysis.repertoire.model import (
     CandidateMove,
+    Mistake,
     OwnPosition,
     Repertoire,
     Variant,
@@ -53,6 +56,7 @@ class _MainLine:
     # One more than the moves: from the starting position to the target position.
     positions: list[chess.Board]
     own_positions: tuple[OwnPosition, ...]
+    mistakes: Future[tuple[Mistake, ...]]
 
 
 class _Decisions:
@@ -160,39 +164,61 @@ def build_repertoire(
     report_tree(Fraction(1))
     groups = grouped(paths)[: settings.variant_count]
 
-    lines: list[_MainLine] = []
-    for count, group in enumerate(groups):
-        report(BuildProgress(stage="lines", done=count, total=len(groups)))
-        moves = main_line(start, group, color, settings, known.statistics, known.own_move)
-        positions = [start]
-        for move in moves:
-            positions.append(positions[-1].copy())
-            positions[-1].push(move)
-        own = tuple(
-            known.own_position(ply, board)
-            for ply, board in enumerate(positions)
-            if board.turn == color and not board.is_game_over()
-        )
-        lines.append(_MainLine(group, moves, positions, own))
-    report(BuildProgress(stage="lines", done=len(groups), total=len(groups)))
-
     variants = []
-    for count, line in enumerate(lines):
-        report(BuildProgress(stage="mistakes", done=count, total=len(lines)))
-        variants.append(
-            Variant(
-                id=hashlib.sha256(line.group.key.encode("utf-8")).hexdigest()[:12],
-                name=line.group.key,
-                share=float(line.group.probability),
-                low_data=line.positions[-1].ply() // 2 < settings.min_move,
-                moves=line_moves(start, line.moves),
-                own_positions=line.own_positions,
-                mistakes=find_mistakes(
-                    line.positions, color, settings, known.statistics, engine, depth
-                ),
-            )
-        )
-    report(BuildProgress(stage="mistakes", done=len(lines), total=len(lines)))
+    abandoned = threading.Event()
+    # The mistakes of a line are analysed while the next lines wait for the explorer.
+    with ThreadPoolExecutor(max_workers=1) as background:
+        try:
+            lines: list[_MainLine] = []
+            for count, group in enumerate(groups):
+                report(BuildProgress(stage="lines", done=count, total=len(groups)))
+                moves = main_line(
+                    start, group, color, settings, known.statistics, known.own_move
+                )
+                positions = [start]
+                for move in moves:
+                    positions.append(positions[-1].copy())
+                    positions[-1].push(move)
+                own = tuple(
+                    known.own_position(ply, board)
+                    for ply, board in enumerate(positions)
+                    if board.turn == color and not board.is_game_over()
+                )
+                # Asked for here, so that only this thread talks to the explorer.
+                for board in positions:
+                    if board.turn != color and not board.is_game_over():
+                        known.statistics(board)
+                mistakes = background.submit(
+                    find_mistakes,
+                    positions,
+                    color,
+                    settings,
+                    known.statistics,
+                    engine,
+                    depth,
+                    abandoned,
+                )
+                lines.append(_MainLine(group, moves, positions, own, mistakes))
+            report(BuildProgress(stage="lines", done=len(groups), total=len(groups)))
+
+            for count, line in enumerate(lines):
+                report(BuildProgress(stage="mistakes", done=count, total=len(lines)))
+                variants.append(
+                    Variant(
+                        id=hashlib.sha256(line.group.key.encode("utf-8")).hexdigest()[:12],
+                        name=line.group.key,
+                        share=float(line.group.probability),
+                        low_data=line.positions[-1].ply() // 2 < settings.min_move,
+                        moves=line_moves(start, line.moves),
+                        own_positions=line.own_positions,
+                        mistakes=line.mistakes.result(),
+                    )
+                )
+            report(BuildProgress(stage="mistakes", done=len(lines), total=len(lines)))
+        except BaseException:
+            # A failed build leaves no analyses running behind it.
+            abandoned.set()
+            raise
 
     return Repertoire(
         opening_id=opening.id,

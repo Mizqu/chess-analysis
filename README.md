@@ -2,7 +2,7 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer) i analizy pozycji (Stockfish).
+Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish) i budowania repertuaru.
 
 ## Wymagania
 
@@ -49,6 +49,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `repertoire.split_move` | numer ruchu, do którego drzewo się rozgałęzia |
 | `repertoire.min_move`, `repertoire.target_move` | minimalna i docelowa długość linii w ruchach; `min_move` nie większe niż `target_move` |
 | `repertoire.min_branch_share`, `repertoire.min_own_move_share` | minimalny udział ruchu przeciwnika i własnego (0-1) |
+| `repertoire.min_path_share` | najmniejsze prawdopodobieństwo ścieżki, przy którym pozycja jest jeszcze rozwijana (0-1) |
 | `repertoire.max_own_move_loss` | największa dopuszczalna strata własnego ruchu (0-1) |
 | `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
 | `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
@@ -68,6 +69,24 @@ Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają.
 `POST /api/analysis` z polami `fen`, `depth` (8-30) i `lines` (1-10) zwraca linie Stockfisha, od najlepszej: ocenę z punktu widzenia białych (`cp` w setnych piona albo `mate`, liczbę ruchów do mata, ujemną, gdy matują czarne) oraz ruchy w UCI i SAN. Błędna pozycja daje 422, awaria silnika 503; następne żądanie uruchamia silnik ponownie.
 
 Wyniki są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
+
+## Repertuar
+
+Repertuar to warianty debiutu zbudowane według rozdziału 4 specyfikacji z danych explorera i analiz Stockfisha (głębokość `engine.build_depth`).
+
+| Żądanie | Działanie |
+|---|---|
+| `GET /api/openings` | debiuty; `repertoire` (puste przed zbudowaniem) i `build` (stan ostatniego budowania od startu aplikacji) |
+| `POST /api/openings/{id}/build` z `{"refresh": false}` | budowanie w tle (202); `true` pobiera dane explorera od nowa; w trakcie innego budowania 409 |
+| `GET /api/openings/{id}/build/events` | strumień SSE: `progress` (`stage`, `done`, `total`), potem `done` albo `error` (`message`); klient zamyka strumień po jednym z dwóch ostatnich |
+| `GET /api/openings/{id}` | warianty z liniami, moimi ruchami (polecany, własny wybór, straty), błędami przeciwnika i zapisanymi wyborami; przed zbudowaniem 404 |
+| `PUT /api/openings/{id}/choices` z `{"fen": ..., "move": ...}` | zapis własnego ruchu (UCI) albo jego usunięcie (`null`) i przebudowa (202) |
+
+W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `lines` i `mistakes` gotowe warianty. W wariancie `ply` to liczba ruchów linii głównej zagranych przed daną pozycją.
+
+Pierwsze budowanie debiutu trwa kilka minut, głównie przez odstępy między zapytaniami do explorera i czas silnika. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
+
+Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/choices` (osobno dla każdego debiutu, dla pozycji bez liczników ruchów, więc także przy transpozycji). Po zmianie progów w konfiguracji zbuduj debiut ponownie; po zmianie ruchów wyjściowych lub koloru stary repertuar nie jest pokazywany.
 
 ## Testy
 

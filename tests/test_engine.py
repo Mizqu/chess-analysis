@@ -211,6 +211,17 @@ def test_the_best_move_is_not_listed_twice(engine):
 
 
 @pytest.mark.engine
+def test_the_best_move_alone_needs_no_second_analysis(engine, data_dir):
+    board = chess.Board(WHITE_MATES_IN_ONE)
+
+    analysis = engine.evaluate_moves(board, DEPTH, moves("a1a8"))
+
+    assert first_moves(analysis) == ["a1a8"]
+    assert analysis == engine.analyse(board, DEPTH, 1)
+    assert len(list(data_dir.rglob("*.json"))) == 1
+
+
+@pytest.mark.engine
 def test_castling_written_as_king_takes_rook_is_evaluated_as_castling(engine):
     analysis = engine.evaluate_moves(chess.Board(CASTLING), DEPTH, moves("e1h1", "e1c1"))
 

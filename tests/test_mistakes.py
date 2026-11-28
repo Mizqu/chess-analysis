@@ -1,10 +1,13 @@
 """Rule 4.3 of the specification: the opponent's mistakes along a main line."""
 
+import threading
+
 import pytest
 from chess.engine import Mate
 from repertoire_fakes import CARO_KANN, Engine, Explorer, board_after, build
 
 from chess_analysis.config import Opening
+from chess_analysis.engine import EngineError
 
 # Centipawns relative to a level best move: a loss of 0.0505 and of 0.0496.
 MISTAKE = -55
@@ -179,3 +182,53 @@ def test_the_target_position_counts_when_the_opponent_moves_in_it():
     variant = repertoire.variants[0]
     assert [move.san for move in variant.moves] == ["d4", "d5"]
     assert [(m.ply, m.move.san) for m in variant.mistakes] == [(2, "f3")]
+
+
+def two_variants(explorer: Explorer, engine: Engine) -> None:
+    """The first main line holds a mistake; the second one needs one more position."""
+    explorer.add("c4", e5=600, c5=400)
+    explorer.add("c4 e5", Nc3=1000)
+    explorer.add("c4 e5 Nc3", Nc6=900, f6=100)
+    explorer.add("c4 c5", Nc3=1000)
+    explorer.add("c4 c5 Nc3", Nc6=1000)
+    engine.rate("c4 e5 Nc3", f6=-100)
+
+
+def test_mistakes_are_analysed_while_the_next_lines_wait_for_the_explorer():
+    punished = threading.Event()
+    waited = []
+
+    class Slow(Explorer):
+        def statistics(self, board, *, refresh=False):
+            # Past the split move: only the second main line needs this position.
+            if board.epd() == board_after("c4 c5 Nc3 Nc6").epd():
+                waited.append(punished.wait(timeout=5))
+            return super().statistics(board, refresh=refresh)
+
+    class Reporting(Engine):
+        def analyse(self, board, depth, lines):
+            # Two lines are asked for only to judge the reply to a mistake.
+            if lines == 2:
+                punished.set()
+            return super().analyse(board, depth, lines)
+
+    explorer, engine = Slow(), Reporting()
+    two_variants(explorer, engine)
+
+    build(explorer, engine, split_move=2, target_move=3)
+
+    assert waited == [True]
+
+
+def test_a_failed_analysis_of_a_mistake_fails_the_build():
+    class Crashing(Engine):
+        def analyse(self, board, depth, lines):
+            if lines == 2:
+                raise EngineError("Silnik przerwał analizę.")
+            return super().analyse(board, depth, lines)
+
+    explorer, engine = Explorer(), Crashing()
+    two_variants(explorer, engine)
+
+    with pytest.raises(EngineError):
+        build(explorer, engine, split_move=2, target_move=3)
