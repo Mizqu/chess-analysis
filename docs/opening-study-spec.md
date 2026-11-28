@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 
 # Nauka debiutów: specyfikacja
@@ -77,7 +77,7 @@ W każdej pozycji linii głównej, w której rusza przeciwnik:
 - błąd to ruch o udziale co najmniej `min_mistake_share`, liczbie partii co najmniej `min_move_games` i stracie co najmniej `opponent_mistake_loss`;
 - błędem może być też ruch z linii głównej;
 - dla błędu zapisuje się udział, stratę i linię karzącą (główny wariant silnika, do 6 półruchów);
-- błąd ma oznaczenie "tylko jeden ruch", gdy druga najlepsza odpowiedź traci co najmniej 0,10 wobec najlepszej;
+- błąd ma oznaczenie "tylko jeden ruch", gdy druga najlepsza odpowiedź traci co najmniej 0,10 wobec najlepszej albo gdy na błąd istnieje dokładnie jedna legalna odpowiedź;
 - lista wariantu jest posortowana malejąco po `udział × strata` i ma najwyżej 5 pozycji.
 
 ### 4.4 Budowanie i przeglądanie

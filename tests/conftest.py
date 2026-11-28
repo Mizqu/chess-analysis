@@ -46,6 +46,7 @@ def config_data(tmp_path: Path) -> dict:
             "min_move": 6,
             "target_move": 10,
             "min_branch_share": 0.05,
+            "min_path_share": 0.01,
             "min_own_move_share": 0.05,
             "max_own_move_loss": 0.03,
             "min_mistake_share": 0.03,

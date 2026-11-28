@@ -18,7 +18,8 @@ engine engine.path engine.threads engine.hash_mb engine.build_depth
 engine.analysis_depth engine.analysis_lines
 explorer explorer.url explorer.ratings explorer.speeds explorer.request_interval_seconds
 repertoire repertoire.variant_count repertoire.split_move repertoire.min_move
-repertoire.target_move repertoire.min_branch_share repertoire.min_own_move_share
+repertoire.target_move repertoire.min_branch_share repertoire.min_path_share
+repertoire.min_own_move_share
 repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mistake_loss
 repertoire.min_move_games repertoire.min_position_games
 openings openings.0.id openings.0.name openings.0.moves openings.0.color
@@ -98,6 +99,7 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("explorer.request_interval_seconds", "2.5"),
         ("explorer.request_interval_seconds", float("inf")),
         ("repertoire.min_branch_share", 5),
+        ("repertoire.min_path_share", -0.01),
         ("repertoire.max_own_move_loss", "0.03"),
         ("repertoire.min_move_games", None),
         ("openings", []),
