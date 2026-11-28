@@ -2,12 +2,13 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish) i budowania repertuaru.
+Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru i czatu z Claude'em.
 
 ## Wymagania
 
 - Windows 11, Python 3.12.
 - [Stockfish](https://stockfishchess.org/download/) dla Windows.
+- Do czatu: [Claude Code](https://code.claude.com/docs/en/setup) zalogowany na subskrypcję Claude (polecenie `claude`, potem `/login`). Bez logowania reszta aplikacji działa.
 
 ## Instalacja
 
@@ -87,6 +88,23 @@ W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `li
 Pierwsze budowanie debiutu trwa kilka do kilkunastu minut, głównie przez czas silnika i odstępy między zapytaniami do explorera. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
 
 Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/choices` (osobno dla każdego debiutu, dla pozycji bez liczników ruchów, więc także przy transpozycji). Po zmianie progów w konfiguracji zbuduj debiut ponownie; po zmianie ruchów wyjściowych lub koloru stary repertuar nie jest pokazywany.
+
+## Czat z Claude'em
+
+`POST /api/chat` z polami `message`, `fen` (wyświetlana pozycja) oraz opcjonalnymi `opening_id` i `variant_id` odpowiada strumieniem zdarzeń SSE. Dane każdego zdarzenia to JSON:
+
+| Zdarzenie | Dane |
+|---|---|
+| `text` | `text`: kolejny fragment odpowiedzi (zwykły tekst) |
+| `board` | linia do pokazania na szachownicy: `fen` (pozycja wyjściowa), `moves` (`uci`, `san` i `fen` po ruchu), `caption` |
+| `error` | `kind` i `message` dla użytkownika |
+| `done` | puste; odpowiedź jest pełna |
+
+Strumień kończy się jednym zdarzeniem `done` albo `error`. Wartości `kind`: `not_logged_in`, `not_subscription`, `rate_limited`, `unreachable`, `server_error`, `too_many_steps`, `timeout`, `interrupted`, `unavailable`, `unexpected_permissions`, `failed`. Błędna pozycja, nieznany debiut i pusta wiadomość dają 422.
+
+Rozmowa trwa do `DELETE /api/chat` albo zatrzymania aplikacji i nie jest zapisywana; po błędzie samej sesji (m.in. wygasłe logowanie) następna wiadomość zaczyna nową. Pytania są obsługiwane po jednym. Zamknięcie strumienia przez przeglądarkę przerywa odpowiedź, a rozmowa trwa dalej.
+
+Claude ma wyłącznie narzędzia `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica): bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
 
 ## Testy
 

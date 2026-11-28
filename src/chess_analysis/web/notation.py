@@ -6,6 +6,8 @@ import chess
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from chess_analysis.notation import read_position
+
 
 class PlayedMove(BaseModel):
     uci: str
@@ -21,9 +23,6 @@ def played_moves(start: chess.Board, moves: Iterable[chess.Move]) -> list[Played
 def parse_position(fen: str) -> chess.Board:
     """The board of a FEN sent by a client; anything else is answered with 422."""
     try:
-        board = chess.Board(fen)
+        return read_position(fen)
     except ValueError as error:
-        raise HTTPException(422, detail=f"Błędna pozycja FEN: {error}") from None
-    if not board.is_valid():
-        raise HTTPException(422, detail="Niemożliwa pozycja szachowa.")
-    return board
+        raise HTTPException(422, detail=str(error)) from None
