@@ -1,20 +1,23 @@
 // The moves of the followed line, with the position on the board marked.
 
-import {INITIAL_FEN, formatLine, formatShare, numberedMove, sideToMove} from "./formatting.js"
+import {
+    INITIAL_FEN, formatLine, formatShare, numberedMove, samePosition, sideToMove,
+} from "./formatting.js"
 import {findVariant} from "./navigation.js"
 import {button, element, whenChanged} from "./rendering.js"
 
 // `onGoTo(index)` shows a position of the line; `onExplored(count)` goes back to
-// the position after that many tried moves.
+// the position after that many tried moves. The rendered `startFen` is the start
+// position of the opening.
 export function createMoveList(container, {onGoTo, onExplored}) {
-    return whenChanged((repertoire, place) => {
+    return whenChanged((repertoire, place, startFen) => {
         if (place.claude !== undefined) {
-            container.replaceChildren(...claudeLine(place, onGoTo, onExplored))
+            container.replaceChildren(...claudeLine(place, startFen, onGoTo, onExplored))
             return
         }
         const variant = findVariant(repertoire, place.variantId)
         if (variant === null) {
-            container.replaceChildren(...triedMoves(place, onExplored))
+            container.replaceChildren(...triedMoves(place, startFen, onExplored))
             return
         }
         const heading = element("h2", "", `${variant.name} `,
@@ -44,7 +47,7 @@ export function createMoveList(container, {onGoTo, onExplored}) {
             move.classList.toggle("off-line", mistake !== null && index > mistake.ply)
             moves.append(item(move, !onTried && place.index === index))
         })
-        parts.push(moves, ...triedMoves(place, onExplored))
+        parts.push(moves, ...triedMoves(place, startFen, onExplored))
 
         const atTarget = place.mistake === null && !onTried
             && place.index === place.line.length - 1
@@ -55,7 +58,7 @@ export function createMoveList(container, {onGoTo, onExplored}) {
     })
 }
 
-function claudeLine(place, onGoTo, onExplored) {
+function claudeLine(place, startFen, onGoTo, onExplored) {
     const onTried = place.explored.length > 0
     const start = button("move", "Początek linii", () => onGoTo(0))
     const moves = element("ol", "moves", item(start, !onTried && place.index === 0))
@@ -69,11 +72,11 @@ function claudeLine(place, onGoTo, onExplored) {
         element("h2", "", "Linia Claude'a"),
         element("p", "notice", place.claude.caption),
         moves,
-        ...triedMoves(place, onExplored),
+        ...triedMoves(place, startFen, onExplored),
     ]
 }
 
-function triedMoves(place, onExplored) {
+function triedMoves(place, startFen, onExplored) {
     if (place.explored.length === 0) {
         return []
     }
@@ -85,9 +88,17 @@ function triedMoves(place, onExplored) {
         return item(move, index === place.explored.length - 1)
     })
     const base = place.index === 0
-        ? "od pozycji wyjściowej"
+        ? `od ${describeLineStart(place, startFen)}`
         : `po ${numberedMove(place.line[place.index - 1].fen, place.line[place.index].move.san)}`
     return [element("p", "muted", `Poza linią, ${base}:`), element("ol", "moves", ...moves)]
+}
+
+// What the first position of the followed line is, in the genitive.
+function describeLineStart(place, startFen) {
+    if (samePosition(place.line[0].fen, startFen)) {
+        return "pozycji wyjściowej"
+    }
+    return place.claude === undefined ? "pokazanej pozycji" : "początku linii Claude'a"
 }
 
 function item(move, current) {

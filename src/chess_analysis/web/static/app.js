@@ -168,7 +168,7 @@ function render() {
     for (const [id, control] of Object.entries(controls)) {
         section(id).disabled = !control.enabled(place)
     }
-    renderMoves(repertoire, place)
+    renderMoves(repertoire, place, opening().fen)
     renderMistakes(repertoire, place.variantId, place.mistake)
     const choiceFailure = state.choiceFailure?.fen === fen ? state.choiceFailure.message : null
     renderOwnMove(repertoire, fen, own, legalMoves, building, choiceFailure)
