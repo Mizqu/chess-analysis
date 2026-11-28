@@ -3,13 +3,17 @@
 A result is stored under everything the engine is asked: the position without
 its history and move number, the depth, the number of lines and, when the
 analysis is limited to certain moves, those moves.
+
+An analysis that nobody waits for any more can be abandoned: its search ends and
+its unfinished result is not stored.
 """
 
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +26,8 @@ from chess_analysis.json_files import write_json
 _CACHE_DIRECTORY = Path("cache", "engine")
 _CACHE_SCHEMA_VERSION = 1
 _EXIT_TIMEOUT_SECONDS = 5
+# How often an analysis that waits for its turn looks whether it was abandoned.
+_ABANDONMENT_CHECK_SECONDS = 0.05
 # python-chess reports a dead process with its own errors or, when its event loop
 # ends first, by cancelling the call. Starting the process can fail with OSError.
 _PROCESS_FAILURES = (chess.engine.EngineError, concurrent.futures.CancelledError, OSError)
@@ -29,6 +35,47 @@ _PROCESS_FAILURES = (chess.engine.EngineError, concurrent.futures.CancelledError
 
 class EngineError(Exception):
     """The engine could not analyse a position; a later call starts it again."""
+
+
+class AnalysisAbandoned(Exception):
+    """The caller gave the analysis up before it ended; nothing was stored."""
+
+
+class Abandonment:
+    """Lets any thread give up one analysis that nobody waits for any more."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._abandoned = False
+        # Ends the search of this analysis, while it has one.
+        self._stop: Callable[[], None] | None = None
+
+    def abandon(self) -> None:
+        with self._lock:
+            self._abandoned = True
+            stop = self._stop
+        if stop is not None:
+            stop()
+
+    def check(self) -> None:
+        """Raise `AnalysisAbandoned` once the analysis has been given up."""
+        with self._lock:
+            if self._abandoned:
+                raise AnalysisAbandoned("Analiza została porzucona.")
+
+    @contextlib.contextmanager
+    def stopping(self, stop: Callable[[], None]) -> Iterator[None]:
+        """Call `stop` if the analysis is, or has been, abandoned inside the block."""
+        with self._lock:
+            self._stop = stop
+            abandoned = self._abandoned
+        try:
+            if abandoned:
+                stop()
+            yield
+        finally:
+            with self._lock:
+                self._stop = None
 
 
 @dataclass(frozen=True)
@@ -67,10 +114,21 @@ class Engine:
         self._process: chess.engine.SimpleEngine | None = None
         self._closed = False
 
-    def analyse(self, board: chess.Board, depth: int, lines: int) -> Analysis:
-        """The best `lines` moves, or a line for every legal move when there are fewer."""
+    def analyse(
+        self,
+        board: chess.Board,
+        depth: int,
+        lines: int,
+        abandonment: Abandonment | None = None,
+    ) -> Analysis:
+        """The best `lines` moves, or a line for every legal move when there are fewer.
+
+        Raises `AnalysisAbandoned` when `abandonment` ends the analysis first. Only
+        this analysis ends then: no other one is interrupted.
+        """
         _require_possible(board)
-        return self._cached(board, depth, min(lines, board.legal_moves.count()), None)
+        count = min(lines, board.legal_moves.count())
+        return self._cached(board, depth, count, None, abandonment or Abandonment())
 
     def evaluate_moves(
         self, board: chess.Board, depth: int, moves: Iterable[chess.Move]
@@ -84,7 +142,8 @@ class Engine:
         wanted.add(best.lines[0].move)
         if len(wanted) == 1:
             return best
-        return self._cached(board, depth, len(wanted), sorted(wanted, key=chess.Move.uci))
+        ordered = sorted(wanted, key=chess.Move.uci)
+        return self._cached(board, depth, len(ordered), ordered, Abandonment())
 
     def close(self) -> None:
         """End the process, also in the middle of an analysis; no new one starts."""
@@ -95,7 +154,12 @@ class Engine:
             _stop(process)
 
     def _cached(
-        self, board: chess.Board, depth: int, count: int, moves: list[chess.Move] | None
+        self,
+        board: chess.Board,
+        depth: int,
+        count: int,
+        moves: list[chess.Move] | None,
+        abandonment: Abandonment,
     ) -> Analysis:
         if count == 0:
             return Analysis(())
@@ -113,12 +177,14 @@ class Engine:
         stored = _read(path, key)
         if stored is not None:
             return stored
-        with self._analysing:
+        with self._turn(abandonment):
             # Another call may have stored it while this one waited.
             stored = _read(path, key)
             if stored is not None:
                 return stored
-            analysis = self._search(chess.Board(f"{position} 1"), depth, count, moves)
+            analysis = self._search(
+                chess.Board(f"{position} 1"), depth, count, moves, abandonment
+            )
             write_json(
                 path,
                 {
@@ -129,14 +195,35 @@ class Engine:
             )
             return analysis
 
+    @contextlib.contextmanager
+    def _turn(self, abandonment: Abandonment) -> Iterator[None]:
+        """The engine for one search; abandoning the analysis also ends the wait for it."""
+        while not self._analysing.acquire(timeout=_ABANDONMENT_CHECK_SECONDS):
+            abandonment.check()
+        try:
+            abandonment.check()
+            yield
+        finally:
+            self._analysing.release()
+
     def _search(
-        self, board: chess.Board, depth: int, count: int, moves: list[chess.Move] | None
+        self,
+        board: chess.Board,
+        depth: int,
+        count: int,
+        moves: list[chess.Move] | None,
+        abandonment: Abandonment,
     ) -> Analysis:
         process = self._running_process()
         try:
-            found = process.analyse(
+            search = process.analysis(
                 board, chess.engine.Limit(depth=depth), multipv=count, root_moves=moves
             )
+            with abandonment.stopping(lambda: _end_search(search)):
+                search.wait()
+            # A stopped search ends too, with a result that must not be used.
+            abandonment.check()
+            found = search.multipv
         except _PROCESS_FAILURES as error:
             self._discard(process)
             raise EngineError(f"Silnik przerwał analizę: {error!r}") from error
@@ -184,9 +271,16 @@ class Engine:
         _stop(process)
 
 
+def _end_search(search: chess.engine.SimpleAnalysisResult) -> None:
+    """Tell the engine to end `search`; a finished search is not affected."""
+    # The process may have ended, and its search with it.
+    with contextlib.suppress(chess.engine.EngineError):
+        search.stop()
+
+
 def _stop(process: chess.engine.SimpleEngine) -> None:
     # Killing, unlike the UCI commands `stop` and `quit`, can never make a running
-    # analysis return an unfinished result.
+    # analysis that still has a waiting caller return an unfinished result.
     process.close()
     concurrent.futures.wait([process.returncode], timeout=_EXIT_TIMEOUT_SECONDS)
 

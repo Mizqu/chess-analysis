@@ -1,0 +1,76 @@
+// The moves of the followed line, with the position on the board marked.
+
+import {INITIAL_FEN, formatLine, formatShare, numberedMove, sideToMove} from "./formatting.js"
+import {findVariant} from "./navigation.js"
+import {button, element, whenChanged} from "./rendering.js"
+
+// `onGoTo(index)` shows a position of the line; `onExplored(count)` goes back to
+// the position after that many tried moves.
+export function createMoveList(container, {onGoTo, onExplored}) {
+    return whenChanged((repertoire, place) => {
+        const variant = findVariant(repertoire, place.variantId)
+        if (variant === null) {
+            container.replaceChildren(...triedMoves(place, onExplored))
+            return
+        }
+        const heading = element("h2", "", `${variant.name} `,
+            element("span", "muted", formatShare(variant.share)))
+        if (variant.low_data) {
+            heading.append(" ", element("span", "badge", "mało danych"))
+        }
+        const parts = [heading]
+        const mistake = place.mistake === null ? null : variant.mistakes[place.mistake]
+        if (mistake !== null) {
+            const move = numberedMove(place.line[mistake.ply].fen, mistake.move.san)
+            parts.push(element("p", "notice", `Błąd przeciwnika ${move}? i linia karząca`))
+        }
+
+        const onTried = place.explored.length > 0
+        const opening = formatLine(INITIAL_FEN, repertoire.opening_moves.map((move) => move.san))
+        const start = button("move", opening, () => onGoTo(0))
+        start.title = "Pozycja wyjściowa debiutu"
+        const moves = element("ol", "moves", item(start, !onTried && place.index === 0))
+        place.line.slice(1).forEach((entry, previous) => {
+            const index = previous + 1
+            const before = place.line[previous].fen
+            const mark = mistake !== null && index === mistake.ply + 1 ? "?" : ""
+            const move = button("move", numberedMove(before, entry.move.san) + mark,
+                () => onGoTo(index))
+            move.classList.toggle("own", sideToMove(before) === repertoire.color)
+            move.classList.toggle("off-line", mistake !== null && index > mistake.ply)
+            moves.append(item(move, !onTried && place.index === index))
+        })
+        parts.push(moves, ...triedMoves(place, onExplored))
+
+        const atTarget = place.mistake === null && !onTried
+            && place.index === place.line.length - 1
+        if (atTarget) {
+            parts.push(element("p", "target", "Pozycja docelowa wariantu"))
+        }
+        container.replaceChildren(...parts)
+    })
+}
+
+function triedMoves(place, onExplored) {
+    if (place.explored.length === 0) {
+        return []
+    }
+    let from = place.line[place.index].fen
+    const moves = place.explored.map((entry, index) => {
+        const move = button("move off-line", numberedMove(from, entry.move.san),
+            () => onExplored(index + 1))
+        from = entry.fen
+        return item(move, index === place.explored.length - 1)
+    })
+    const base = place.index === 0
+        ? "od pozycji wyjściowej"
+        : `po ${numberedMove(place.line[place.index - 1].fen, place.line[place.index].move.san)}`
+    return [element("p", "muted", `Poza linią, ${base}:`), element("ol", "moves", ...moves)]
+}
+
+function item(move, current) {
+    if (current) {
+        move.setAttribute("aria-current", "step")
+    }
+    return element("li", "", move)
+}

@@ -1,80 +1,320 @@
-import {pgnDownloadLink} from "./pgn_download.js"
-import {Chessboard, COLOR, FEN} from "./vendor/cm-chessboard/src/Chessboard.js"
+// The study page: composes the opening list, the board and the panels around it.
 
-const COLOR_NAMES = {white: "białe", black: "czarne"}
-const BOARD_COLORS = {white: COLOR.white, black: COLOR.black}
+import {createAnalysisPanel} from "./analysis_panel.js"
+import {requestJson} from "./api.js"
+import {createBoard} from "./board.js"
+import {followBuild} from "./builds.js"
+import {createMistakeList} from "./mistake_list.js"
+import {createMoveList} from "./move_list.js"
+import * as navigation from "./navigation.js"
+import {createOpeningList} from "./opening_list.js"
+import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own_move.js"
+import {createPositions} from "./positions.js"
+import {createStatisticsTable} from "./statistics_table.js"
+import {createVariantList} from "./variant_list.js"
 
-const openingList = document.getElementById("openings")
-const statusLine = document.getElementById("status")
-const board = new Chessboard(document.getElementById("board"), {
-    position: FEN.start,
-    assetsUrl: "/static/vendor/cm-chessboard/assets/",
+// How long to wait before asking again after the connection to a build was lost.
+const RECONNECT_MILLISECONDS = 2000
+
+const state = {
+    openings: [],
+    openingId: null,
+    // Of the selected opening; null while it is not built or not loaded.
+    repertoire: null,
+    // Why the repertoire of a built opening could not be loaded.
+    repertoireFailure: null,
+    // Where the board is, see navigation.js.
+    place: null,
+    // Opening id -> why the server did not start its build.
+    refusals: new Map(),
+    // Why a choice was not saved: `{fen, message}`.
+    choiceFailure: null,
+}
+// Only the answer to the latest request for a repertoire is used.
+let repertoireRequest = 0
+const followed = new Set()
+
+const section = (id) => document.getElementById(id)
+const statusLine = section("status")
+const positions = createPositions(render)
+const board = createBoard(section("board"), {
+    legalMoves: () => positions.get(shownFen()).legalMoves,
+    onMove: playMove,
 })
+const renderOpenings = createOpeningList(section("openings"), {
+    onSelect: selectOpening,
+    onBuild: startBuild,
+})
+const renderVariants = createVariantList(section("variants"), {
+    onSelect: (variantId) => navigate(navigation.variantPlace(
+        state.repertoire, navigation.findVariant(state.repertoire, variantId))),
+})
+const renderChoices = createChoiceList(section("choices"), {
+    onShow: showChoice,
+    onRestore: (fen) => saveChoice(fen, null),
+})
+const renderMoves = createMoveList(section("moves"), {
+    onGoTo: (index) => navigate(navigation.goTo(state.place, index)),
+    onExplored: (count) => navigate(
+        {...state.place, explored: state.place.explored.slice(0, count)}),
+})
+const renderMistakes = createMistakeList(section("mistakes"), {
+    onShow: (number) => navigate(
+        navigation.mistakePlace(state.repertoire, shownVariant(), number)),
+})
+const renderOwnMove = createOwnMovePanel(section("own-move"), {onChoose: saveChoice})
+const renderStatistics = createStatisticsTable(section("statistics"), {
+    onPlay: playMove,
+    onRetry: () => {
+        positions.retry()
+        render()
+    },
+})
+const analysis = createAnalysisPanel(section("analysis"))
 
-// The board ignores a turn requested while another one is pending, so updates run in order.
-let boardUpdates = Promise.resolve()
-
-function showOnBoard(opening) {
-    boardUpdates = boardUpdates.then(async () => {
-        await board.setOrientation(BOARD_COLORS[opening.color])
-        await board.setPosition(opening.fen, true)
-    })
+const controls = {
+    "to-start": {
+        enabled: (place) => place.index > 0 || place.explored.length > 0,
+        go: (place) => navigation.goTo(place, 0),
+    },
+    back: {enabled: navigation.canStepBack, go: navigation.stepBack},
+    forward: {enabled: navigation.canStepForward, go: navigation.stepForward},
+    "to-target": {
+        enabled: (place) => shownVariant() !== null && (navigation.isOffVariant(place)
+            || place.index < place.line.length - 1),
+        go: () => navigation.variantPlace(state.repertoire, shownVariant(), Infinity),
+    },
+    return: {
+        enabled: navigation.isOffVariant,
+        go: (place) => navigation.returnToVariant(state.repertoire, place),
+    },
 }
 
-// A move list starts at the initial position, so even indexes are White's moves.
-function formatMoves(moves) {
-    return moves
-        .map((move, index) => (index % 2 === 0 ? `${index / 2 + 1}.${move.san}` : move.san))
-        .join(" ")
+function opening(openingId = state.openingId) {
+    return state.openings.find((entry) => entry.id === openingId)
 }
 
-function textElement(tag, className, text) {
-    const element = document.createElement(tag)
-    element.className = className
-    element.textContent = text
-    return element
+function shownFen() {
+    return navigation.currentPosition(state.place).fen
 }
 
-function openingButton(opening) {
-    const button = document.createElement("button")
-    button.type = "button"
-    button.setAttribute("aria-pressed", "false")
-    button.append(
-        textElement("span", "opening-name", opening.name),
-        textElement("span", "opening-details",
-            `${formatMoves(opening.moves)} · ${COLOR_NAMES[opening.color]}`),
-    )
-    button.addEventListener("click", () => select(button, opening))
-    return button
+function shownVariant() {
+    return navigation.findVariant(state.repertoire, state.place.variantId)
 }
 
-function select(selected, opening) {
-    for (const button of openingList.querySelectorAll("button")) {
-        button.setAttribute("aria-pressed", String(button === selected))
+function render() {
+    renderOpenings(
+        {openings: state.openings, selectedId: state.openingId, refusals: state.refusals})
+    if (state.place === null) {
+        return
     }
-    showOnBoard(opening)
+    const {repertoire, place} = state
+    const fen = shownFen()
+    const building = state.openings.some((entry) => entry.build?.status === "running")
+    const variant = shownVariant()
+    const own = ownPositionAt(repertoire, variant, fen)
+
+    board.show(opening().color, fen)
+    positions.show(fen)
+    const {legalMoves, statistics, failure} = positions.get(fen)
+
+    let note = "Wczytywanie repertuaru…"
+    if (opening().repertoire === null) {
+        note = "Debiut nie jest jeszcze zbudowany. Zbuduj go, aby zobaczyć warianty."
+    } else if (state.repertoireFailure !== null) {
+        note = `Nie udało się wczytać repertuaru: ${state.repertoireFailure}`
+    }
+    renderVariants(repertoire, place.variantId, note)
+    renderChoices(repertoire, building)
+    for (const [id, control] of Object.entries(controls)) {
+        section(id).disabled = !control.enabled(place)
+    }
+    renderMoves(repertoire, place)
+    renderMistakes(repertoire, place.variantId, place.mistake)
+    const choiceFailure = state.choiceFailure?.fen === fen ? state.choiceFailure.message : null
+    renderOwnMove(repertoire, fen, own, legalMoves, building, choiceFailure)
+    renderStatistics(statistics, legalMoves, failure, own, building)
+    analysis.show(fen, building)
+}
+
+function navigate(place) {
+    state.place = place
+    render()
+}
+
+function playMove(move) {
+    navigate(navigation.play(state.place, move))
+}
+
+function selectOpening(openingId) {
+    state.openingId = openingId
+    state.repertoire = null
+    state.repertoireFailure = null
+    repertoireRequest += 1
+    navigate(navigation.positionPlace(opening().fen))
+    loadRepertoire()
+}
+
+// Loads the repertoire of the selected opening, keeping the board where it is
+// when one is already shown.
+async function loadRepertoire() {
+    if (opening().repertoire === null) {
+        return
+    }
+    repertoireRequest += 1
+    const request = repertoireRequest
+    try {
+        const repertoire = await requestJson(`/api/openings/${state.openingId}`)
+        if (request !== repertoireRequest) {
+            return
+        }
+        if (state.repertoire !== null) {
+            state.place = navigation.restorePlace(state.place, repertoire)
+        } else if (repertoire.variants.length > 0) {
+            state.place = navigation.variantPlace(repertoire, repertoire.variants[0])
+        }
+        state.repertoire = repertoire
+        state.repertoireFailure = null
+    } catch (error) {
+        if (request !== repertoireRequest) {
+            return
+        }
+        state.repertoireFailure = error.message
+    }
+    render()
 }
 
 async function loadOpenings() {
-    const response = await fetch("/api/openings")
-    if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-    }
-    const {openings} = await response.json()
-    const buttons = openings.map(openingButton)
-    openingList.replaceChildren(...buttons.map((button, index) => {
-        const item = document.createElement("li")
-        item.append(button)
-        // There is a file to download once the opening is built.
-        if (openings[index].repertoire) {
-            item.append(pgnDownloadLink(openings[index]))
+    const {openings} = await requestJson("/api/openings")
+    state.openings = openings
+    for (const entry of openings) {
+        if (entry.build?.status === "running") {
+            follow(entry.id)
         }
-        return item
-    }))
-    statusLine.hidden = true
-    select(buttons[0], openings[0])
+    }
 }
 
-loadOpenings().catch((error) => {
+function follow(openingId) {
+    if (followed.has(openingId)) {
+        return
+    }
+    followed.add(openingId)
+    const over = () => {
+        followed.delete(openingId)
+        showBuildResult(openingId)
+    }
+    followBuild(openingId, {
+        onProgress: (progress) => {
+            const entry = opening(openingId)
+            entry.build = {...entry.build, status: "running", progress}
+            render()
+        },
+        onEnd: over,
+        onLost: () => setTimeout(over, RECONNECT_MILLISECONDS),
+    })
+}
+
+// Shows what a build left behind; follows it again if it still runs.
+async function showBuildResult(openingId) {
+    try {
+        await loadOpenings()
+    } catch {
+        setTimeout(() => showBuildResult(openingId), RECONNECT_MILLISECONDS)
+        return
+    }
+    state.refusals.clear()
+    // A build may have fetched new explorer data.
+    positions.forget()
+    render()
+    if (openingId === state.openingId) {
+        await loadRepertoire()
+    }
+}
+
+// Sends a request that starts a build, showing it as running at once so that a
+// second one cannot be asked for. Resolves to why the server refused, or null.
+async function requestBuild(openingId, url, options) {
+    const previous = opening(openingId).build
+    opening(openingId).build =
+        {status: "running", progress: {stage: "tree", done: 0, total: 100}}
+    render()
+    try {
+        const started = await requestJson(url, options)
+        opening(openingId).build = started
+    } catch (error) {
+        opening(openingId).build = previous
+        // Shows the build that stood in the way, if one runs.
+        await loadOpenings().catch(() => {})
+        return error.message
+    }
+    follow(openingId)
+    return null
+}
+
+async function startBuild(openingId, refresh) {
+    state.refusals.delete(openingId)
+    const refusal = await requestBuild(
+        openingId, `/api/openings/${openingId}/build`, {method: "POST", body: {refresh}})
+    if (refusal !== null) {
+        state.refusals.set(openingId, refusal)
+    }
+    render()
+}
+
+async function saveChoice(fen, move) {
+    state.choiceFailure = null
+    const openingId = state.openingId
+    const refusal = await requestBuild(openingId,
+        `/api/openings/${openingId}/choices`, {method: "PUT", body: {fen, move}})
+    if (refusal !== null) {
+        state.choiceFailure = {fen, message: refusal}
+        state.refusals.set(openingId, refusal)
+    }
+    render()
+    // The saved choices change at once, the variants when the build is over.
+    if (openingId === state.openingId) {
+        await loadRepertoire()
+    }
+}
+
+function showChoice(choice) {
+    const found = navigation.findOnMainLines(
+        state.repertoire, choice.fen, state.place.variantId)
+    navigate(found === null
+        ? navigation.positionPlace(choice.fen)
+        : navigation.variantPlace(state.repertoire, found.variant, found.index))
+}
+
+for (const [id, control] of Object.entries(controls)) {
+    section(id).addEventListener("click", () => navigate(control.go(state.place)))
+}
+
+const ARROW_KEYS = {ArrowLeft: "back", ArrowRight: "forward"}
+
+document.addEventListener("keydown", (event) => {
+    const control = controls[ARROW_KEYS[event.key]]
+    const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+    // In a field the arrows move the cursor or change the value.
+    const inField = event.target.matches("input:not([type=checkbox]), select, textarea")
+    if (control === undefined || modified || inField || state.place === null) {
+        return
+    }
+    event.preventDefault()
+    if (control.enabled(state.place)) {
+        navigate(control.go(state.place))
+    }
+})
+
+async function start() {
+    requestJson("/api/analysis/defaults")
+        .then((defaults) => analysis.setDefaults(defaults))
+        .catch((error) => analysis.fail(error.message))
+    await loadOpenings()
+    statusLine.hidden = true
+    selectOpening(state.openings[0].id)
+}
+
+start().catch((error) => {
+    statusLine.hidden = false
     statusLine.textContent = `Nie udało się wczytać debiutów: ${error.message}`
 })

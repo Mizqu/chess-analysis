@@ -13,7 +13,7 @@ import pytest
 from chess.engine import Cp
 
 from chess_analysis.config import EngineConfig
-from chess_analysis.engine import Engine, EngineError
+from chess_analysis.engine import Abandonment, AnalysisAbandoned, Engine, EngineError
 from chess_analysis.move_quality import expected_score, move_loss
 
 DEPTH = 8
@@ -98,22 +98,34 @@ def kill(process) -> None:
 class RunningAnalysis:
     """An analysis in another thread that does not end by itself."""
 
-    def __init__(self, engine: Engine, processes: list) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        processes: list,
+        *,
+        fen: str = START,
+        abandonment: Abandonment | None = None,
+    ) -> None:
         self.outcome = None
-        self._thread = threading.Thread(target=self._run, args=(engine,), daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, args=(engine, fen, abandonment), daemon=True
+        )
         self._thread.start()
         deadline = time.monotonic() + WAIT_SECONDS
         while not processes:
             assert time.monotonic() < deadline, "the engine did not start"
             time.sleep(0.01)
         time.sleep(0.5)
-        assert self._thread.is_alive(), f"the analysis ended too early: {self.outcome!r}"
+        assert self.running(), f"the analysis ended too early: {self.outcome!r}"
 
-    def _run(self, engine: Engine) -> None:
+    def _run(self, engine: Engine, fen: str, abandonment: Abandonment | None) -> None:
         try:
-            self.outcome = engine.analyse(chess.Board(), ENDLESS_DEPTH, 5)
+            self.outcome = engine.analyse(chess.Board(fen), ENDLESS_DEPTH, 5, abandonment)
         except Exception as error:
             self.outcome = error
+
+    def running(self) -> bool:
+        return self._thread.is_alive()
 
     def result(self):
         self._thread.join(WAIT_SECONDS)
@@ -482,3 +494,94 @@ def test_closing_an_engine_that_never_started_is_harmless(unusable_engine):
 
     with pytest.raises(EngineError):
         unusable_engine.analyse(chess.Board(), DEPTH, 1)
+
+
+@pytest.mark.engine
+def test_abandoning_a_running_analysis_ends_it_stores_nothing_and_keeps_the_process(
+    engine, engine_processes, data_dir
+):
+    abandonment = Abandonment()
+    running = RunningAnalysis(engine, engine_processes, abandonment=abandonment)
+
+    abandonment.abandon()
+
+    assert isinstance(running.result(), AnalysisAbandoned)
+    assert list(data_dir.rglob("*.json")) == []
+    assert not engine_processes[0].returncode.done()
+    assert len(engine.analyse(chess.Board(AFTER_E4), DEPTH, 2).lines) == 2
+    assert len(engine_processes) == 1
+
+
+@pytest.mark.engine
+def test_an_analysis_abandoned_while_it_waits_leaves_the_running_one_alone(
+    engine, engine_processes, data_dir, caplog
+):
+    # Stands for an analysis of a repertoire build, which nobody abandons.
+    building = RunningAnalysis(engine, engine_processes)
+    abandonment = Abandonment()
+    outcome = []
+
+    def browse() -> None:
+        try:
+            engine.analyse(chess.Board(AFTER_E4), DEPTH, 1, abandonment)
+        except AnalysisAbandoned as error:
+            outcome.append(error)
+
+    waiting = threading.Thread(target=browse, daemon=True)
+    with caplog.at_level(logging.DEBUG, logger="chess.engine"):
+        waiting.start()
+        waiting.join(0.5)
+        assert waiting.is_alive()
+
+        abandonment.abandon()
+        waiting.join(WAIT_SECONDS)
+
+    assert len(outcome) == 1
+    assert building.running()
+    sent = [record.getMessage().partition(" << ")[2] for record in caplog.records]
+    assert not [command for command in sent if command == "stop" or command.startswith("go ")]
+    assert list(data_dir.rglob("*.json")) == []
+    engine.close()
+    building.result()
+
+
+@pytest.mark.engine
+def test_an_analysis_that_nobody_abandons_is_not_stopped_by_another_one_s_abandonment(
+    engine, engine_processes
+):
+    abandonment = Abandonment()
+    first = RunningAnalysis(engine, engine_processes, abandonment=abandonment)
+    abandonment.abandon()
+    first.result()
+    building = RunningAnalysis(engine, engine_processes, fen=AFTER_E4)
+
+    # A late repetition must not reach the search that runs now.
+    abandonment.abandon()
+    time.sleep(0.5)
+
+    assert building.running()
+    engine.close()
+    building.result()
+
+
+def test_an_analysis_abandoned_before_it_starts_needs_no_engine(unusable_engine, data_dir):
+    abandonment = Abandonment()
+    abandonment.abandon()
+
+    with pytest.raises(AnalysisAbandoned):
+        unusable_engine.analyse(chess.Board(), DEPTH, 1, abandonment)
+
+    assert list(data_dir.rglob("*.json")) == []
+
+
+@pytest.mark.engine
+def test_abandoning_a_finished_analysis_keeps_its_stored_result(
+    engine, make_engine, unusable_path
+):
+    abandonment = Abandonment()
+    found = engine.analyse(chess.Board(), DEPTH, 2, abandonment)
+
+    abandonment.abandon()
+
+    assert make_engine(unusable_path).analyse(chess.Board(), DEPTH, 2) == found
+    assert len(engine.analyse(chess.Board(AFTER_E4), DEPTH, 1).lines) == 1

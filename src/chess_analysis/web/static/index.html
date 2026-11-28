@@ -6,6 +6,7 @@
     <title>Nauka debiutów</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/chessboard.css">
+    <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css">
     <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -13,13 +14,57 @@
         <h1>Nauka debiutów</h1>
     </header>
     <main>
-        <nav aria-label="Debiuty">
-            <ul id="openings"></ul>
-            <p id="status" role="status">Wczytywanie debiutów…</p>
-        </nav>
-        <section aria-label="Szachownica">
-            <div id="board"></div>
-        </section>
+        <div class="column sidebar">
+            <nav aria-label="Debiuty">
+                <ul id="openings"></ul>
+                <p id="status" role="status">Wczytywanie debiutów…</p>
+            </nav>
+            <section aria-labelledby="variants-title">
+                <h2 id="variants-title">Warianty</h2>
+                <div id="variants"></div>
+            </section>
+            <section id="choices" aria-labelledby="choices-title" hidden>
+                <h2 id="choices-title">Twoje ruchy</h2>
+                <div data-content></div>
+            </section>
+        </div>
+        <div class="column board-column">
+            <section aria-label="Szachownica">
+                <div id="board"></div>
+            </section>
+            <div class="controls" role="group" aria-label="Przechodzenie po ruchach">
+                <button type="button" id="to-start">Początek</button>
+                <button type="button" id="back" title="Strzałka w lewo">◀ Wstecz</button>
+                <button type="button" id="forward" title="Strzałka w prawo">Dalej ▶</button>
+                <button type="button" id="to-target">Pozycja docelowa</button>
+                <button type="button" id="return">Wróć do wariantu</button>
+            </div>
+            <div id="moves"></div>
+            <section id="mistakes" aria-labelledby="mistakes-title" hidden>
+                <h2 id="mistakes-title">Błędy przeciwnika</h2>
+                <div data-content></div>
+            </section>
+        </div>
+        <div class="column details">
+            <section id="analysis" aria-labelledby="analysis-title">
+                <h2 id="analysis-title">Analiza</h2>
+                <div class="actions">
+                    <label><input type="checkbox" name="enabled" disabled> Analiza silnika</label>
+                    <label>Linie <input type="number" name="lines" min="1" max="10"></label>
+                    <label>Głębokość <input type="number" name="depth" min="8" max="30"></label>
+                </div>
+                <p data-status role="status"></p>
+                <ol data-result></ol>
+            </section>
+            <section id="own-move" aria-labelledby="own-move-title" hidden>
+                <h2 id="own-move-title">Mój ruch</h2>
+                <div data-content></div>
+            </section>
+            <section id="statistics" aria-labelledby="statistics-title">
+                <h2 id="statistics-title">Co grają ludzie</h2>
+                <div data-content></div>
+            </section>
+        </div>
     </main>
     <script type="module" src="/static/app.js"></script>
 </body>
