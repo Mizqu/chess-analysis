@@ -22,9 +22,9 @@ source .venv/Scripts/activate
 python -m pip install -e ".[dev]"
 ```
 
-Instalacja pobiera pakiety z PyPI. Bez aktywacji w poleceniach poniżej zamiast `python` stoi `.venv/Scripts/python.exe`.
+Instalacja pobiera pakiety z PyPI. Po zmianie zależności w `pyproject.toml` powtórz polecenie `pip install` także w istniejącym środowisku. Bez aktywacji w poleceniach poniżej zamiast `python` stoi `.venv/Scripts/python.exe`.
 
-Stockfisha wymagają testy z markerem `engine` oraz uruchomienie aplikacji: plik musi istnieć pod ścieżką `engine.path` z `config.yaml`. Testy bez tego markera nie potrzebują Stockfisha, tokenu Lichess ani sieci.
+Stockfisha wymagają testy z markerem `engine` oraz uruchomienie aplikacji: plik musi istnieć pod ścieżką `engine.path` z `config.yaml`. Testy bez tego markera nie potrzebują Stockfisha, tokenu Lichess, logowania Claude ani sieci: testy asystenta używają zastępczego klienta Claude'a.
 
 ## Wave check
 
@@ -55,6 +55,8 @@ python -m chess_analysis --config config.yaml
 Adres: `http://127.0.0.1:8765`
 
 Statystyki pozycji spoza cache explorera wymagają sieci i tokenu w zmiennej środowiskowej `LICHESS_TOKEN`, odczytywanej przy starcie. Bez nich aplikacja startuje i działa na danych z cache.
+
+Czat (`POST /api/chat`) wymaga Claude Code zalogowanego na subskrypcję i sieci, a każde pytanie zużywa limit planu. Bez logowania aplikacja startuje, a czat zwraca zdarzenie `error`.
 
 Port pochodzi z `server.port`. Aby uruchomić aplikację z innym portem lub pustym katalogiem danych, skopiuj `config.yaml` poza repozytorium, zmień `server.port` lub `data_dir` i podaj kopię w `--config`.
 
