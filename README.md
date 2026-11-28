@@ -1,0 +1,68 @@
+# Nauka debiutów
+
+Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
+
+Obecny zakres: strona z szachownicą i listą debiutów z konfiguracji.
+
+## Wymagania
+
+- Windows 11, Python 3.12.
+- [Stockfish](https://stockfishchess.org/download/) dla Windows.
+
+## Instalacja
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e .
+```
+
+Ustaw w `config.yaml` co najmniej `engine.path` (plik Stockfisha) i `data_dir` (katalog poza repozytorium).
+
+## Uruchomienie
+
+```powershell
+python -m chess_analysis --config config.yaml
+```
+
+Potem otwórz `http://127.0.0.1:8765` (port z `server.port`). Aplikację zatrzymuje `Ctrl+C`.
+
+Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host` lub `Origin`.
+
+## Konfiguracja
+
+Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych. Przy brakującym, nieznanym lub błędnym kluczu aplikacja nie startuje i podaje jego nazwę.
+
+| Klucz | Znaczenie |
+|---|---|
+| `server.port` | port serwera (1-65535) |
+| `data_dir` | katalog na dane aplikacji |
+| `engine.path` | plik wykonywalny Stockfisha; musi istnieć |
+| `engine.threads`, `engine.hash_mb` | wątki i pamięć silnika |
+| `engine.build_depth` | głębokość analizy przy budowaniu repertuaru |
+| `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy pozycji |
+| `explorer.url` | adres Lichess Opening Explorer |
+| `explorer.ratings` | przedziały rankingowe Lichess: 0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500 |
+| `explorer.speeds` | tempa: `ultraBullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence` |
+| `repertoire.variant_count` | liczba wariantów na debiut |
+| `repertoire.split_move` | numer ruchu, do którego drzewo się rozgałęzia |
+| `repertoire.min_move`, `repertoire.target_move` | minimalna i docelowa długość linii w ruchach; `min_move` nie większe niż `target_move` |
+| `repertoire.min_branch_share`, `repertoire.min_own_move_share` | minimalny udział ruchu przeciwnika i własnego (0-1) |
+| `repertoire.max_own_move_loss` | największa dopuszczalna strata własnego ruchu (0-1) |
+| `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
+| `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
+| `openings` | lista debiutów: `id` (małe litery, cyfry, myślniki), `name`, `moves` (ruchy w SAN od pozycji początkowej), `color` (`white` lub `black`) |
+| `assistant.model` | model Claude'a |
+
+Token Lichess nie należy do konfiguracji: czyta się go ze zmiennej środowiskowej `LICHESS_TOKEN`. W obecnym zakresie aplikacja go nie potrzebuje.
+
+## Testy
+
+Zobacz [TESTING.md](TESTING.md).
+
+## Biblioteki dołączone
+
+`src/chess_analysis/web/static/vendor/cm-chessboard/` to [cm-chessboard](https://github.com/shaack/cm-chessboard) z paczki npm (wersja w jego `package.json`), bez plików SCSS i zestawu figur Staunty.
+
+- Kod: MIT (plik `LICENSE` w tym katalogu).
+- Figury `assets/pieces/standard.svg`: Wikimedia Commons, autorzy Cburnett i Rfc1394, zmienione przez autora biblioteki, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

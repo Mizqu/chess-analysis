@@ -1,0 +1,56 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+@pytest.fixture
+def config_data(tmp_path: Path) -> dict:
+    """A valid configuration; a negative test changes one thing in it."""
+    engine = tmp_path / "stockfish.exe"
+    engine.write_bytes(b"")
+    return {
+        "server": {"port": 8765},
+        "data_dir": str(tmp_path / "data"),
+        "engine": {
+            "path": str(engine),
+            "threads": 8,
+            "hash_mb": 1024,
+            "build_depth": 20,
+            "analysis_depth": 20,
+            "analysis_lines": 3,
+        },
+        "explorer": {
+            "url": "https://explorer.lichess.org",
+            "ratings": [1200, 1400],
+            "speeds": ["blitz", "rapid"],
+        },
+        "repertoire": {
+            "variant_count": 5,
+            "split_move": 5,
+            "min_move": 6,
+            "target_move": 10,
+            "min_branch_share": 0.05,
+            "min_own_move_share": 0.05,
+            "max_own_move_loss": 0.03,
+            "min_mistake_share": 0.03,
+            "opponent_mistake_loss": 0.05,
+            "min_move_games": 100,
+            "min_position_games": 50,
+        },
+        "openings": [
+            {"id": "english", "name": "Partia angielska", "moves": ["c4"], "color": "white"},
+            {"id": "caro-kann", "name": "Obrona Caro-Kann", "moves": ["e4", "c6"], "color": "black"},
+        ],
+        "assistant": {"model": "claude-sonnet-5-5"},
+    }
+
+
+@pytest.fixture
+def write_config(tmp_path: Path):
+    def write(data: object) -> Path:
+        path = tmp_path / "config.yaml"
+        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        return path
+
+    return write

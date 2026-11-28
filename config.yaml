@@ -1,0 +1,47 @@
+# Konfiguracja aplikacji. Każdy klucz jest wymagany: kod nie ma wartości domyślnych.
+# Opis kluczy: README.md.
+server:
+  port: 8765
+
+# Katalog na dane aplikacji, poza repozytorium.
+data_dir: D:/chess_analysis_data
+
+engine:
+  path: D:/chess_engines/stockfish/stockfish/stockfish-windows-x86-64-universal.exe
+  threads: 8
+  hash_mb: 1024
+  build_depth: 20
+  analysis_depth: 20
+  analysis_lines: 3
+
+explorer:
+  url: https://explorer.lichess.org
+  # Przedziały 1200 i 1400 z Lichess odpowiadają w przybliżeniu 1070 z chess.com (szacunek).
+  ratings: [1200, 1400]
+  speeds: [blitz, rapid]
+
+repertoire:
+  variant_count: 5
+  split_move: 5
+  min_move: 6
+  target_move: 10
+  min_branch_share: 0.05
+  min_own_move_share: 0.05
+  max_own_move_loss: 0.03
+  min_mistake_share: 0.03
+  opponent_mistake_loss: 0.05
+  min_move_games: 100
+  min_position_games: 50
+
+openings:
+  - id: english
+    name: Partia angielska
+    moves: [c4]
+    color: white
+  - id: caro-kann
+    name: Obrona Caro-Kann
+    moves: [e4, c6]
+    color: black
+
+assistant:
+  model: claude-sonnet-5-5

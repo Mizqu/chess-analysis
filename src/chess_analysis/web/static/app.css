@@ -1,0 +1,68 @@
+body {
+    margin: 0;
+    padding: 1rem;
+    font-family: system-ui, sans-serif;
+    background: #f6f4f0;
+    color: #222;
+}
+
+h1 {
+    margin: 0 0 1rem;
+    font-size: 1.4rem;
+}
+
+main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1.5rem;
+}
+
+nav {
+    flex: 0 1 18rem;
+}
+
+section {
+    flex: 1 1 20rem;
+    /* Without this the drawn board sets the minimum width and cannot shrink. */
+    min-width: 0;
+    max-width: min(40rem, 85vh);
+}
+
+#openings {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#openings button {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid #c9c2b6;
+    border-radius: 0.4rem;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+#openings button[aria-pressed="true"] {
+    border-color: #6b4f2a;
+    box-shadow: inset 0 0 0 1px #6b4f2a;
+}
+
+.opening-name {
+    font-weight: 600;
+}
+
+.opening-details {
+    color: #555;
+    font-size: 0.9rem;
+}
