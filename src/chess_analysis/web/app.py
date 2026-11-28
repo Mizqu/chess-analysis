@@ -23,6 +23,7 @@ from chess_analysis.web.builds import builds_router
 from chess_analysis.web.chat import chat_router
 from chess_analysis.web.local_only import LocalOnlyMiddleware
 from chess_analysis.web.openings import openings_router
+from chess_analysis.web.pgn import pgn_router
 from chess_analysis.web.positions import positions_router
 
 _STATIC_DIR = Path(__file__).parent / "static"
@@ -76,6 +77,7 @@ def create_app(
     app.add_middleware(LocalOnlyMiddleware, port=config.server.port)
     app.include_router(openings_router(config.openings, repertoires, builds))
     app.include_router(builds_router(config.openings, repertoires, builds))
+    app.include_router(pgn_router(config.openings, repertoires))
     app.include_router(positions_router(explorer))
     app.include_router(analysis_router(engine))
     app.include_router(chat_router(assistant, config.openings))

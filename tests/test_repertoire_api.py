@@ -171,7 +171,16 @@ def test_a_build_reports_progress_and_gives_the_repertoire(serve, engine):
     assert (shown["name"], shown["color"], shown["choices"]) == ("Partia angielska", "white", [])
     assert shown["start_fen"] == AFTER_C4
     first = shown["variants"][0]
-    assert set(first) == {"id", "name", "share", "low_data", "moves", "own_positions", "mistakes"}
+    assert set(first) == {
+        "id",
+        "name",
+        "share",
+        "low_data",
+        "moves",
+        "own_positions",
+        "mistakes",
+        "explanation",
+    }
     assert (first["name"], first["share"]) == ("English Opening: King's English Variation", 0.6)
     assert [move["san"] for move in first["moves"]] == ["e5", "g3"]
     assert first["own_positions"][0] == {

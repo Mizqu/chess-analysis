@@ -64,6 +64,8 @@ class Variant(_Record):
     moves: tuple[LineMove, ...]
     own_positions: tuple[OwnPosition, ...]
     mistakes: tuple[Mistake, ...]
+    # Claude's explanation of the variant as plain text; building leaves it empty.
+    explanation: str | None = None
 
 
 class Repertoire(_Record):
