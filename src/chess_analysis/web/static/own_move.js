@@ -15,6 +15,11 @@ export function ownPositionAt(repertoire, variant, fen) {
         own.ply === 0 ? repertoire.start_fen : variant.moves[own.ply - 1].fen)) ?? null
 }
 
+function lossWarning() {
+    return element("p", "warning",
+        "Uwaga: ten ruch traci więcej, niż repertuar dopuszcza dla polecanego.")
+}
+
 // `onChoose(fen, uci)` saves a move of the user's own; a null move restores the
 // recommended one.
 export function createOwnMovePanel(section, {onChoose}) {
@@ -40,8 +45,7 @@ export function createOwnMovePanel(section, {onChoose}) {
                 ` · strata ${formatShare(own.loss)}`))
         }
         if (own.warning) {
-            lines.push(element("p", "warning",
-                "Uwaga: ten ruch traci więcej, niż repertuar dopuszcza dla polecanego."))
+            lines.push(lossWarning())
         }
         return lines
     }
@@ -59,10 +63,19 @@ export function createOwnMovePanel(section, {onChoose}) {
         // The variants follow the saved choices only after a build that succeeds.
         const remedy = building ? "" : " Zbuduj debiut ponownie."
         if (saved !== null && saved.move.uci !== own?.chosen?.uci) {
-            const pending = own === null
-                ? ""
-                : ` Repertuar jeszcze go nie uwzględnia.${remedy}`
-            parts.push(element("p", "notice", `Zapisany wybór: ${saved.move.san}.${pending}`))
+            const {assessment} = saved
+            const loss = assessment === null ? "" : ` · strata ${formatShare(assessment.loss)}`
+            let pending = ""
+            if (own !== null) {
+                pending = ` Repertuar jeszcze go nie uwzględnia.${remedy}`
+            } else if (assessment === null) {
+                pending = ` Strata nie jest jeszcze policzona.${remedy}`
+            }
+            parts.push(element("p", "notice",
+                `Zapisany wybór: ${saved.move.san}${loss}.${pending}`))
+            if (assessment?.warning) {
+                parts.push(lossWarning())
+            }
         } else if (saved === null && own !== null && own.chosen !== null) {
             parts.push(element("p", "notice",
                 `Wybór jest usunięty, ale repertuar jeszcze go uwzględnia.${remedy}`))
@@ -133,10 +146,18 @@ export function createChoiceList(section, {onShow, onRestore}) {
             }
             const restore = button("action", "Przywróć polecany", () => onRestore(choice.fen))
             restore.disabled = building
-            return element("li", "",
-                element("p", "", element("strong", "", choice.move.san), ` · ${where}`),
-                element("div", "actions",
-                    button("action", "Pokaż", () => onShow(choice)), restore))
+            const {assessment} = choice
+            const loss = assessment === null
+                ? "strata jeszcze niepoliczona"
+                : `strata ${formatShare(assessment.loss)}`
+            const entry = element("li", "",
+                element("p", "", element("strong", "", choice.move.san), ` · ${where} · ${loss}`))
+            if (assessment?.warning) {
+                entry.append(lossWarning())
+            }
+            entry.append(element("div", "actions",
+                button("action", "Pokaż", () => onShow(choice)), restore))
+            return entry
         })
         container.replaceChildren(element("ul", "choices", ...items))
     })

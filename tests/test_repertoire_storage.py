@@ -5,7 +5,7 @@ import pytest
 from repertoire_fakes import CARO_KANN, ENGLISH, Engine, Explorer, board_after, build
 
 from chess_analysis.config import Opening
-from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
+from chess_analysis.repertoire.storage import Choice, DataFileError, RepertoireStore
 
 
 @pytest.fixture
@@ -26,7 +26,19 @@ def test_a_saved_repertoire_is_loaded_again(store, tmp_path):
 
     assert RepertoireStore(tmp_path).load(ENGLISH) == built
     stored = json.loads((tmp_path / "repertoires" / "english.json").read_text(encoding="utf-8"))
-    assert stored["schema_version"] == 1
+    assert stored["schema_version"] == 2
+
+
+def test_a_repertoire_saved_before_choices_were_assessed_is_still_loaded(store, tmp_path):
+    built = repertoire()
+    store.save(built)
+    path = tmp_path / "repertoires" / "english.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["schema_version"] = 1
+    del stored["repertoire"]["assessed_choices"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    assert store.load(ENGLISH) == built
 
 
 def test_an_opening_without_a_repertoire_loads_nothing(store):
@@ -50,7 +62,14 @@ def test_a_repertoire_of_an_opening_configured_differently_is_not_loaded(store, 
 
 @pytest.mark.parametrize(
     "content",
-    [b"{", b"\xff\xfe", b"[]", b'{"schema_version": 2, "repertoire": {}}', b'{"schema_version": 1}'],
+    [
+        b"{",
+        b"\xff\xfe",
+        b"[]",
+        b'{"schema_version": 3, "repertoire": {}}',
+        b'{"schema_version": 2, "repertoire": {}}',
+        b'{"schema_version": 2}',
+    ],
 )
 def test_an_unusable_repertoire_file_counts_as_not_built(store, tmp_path, content):
     store.save(repertoire())
@@ -81,9 +100,33 @@ def test_choices_are_kept_for_a_position_whatever_its_move_counters(store, tmp_p
     store.set_choice("english", position, position.parse_san("g3"))
     store.set_choice("english", later, later.parse_san("Nf3"))
 
-    assert RepertoireStore(tmp_path).choices("english") == {position.epd(): "g1f3"}
+    # With the move number of the latest save.
+    saved = Choice(move="g1f3", move_number=9)
+    assert RepertoireStore(tmp_path).choices("english") == {position.epd(): saved}
     stored = json.loads((tmp_path / "choices" / "english.json").read_text(encoding="utf-8"))
-    assert stored == {"schema_version": 1, "choices": {position.epd(): "g1f3"}}
+    assert stored == {
+        "schema_version": 2,
+        "choices": {position.epd(): {"move": "g1f3", "move_number": 9}},
+    }
+
+
+def test_choices_saved_without_move_numbers_are_kept(store, tmp_path):
+    old, new = board_after("c4 e5"), board_after("c4 e5 g3 Nc6")
+    path = tmp_path / "choices" / "english.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps({"schema_version": 1, "choices": {old.epd(): "g2g3"}}), encoding="utf-8"
+    )
+    unnumbered = Choice(move="g2g3", move_number=None)
+    assert store.choices("english") == {old.epd(): unnumbered}
+
+    store.set_choice("english", new, new.parse_san("Nf3"))
+
+    assert RepertoireStore(tmp_path).choices("english") == {
+        old.epd(): unnumbered,
+        new.epd(): Choice(move="g1f3", move_number=3),
+    }
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 2
 
 
 def test_a_removed_choice_is_gone_and_the_others_stay(store):
@@ -94,7 +137,7 @@ def test_a_removed_choice_is_gone_and_the_others_stay(store):
     store.set_choice("english", first, None)
     store.set_choice("english", first, None)
 
-    assert store.choices("english") == {second.epd(): "b1c3"}
+    assert store.choices("english") == {second.epd(): Choice(move="b1c3", move_number=2)}
 
 
 def test_each_opening_has_its_own_choices(store):
@@ -108,7 +151,14 @@ def test_each_opening_has_its_own_choices(store):
     "content",
     [
         "{",
-        '{"schema_version": 2, "choices": {}}',
+        '{"schema_version": 3, "choices": {}}',
+        '{"schema_version": 2, "choices": '
+        '{"rnbqkbnr/pppp1ppp/8/4p3/2P5/8/PP1PPPPP/RNBQKBNR w KQkq -": "g2g3"}}',
+        '{"schema_version": 2, "choices": '
+        '{"rnbqkbnr/pppp1ppp/8/4p3/2P5/8/PP1PPPPP/RNBQKBNR w KQkq -": '
+        '{"move": "g2g3", "move_number": 0}}}',
+        # No game reaches a position without kings, and the engine cannot analyse it.
+        '{"schema_version": 1, "choices": {"8/8/8/8/8/8/P7/8 w - -": "a2a3"}}',
         '{"schema_version": 1, "choices": []}',
         '{"schema_version": 1, "choices": {"not a position": "g2g3"}}',
         '{"schema_version": 1, "choices": '

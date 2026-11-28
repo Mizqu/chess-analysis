@@ -17,6 +17,7 @@ from chess_analysis.explorer import Explorer, PositionStatistics
 from chess_analysis.notation import line_moves, named_move
 from chess_analysis.repertoire.mistakes import find_mistakes
 from chess_analysis.repertoire.model import (
+    AssessedChoice,
     CandidateMove,
     Mistake,
     OwnPosition,
@@ -24,7 +25,12 @@ from chess_analysis.repertoire.model import (
     Variant,
     without_history,
 )
-from chess_analysis.repertoire.own_move import Recommendation, loss_of, recommend
+from chess_analysis.repertoire.own_move import (
+    Recommendation,
+    judged_loss,
+    loss_of,
+    recommend,
+)
 from chess_analysis.repertoire.variants import (
     Group,
     grouped,
@@ -78,6 +84,8 @@ class _Decisions:
         self._refresh = refresh
         self._statistics: dict[str, PositionStatistics] = {}
         self._recommendations: dict[str, Recommendation] = {}
+        # By position, the losses of the choices that the main lines show.
+        self._chosen_losses: dict[str, float] = {}
 
     def statistics(self, board: chess.Board) -> PositionStatistics:
         position = board.epd()
@@ -100,18 +108,41 @@ class _Decisions:
             self._engine,
             self._depth,
         )
+        if chosen is not None:
+            self._chosen_losses[board.epd()] = loss
         return OwnPosition(
             ply=ply,
             recommended=named_move(board, recommendation.move),
             out_of_practice=recommendation.out_of_practice,
             chosen=None if chosen is None else named_move(board, chosen),
             loss=loss,
-            warning=chosen is not None and loss > self._settings.max_own_move_loss,
+            warning=chosen is not None and self._loses_too_much(loss),
             candidates=tuple(
                 CandidateMove(uci=move.uci(), san=board.san(move), loss=lost)
                 for move, lost in recommendation.candidates
             ),
         )
+
+    def assessed_choices(self) -> tuple[AssessedChoice, ...]:
+        """Every choice with its loss, also one that no main line passes through.
+
+        Asked for after the last own position, so that a choice on a main line
+        loses the same in both places.
+        """
+        return tuple(self._assessed(position, uci) for position, uci in self._choices.items())
+
+    def _assessed(self, position: str, uci: str) -> AssessedChoice:
+        loss = self._chosen_losses.get(position)
+        if loss is None:
+            # The engine alone judges it: the explorer is not asked about the position.
+            board = chess.Board(f"{position} 0 1")
+            loss = judged_loss(board, board.parse_uci(uci), self._engine, self._depth)
+        return AssessedChoice(
+            position=position, move=uci, loss=loss, warning=self._loses_too_much(loss)
+        )
+
+    def _loses_too_much(self, loss: float) -> bool:
+        return loss > self._settings.max_own_move_loss
 
     def _choice(self, board: chess.Board) -> chess.Move | None:
         uci = self._choices.get(board.epd())
@@ -199,6 +230,7 @@ def build_repertoire(
                 )
                 lines.append(_MainLine(group, moves, positions, own, mistakes))
             report(BuildProgress(stage="lines", done=len(groups), total=len(groups)))
+            assessed_choices = known.assessed_choices()
 
             for count, line in enumerate(lines):
                 report(BuildProgress(stage="mistakes", done=count, total=len(lines)))
@@ -227,4 +259,5 @@ def build_repertoire(
         requested_variants=settings.variant_count,
         coverage=float(sum((group.probability for group in groups), Fraction(0))),
         variants=tuple(variants),
+        assessed_choices=assessed_choices,
     )

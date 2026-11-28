@@ -36,7 +36,7 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 - **Wariant:** ruchy przechodzi się przyciskami i strzałkami w lewo i w prawo; `Pozycja docelowa` prowadzi na koniec linii głównej. Błąd przeciwnika pokazuje na szachownicy ten ruch i linię karzącą.
 - **Szachownica:** z wyświetlanej pozycji można zagrać dowolny legalny ruch (kliknięciem albo przeciągnięciem, także z wyborem figury przy promocji); `Wróć do wariantu` wraca tam, skąd odeszło się od linii.
 - **Tabela ruchów:** pozycje z cache pojawiają się od razu. O inne strona pyta explorer dopiero, gdy pozycja zostaje na szachownicy, i zadaje jedno takie pytanie naraz.
-- **Mój ruch:** w pozycji użytkownika można zapisać dowolny legalny ruch albo przywrócić polecany; repertuar buduje się wtedy od nowa. Lista `Twoje ruchy` pokazuje wszystkie zapisane wybory, także te, przez które nie przechodzi już żadna linia.
+- **Mój ruch:** w pozycji użytkownika można zapisać dowolny legalny ruch albo przywrócić polecany; repertuar buduje się wtedy od nowa. Lista `Twoje ruchy` pokazuje wszystkie zapisane wybory, także te, przez które nie przechodzi już żadna linia, ze stratą każdego. Wybór, który traci więcej niż `repertoire.max_own_move_loss`, ma ostrzeżenie. Stratę liczy budowanie, więc pojawia się po jego udanym zakończeniu.
 - **Analiza:** po włączeniu dotyczy zawsze wyświetlanej pozycji, z wybraną liczbą linii i głębokością.
 - **Czat:** pytanie dotyczy wyświetlanej pozycji i pokazanego wariantu; `Enter` wysyła, `Shift+Enter` zaczyna nowy wiersz. Linia, którą pokazuje Claude, trafia od razu na szachownicę (z pierwszym ruchem) i zostaje w rozmowie jako przycisk; `Wróć do wariantu` wraca tam, skąd się na nią przeszło. Linia z odpowiedzi o innym debiucie niż wybrany czeka na kliknięcie. `Przerwij` zatrzymuje odpowiedź, a `Nowa rozmowa` czyści rozmowę.
 - **Plan wariantu:** `Wyjaśnij plan` prosi Claude'a o wyjaśnienie pokazanego wariantu; zapisane pojawia się od razu, także po przeładowaniu strony, a `Wygeneruj od nowa` zastępuje je nowym.
@@ -104,14 +104,14 @@ Repertuar to warianty debiutu zbudowane według rozdziału 4 specyfikacji z dany
 | `GET /api/openings` | debiuty; `repertoire` (puste przed zbudowaniem) i `build` (stan ostatniego budowania od startu aplikacji) |
 | `POST /api/openings/{id}/build` z `{"refresh": false}` | budowanie w tle (202); `true` pobiera dane explorera od nowa; w trakcie innego budowania 409 |
 | `GET /api/openings/{id}/build/events` | strumień SSE: `progress` (`stage`, `done`, `total`), potem `done` albo `error` (`message`); klient zamyka strumień po jednym z dwóch ostatnich |
-| `GET /api/openings/{id}` | warianty z liniami, moimi ruchami (polecany, własny wybór, straty), błędami przeciwnika i zapisanymi wyborami; przed zbudowaniem 404 |
+| `GET /api/openings/{id}` | warianty z liniami, moimi ruchami (polecany, własny wybór, straty), błędami przeciwnika i zapisanymi wyborami (`choices`: `fen`, `move`, `assessment` ze stratą `loss` i ostrzeżeniem `warning`, puste do udanego budowania z tym wyborem); przed zbudowaniem 404 |
 | `PUT /api/openings/{id}/choices` z `{"fen": ..., "move": ...}` | zapis własnego ruchu (UCI) albo jego usunięcie (`null`) i przebudowa (202) |
 
 W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `lines` i `mistakes` gotowe warianty. W wariancie `ply` to liczba ruchów linii głównej zagranych przed daną pozycją.
 
 Pierwsze budowanie debiutu trwa przy wartościach startowych kilka minut (cel: do 10), głównie przez czas silnika i odstępy między zapytaniami do explorera. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
 
-Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/choices` (osobno dla każdego debiutu, dla pozycji bez liczników ruchów, więc także przy transpozycji). Po zmianie progów w konfiguracji zbuduj debiut ponownie; po zmianie ruchów wyjściowych lub koloru stary repertuar nie jest pokazywany.
+Repertuary są zapisywane w `data_dir/repertoires`, a własne ruchy w `data_dir/choices` (osobno dla każdego debiutu, dla pozycji bez liczników ruchów, więc także przy transpozycji; obok ruchu zapisuje się numer ruchu partii, z którego strona numeruje ruchy w tej pozycji poza liniami wariantów). Wybór zapisany bez numeru, przez wcześniejszą wersję aplikacji, numeruje od 1, dopóki nie zapisze się go ponownie. Po zmianie progów w konfiguracji zbuduj debiut ponownie; po zmianie ruchów wyjściowych lub koloru stary repertuar nie jest pokazywany.
 
 ## Eksport PGN
 

@@ -69,8 +69,13 @@ def loss_of(
     """What any legal move loses in the position of `recommendation`."""
     analysis = recommendation.analysis
     if all(line.move != move for line in analysis.lines):
-        analysis = engine.evaluate_moves(board, depth, [move])
+        return judged_loss(board, move, engine, depth)
     return _loss(analysis, move, board.turn)
+
+
+def judged_loss(board: chess.Board, move: chess.Move, engine: Engine, depth: int) -> float:
+    """What a legal move loses, from an analysis of it together with the engine's best move."""
+    return _loss(engine.evaluate_moves(board, depth, [move]), move, board.turn)
 
 
 def _loss(analysis: Analysis, move: chess.Move, side: chess.Color) -> float:

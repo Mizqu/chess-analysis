@@ -202,6 +202,42 @@ def test_a_legal_move_that_nobody_plays_can_be_chosen():
     assert line_text(repertoire.variants[0]) == "h4"
 
 
+@pytest.mark.parametrize(
+    ("centipawns", "loss", "warned"),
+    [(WITHIN_THE_LIMIT, 0.0294, False), (BEYOND_THE_LIMIT, 0.0303, True)],
+)
+def test_a_choice_off_the_main_lines_is_kept_with_its_loss_and_warning(centipawns, loss, warned):
+    explorer, engine = two_candidates()
+    # No line goes through this position: the opponent's only move is e5.
+    engine.rate("c4 c6", h4=centipawns)
+
+    repertoire = build(explorer, engine, WHITE_TO_MOVE, choices=chosen("c4 c6", "h2h4"))
+
+    [assessed] = repertoire.assessed_choices
+    assert (assessed.position, assessed.move) == (board_after("c4 c6").epd(), "h2h4")
+    assert assessed.loss == pytest.approx(loss, abs=1e-4)
+    assert assessed.warning is warned
+    # The engine alone judges it.
+    assert explorer.requested("c4 c6") == 0
+
+
+def test_a_choice_on_a_main_line_is_assessed_like_its_position():
+    explorer, engine = two_candidates()
+    engine.rate("c4 e5", h4=-200)
+
+    repertoire = build(explorer, engine, WHITE_TO_MOVE, choices=chosen("c4 e5", "h2h4"))
+
+    own = repertoire.variants[0].own_positions[0]
+    [assessed] = repertoire.assessed_choices
+    assert (assessed.move, assessed.loss, assessed.warning) == ("h2h4", own.loss, True)
+
+
+def test_a_repertoire_without_choices_assesses_none():
+    explorer, engine = two_candidates()
+
+    assert build(explorer, engine, WHITE_TO_MOVE).assessed_choices == ()
+
+
 def test_a_choice_does_not_change_the_recommended_move_and_removing_it_restores_the_repertoire():
     explorer, engine = two_candidates()
     before = build(explorer, engine, WHITE_TO_MOVE)

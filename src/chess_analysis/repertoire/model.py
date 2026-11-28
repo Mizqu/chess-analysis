@@ -69,6 +69,18 @@ class Variant(_Record):
     explanation: str | None = None
 
 
+class AssessedChoice(_Record):
+    """What a saved choice of the user loses, wherever its position lies."""
+
+    # The first four fields of the FEN.
+    position: str
+    # In UCI.
+    move: str
+    loss: float
+    # The move loses more than a recommended move may.
+    warning: bool
+
+
 class Repertoire(_Record):
     opening_id: str
     color: Literal["white", "black"]
@@ -80,6 +92,8 @@ class Repertoire(_Record):
     # The share of all variants together.
     coverage: float
     variants: tuple[Variant, ...]
+    # Every choice that the build read; none in a repertoire saved before they were assessed.
+    assessed_choices: tuple[AssessedChoice, ...] = ()
 
     def find_variant(self, variant_id: str) -> Variant | None:
         return next((variant for variant in self.variants if variant.id == variant_id), None)

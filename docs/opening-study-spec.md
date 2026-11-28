@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 ---
 
 # Nauka debiutów: specyfikacja
@@ -94,6 +94,8 @@ W każdej pozycji linii głównej, w której rusza przeciwnik:
 - W pozycji użytkownika można wskazać dowolny legalny ruch jako własny wybór albo przywrócić polecany.
 - Wybór jest zapisywany dla pozycji (obowiązuje też przy transpozycji), a repertuar budowany ponownie.
 - Wybór ze stratą większą niż `max_own_move_loss` jest dozwolony i oznaczony ostrzeżeniem.
+- Każdy zapisany wybór, także w pozycji spoza linii wariantów, ma po udanym budowaniu stratę i w razie potrzeby ostrzeżenie. Poza liniami głównymi stratę liczy silnik (najlepszy ruch i wybrany w jednej analizie, głębokość `engine.build_depth`), bez zapytania do explorera. Do tego czasu strona pokazuje, że strata nie jest jeszcze policzona.
+- Z wyborem zapisuje się numer ruchu pozycji, w której go zapisano (przy transpozycji obowiązuje ostatni zapis), więc ruchy pokazane od tej pozycji mają numery z partii.
 
 ### 4.6 Analiza pozycji
 
@@ -163,7 +165,7 @@ Serwer nasłuchuje na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host
 | `GET /api/openings` | debiuty, stan repertuaru, postęp ćwiczeń |
 | `POST /api/openings/{id}/build` (`refresh`) | start budowania |
 | `GET /api/openings/{id}/build/events` | postęp (SSE: `progress`, `done`, `error`) |
-| `GET /api/openings/{id}` | warianty, linie, błędy przeciwnika |
+| `GET /api/openings/{id}` | warianty, linie, błędy przeciwnika, zapisane wybory (`choices`: `fen`, `move`, `assessment` z `loss` i `warning` albo `null`) |
 | `PUT /api/openings/{id}/choices` (`fen`, `move` lub `null`) | zapis lub usunięcie wyboru i przebudowa |
 | `GET /api/positions` (`fen`, `cached_only` opcjonalnie) | legalne ruchy i statystyki explorera; z `cached_only` odpowiedź od razu, statystyki tylko z cache |
 | `GET /api/analysis/defaults` | wartości startowe analizy: `depth`, `lines` |
@@ -189,6 +191,11 @@ Ruchy w interfejsie są w UCI; odpowiedzi do wyświetlenia zawierają też SAN. 
 ### 6.3 Pliki danych
 
 Katalog z konfiguracji (`data_dir`), pliki JSON z polem `schema_version`: repertuary, wybory użytkownika, wyjaśnienia, postęp ćwiczeń, cache explorera i silnika. Zapis jest atomowy.
+
+| Plik | `schema_version` | Wcześniejsza wersja |
+|---|---|---|
+| repertuar | 2: zawiera ocenę każdego zapisanego wyboru (`assessed_choices`) | 1 jest wczytywany bez ocen; daje je następne budowanie |
+| wybory użytkownika | 2: dla pozycji ruch (`move`) i numer ruchu (`move_number`) | 1 (sam ruch) jest wczytywany z nieznanym numerem (`null`), pokazywanym jako 1 do ponownego zapisania wyboru; zapis wyboru tworzy plik w wersji 2 |
 
 ## 7. Konfiguracja i sekrety
 
