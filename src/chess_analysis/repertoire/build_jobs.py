@@ -5,7 +5,7 @@ A build that fails leaves the stored repertoire as it was.
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -15,6 +15,7 @@ from chess_analysis.engine import Engine, EngineError
 from chess_analysis.explorer import Explorer, ExplorerError
 from chess_analysis.repertoire.building import BuildProgress, build_repertoire
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
+from chess_analysis.repertoire.variants import PlayedGame
 
 _log = logging.getLogger(__name__)
 
@@ -36,7 +37,11 @@ class BuildState(BaseModel):
 
 
 class BuildJobs:
-    """Safe to share between threads."""
+    """Safe to share between threads.
+
+    `own_games` gives the user's games of an opening, by its id; a variant that at
+    least `min_own_games` of them took joins the repertoire.
+    """
 
     def __init__(
         self,
@@ -45,12 +50,16 @@ class BuildJobs:
         explorer: Explorer,
         engine: Engine,
         store: RepertoireStore,
+        own_games: Callable[[str], Sequence[PlayedGame]],
+        min_own_games: int,
     ) -> None:
         self._settings = settings
         self._depth = depth
         self._explorer = explorer
         self._engine = engine
         self._store = store
+        self._own_games = own_games
+        self._min_own_games = min_own_games
         self._lock = threading.Lock()
         self._running: Opening | None = None
         self._states: dict[str, BuildState] = {}
@@ -101,6 +110,8 @@ class BuildJobs:
                     explorer=self._explorer,
                     engine=self._engine,
                     choices={position: choice.move for position, choice in choices.items()},
+                    own_games=self._own_games(opening.id),
+                    min_own_games=self._min_own_games,
                     refresh=refresh,
                     report=lambda progress: self._change(opening.id, progress=progress),
                 )

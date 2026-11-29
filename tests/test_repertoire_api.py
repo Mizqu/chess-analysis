@@ -155,6 +155,7 @@ def test_a_build_reports_progress_and_gives_the_repertoire(serve, engine):
         "name",
         "share",
         "low_data",
+        "from_own_games",
         "moves",
         "own_positions",
         "mistakes",

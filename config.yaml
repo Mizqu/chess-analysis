@@ -45,6 +45,8 @@ catalog:
   # Pozycja katalogowa: po tym ruchu użytkownika w linii głównej wariantu.
   # Między repertoire.min_move a repertoire.target_move.
   position_move: 8
+  # Tyle Twoich partii w wariancie dodaje go do repertuaru przy budowaniu.
+  min_own_games: 3
 
 classification:
   # Największa strata (0-1) ruchu dobrego, niedokładności i błędu.

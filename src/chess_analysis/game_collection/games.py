@@ -52,6 +52,9 @@ class GameSummary(BaseModel):
     result: UserResult
     # The configured opening that the game belongs to; null for none.
     opening_id: str | None = None
+    # The key of the variant that the game took, which is the name of that variant in
+    # a repertoire; null while it is not known.
+    variant_key: str | None = None
 
 
 class Game(GameSummary):
