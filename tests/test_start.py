@@ -24,7 +24,13 @@ def command(config: Path) -> list[str]:
 
 
 def environment() -> dict[str, str]:
-    return {**os.environ, "PYTHONPATH": str(SOURCES), "PYTHONIOENCODING": "utf-8"}
+    return {
+        **os.environ,
+        "PYTHONPATH": str(SOURCES),
+        "PYTHONIOENCODING": "utf-8",
+        # A proxy that refuses the connection: the started application finds no chess.com.
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+    }
 
 
 def free_port() -> int:

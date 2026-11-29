@@ -14,9 +14,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from chess_analysis.assistant import Assistant, ClientFactory
+from chess_analysis.chess_com import ChessCom
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
+from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
@@ -26,6 +30,7 @@ from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
 from chess_analysis.web.chat import chat_router
 from chess_analysis.web.explanations import explanations_router
+from chess_analysis.web.games import games_router
 from chess_analysis.web.local_only import LocalOnlyMiddleware
 from chess_analysis.web.openings import openings_router
 from chess_analysis.web.pgn import pgn_router
@@ -46,12 +51,19 @@ def create_app(
     *,
     explorer_transport: httpx.BaseTransport | None = None,
     claude_client: ClientFactory | None = None,
+    chess_com_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     """Build the application.
 
-    `explorer_transport` replaces the network behind the explorer and `claude_client`
-    the client that talks to Claude Code.
+    `explorer_transport` and `chess_com_transport` replace the network behind the
+    explorer and chess.com, and `claude_client` the client that talks to Claude Code.
+    Raises `DataFileError` for a data file of an unknown schema version.
     """
+    games = GameStore(config.data_dir)
+    games.require_known_versions()
+    game_feed = GameFeed()
+    chess_com = ChessCom(config.chess_com, transport=chess_com_transport)
+    synchronization = Synchronization(config.chess_com, chess_com, games, game_feed)
     explorer = Explorer(
         config.explorer,
         config.data_dir,
@@ -77,6 +89,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # In its own thread, so that the start does not wait for chess.com.
+        synchronization.start()
         try:
             yield
         finally:
@@ -87,6 +101,8 @@ def create_app(
             finally:
                 engine.close()
                 explorer.close()
+                synchronization.close()
+                chess_com.close()
 
     # The generated API documentation pages load their scripts from a CDN.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -103,6 +119,7 @@ def create_app(
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)
     )
+    app.include_router(games_router(config.openings, games, synchronization, game_feed))
 
     @app.get("/")
     def page() -> FileResponse:

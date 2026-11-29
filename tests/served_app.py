@@ -24,12 +24,14 @@ def serve(config_data, write_config):
     """The application behind a real server, so that requests overlap and can be cut."""
     running: list[tuple[uvicorn.Server, threading.Thread, httpx.Client]] = []
 
-    def run(claude: ClaudeSubstitute) -> httpx.Client:
+    def run(claude: ClaudeSubstitute, **substitutes) -> httpx.Client:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         config_data["server"]["port"] = port
-        app = create_app(load_config(write_config(config_data)), claude_client=claude)
+        app = create_app(
+            load_config(write_config(config_data)), claude_client=claude, **substitutes
+        )
         server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
         )
