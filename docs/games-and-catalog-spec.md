@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -183,8 +183,8 @@ Zmiana budowania repertuaru (spec nauki 4.2):
 - Sekcja **Katalog**: wybór debiutu, karta każdego wariantu z: nazwą, udziałem, oznaczeniem "z Twoich partii", liczbą partii użytkownika w wariancie i bilansem (wygrane-remisy-porażki), ruchami do pozycji katalogowej, szachownicą z pozycją katalogową i opisem katalogowym.
 - Pozycja katalogowa: po ruchu użytkownika numer `catalog.position_move` linii głównej; gdy linia jest krótsza, jej ostatnia pozycja.
 - Opis katalogowy: lista motywów (krótkie zdania) i lista figur, każda z polem, rodzajem (silna/słaba) i krótkim komentarzem; dotyczy figur obu kolorów. Na szachownicy silne figury mają zieloną obwódkę, słabe czerwoną; komentarz po najechaniu i na liście.
-- Opis generuje Claude przyciskiem **Opisz pozycję** (dla jednego wariantu) albo **Opisz wszystkie** (kolejno, bez opisu). Claude zapisuje opis wyłącznie narzędziem `record_catalog_description`, które odrzuca pole bez figury i figurę o złym kolorze; odrzucenie wraca do Claude'a jako błąd narzędzia.
-- Użytkownik może zmienić tekst motywów i komentarzy, usunąć wpis, dodać figurę wskazaną polem i rodzajem, oraz oznaczyć opis jako **zatwierdzony**. Stan opisu: wygenerowany, zmieniony, zatwierdzony.
+- Opis generuje Claude przyciskiem **Opisz pozycję** (dla jednego wariantu) albo **Opisz wszystkie** (kolejno, bez opisu). Claude zapisuje opis wyłącznie narzędziem `record_catalog_description`, podając kolor każdej figury; narzędzie odrzuca pole bez figury i figurę o złym kolorze (innym niż kolor figury stojącej na tym polu pozycji katalogowej), a odrzucenie wraca do Claude'a jako błąd narzędzia.
+- Użytkownik może zmienić tekst motywów i komentarzy, usunąć wpis, dodać figurę wskazaną polem i rodzajem (jej kolor wynika z figury stojącej na tym polu, więc użytkownik go nie podaje, a opis go nie zapisuje), oraz oznaczyć opis jako **zatwierdzony**. Stan opisu: wygenerowany, zmieniony, zatwierdzony.
 - Ponowne generowanie zmienionego lub zatwierdzonego opisu wymaga potwierdzenia.
 - Gdy po przebudowie pozycja katalogowa wariantu się zmieni, opis zostaje, ale ma znacznik "dotyczy poprzedniej pozycji" i figury nie są rysowane.
 - Z karty można otworzyć pozycję na szachownicy z analizą na żywo i checkpointem.
@@ -247,7 +247,7 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | Narzędzie | Wejście | Wynik |
 |---|---|---|
 | `get_game_context` | brak | 4.12; błąd, gdy rozmowa nie dotyczy partii |
-| `record_catalog_description` | `motifs` (lista tekstów), `pieces` (lista: `square`, `kind` = `strong`/`weak`, `note`) | zapis opisu albo błąd walidacji (pole puste, nieznane pole) |
+| `record_catalog_description` | `motifs` (lista tekstów), `pieces` (lista: `square`, `color` = `white`/`black`, `kind` = `strong`/`weak`, `note`) | zapis opisu (bez kolorów figur) albo błąd walidacji (pole puste, nieznane pole, kolor inny niż figury na tym polu) |
 
 ### 6.3 Pliki danych (w `data_dir`, JSON z `schema_version`, zapis atomowy)
 

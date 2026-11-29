@@ -16,9 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from chess_analysis.assistant.events import ShownLine
 from chess_analysis.assistant.prompt import StudyContext
 from chess_analysis.catalog.descriptions import (
-    DescriptionContent,
     DescriptionRejected,
+    PieceColor,
     PieceKind,
+    RecordedContent,
 )
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Engine, EngineError, Line
@@ -66,6 +67,10 @@ _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 class _MarkedPieceInput(_Input):
     square: Annotated[str, Field(description="Pole, na którym stoi figura, np. e4.")]
+    color: Annotated[
+        PieceColor,
+        Field(description="Kolor figury stojącej na tym polu: white: biała, black: czarna."),
+    ]
     kind: Annotated[PieceKind, Field(description="strong: silna, weak: słaba.")]
     note: Annotated[_Text, Field(description="Krótki komentarz po polsku.")]
 
@@ -178,7 +183,7 @@ def chess_tools(
 
 
 def description_tool(
-    recorder: Callable[[], Callable[[DescriptionContent], None] | None],
+    recorder: Callable[[], Callable[[RecordedContent], None] | None],
 ) -> SdkMcpTool:
     """The tool that saves a catalog description.
 
@@ -190,7 +195,7 @@ def description_tool(
         save = recorder()
         if save is None:
             raise _Refused("Nie ma teraz opisu do zapisania.")
-        content = DescriptionContent.model_validate(request.model_dump())
+        content = RecordedContent.model_validate(request.model_dump())
         try:
             # In a thread: writing waits for the disk.
             await asyncio.to_thread(save, content)
@@ -201,9 +206,9 @@ def description_tool(
     return _chess_tool(
         "record_catalog_description",
         "Zapisuje opis katalogowy wyświetlanej pozycji: motywy oraz silne i słabe figury. "
-        "Na każdym podanym polu musi w tej pozycji stać figura lub pionek, każde pole "
-        "można podać najwyżej raz i żaden tekst nie może być pusty. Ponowne wywołanie "
-        "zastępuje zapisany opis.",
+        "Na każdym podanym polu musi w tej pozycji stać figura lub pionek w podanym "
+        "kolorze, każde pole można podać najwyżej raz i żaden tekst nie może być pusty. "
+        "Ponowne wywołanie zastępuje zapisany opis.",
         _DescriptionInput,
         record,
     )

@@ -43,11 +43,16 @@ BISHOP = {"square": "f5", "kind": "strong", "note": "Goniec wyszedł przed łań
 PAWN = {"square": "e5", "kind": "weak", "note": "Można go podważyć."}
 CONTENT = {"motifs": ["Łańcuch c6-d5.", "Podważenie c5."], "pieces": [BISHOP, PAWN]}
 OTHER = {"motifs": ["Nowy motyw."], "pieces": [PAWN]}
+# The same descriptions as Claude records them, with the colour of every piece.
+BLACK_BISHOP = BISHOP | {"color": "black"}
+WHITE_PAWN = PAWN | {"color": "white"}
+RECORDED = CONTENT | {"pieces": [BLACK_BISHOP, WHITE_PAWN]}
+RECORDED_OTHER = OTHER | {"pieces": [WHITE_PAWN]}
 GENERATED = CONTENT | {"state": "generated", "position": TARGET}
 DONE = ("done", {})
 
 
-def recording(arguments: dict = CONTENT, say: str = "Opis zapisany.") -> list:
+def recording(arguments: dict = RECORDED, say: str = "Opis zapisany.") -> list:
     """A turn that records a description and says so."""
     return [init(), CallTool(RECORD, arguments), *answer(say)[1:]]
 
@@ -184,7 +189,9 @@ def test_the_recording_tool_declares_the_inputs_of_the_specification(start):
     piece = declared["$defs"]["_MarkedPieceInput"]
 
     assert set(declared["properties"]) == set(declared["required"]) == {"motifs", "pieces"}
-    assert set(piece["properties"]) == set(piece["required"]) == {"square", "kind", "note"}
+    fields = {"square", "color", "kind", "note"}
+    assert set(piece["properties"]) == set(piece["required"]) == fields
+    assert piece["properties"]["color"]["enum"] == ["white", "black"]
     assert piece["properties"]["kind"]["enum"] == ["strong", "weak"]
     assert declared["additionalProperties"] is False
     assert piece["additionalProperties"] is False
@@ -197,7 +204,7 @@ def test_the_tool_cannot_record_after_its_session_answered(start, data_dir):
 
     async def late() -> tuple[str, bool]:
         async with Client(instance) as server:
-            reply = await server.call_tool(RECORD, OTHER)
+            reply = await server.call_tool(RECORD, RECORDED_OTHER)
         return reply.content[0].text, bool(reply.is_error)
 
     message, failed = asyncio.run(late())
@@ -222,31 +229,48 @@ def test_other_questions_cannot_record_a_description(start, data_dir, path):
     assert stored(data_dir) == {}
 
 
-def piece(**changes) -> dict:
-    return CONTENT | {"pieces": [PAWN, BISHOP | changes]}
+def recorded_with(**changes) -> dict:
+    """What Claude records, with one change to the bishop."""
+    return RECORDED | {"pieces": [WHITE_PAWN, BLACK_BISHOP | changes]}
+
+
+def recorded_without(field: str) -> dict:
+    """What Claude records, with the bishop lacking a field."""
+    bishop = {name: value for name, value in BLACK_BISHOP.items() if name != field}
+    return RECORDED | {"pieces": [WHITE_PAWN, bishop]}
 
 
 @pytest.mark.parametrize(
     ("arguments", "reason"),
     [
-        (piece(square="e4"), "na polu e4 nie stoi żadna figura"),
+        (recorded_with(square="e4"), "na polu e4 nie stoi żadna figura"),
         # The bishop has left c8 in the catalog position.
-        (piece(square="c8"), "na polu c8 nie stoi żadna figura"),
-        (piece(square="i9"), "nie ma pola 'i9'"),
-        (piece(square="F5"), "nie ma pola 'F5'"),
-        (piece(square=""), "nie ma pola ''"),
-        (piece(square="e5"), "pole e5 jest podane więcej niż raz"),
-        (piece(kind="good"), "good"),
-        (piece(note=""), ""),
-        (piece(note="  "), "note"),
-        (piece(colour="black"), "colour"),
-        (CONTENT | {"summary": "Dobrze."}, "summary"),
-        (CONTENT | {"motifs": []}, ""),
-        (CONTENT | {"motifs": [""]}, ""),
-        (CONTENT | {"motifs": [" \n"]}, "motifs"),
-        (CONTENT | {"pieces": []}, ""),
-        ({"motifs": CONTENT["motifs"]}, "pieces"),
-        ({"motifs": CONTENT["motifs"], "pieces": [{"square": "f5", "kind": "weak"}]}, "note"),
+        (recorded_with(square="c8"), "na polu c8 nie stoi żadna figura"),
+        (recorded_with(square="i9"), "nie ma pola 'i9'"),
+        (recorded_with(square="F5"), "nie ma pola 'F5'"),
+        (recorded_with(square=""), "nie ma pola ''"),
+        (recorded_with(square="e5", color="white"), "pole e5 jest podane więcej niż raz"),
+        (recorded_with(color="white"), "na polu f5 stoi figura koloru black, nie white"),
+        (
+            RECORDED | {"pieces": [WHITE_PAWN | {"color": "black"}, BLACK_BISHOP]},
+            "na polu e5 stoi figura koloru white, nie black",
+        ),
+        (recorded_without("color"), "color"),
+        (recorded_with(color="grey"), "grey"),
+        (recorded_with(color="Black"), "Black"),
+        (recorded_with(color=""), "'' is not one of ['white', 'black']"),
+        (recorded_with(color=None), "None is not one of ['white', 'black']"),
+        (recorded_with(kind="good"), "good"),
+        (recorded_with(note=""), ""),
+        (recorded_with(note="  "), "note"),
+        (recorded_with(colour="black"), "colour"),
+        (RECORDED | {"summary": "Dobrze."}, "summary"),
+        (RECORDED | {"motifs": []}, ""),
+        (RECORDED | {"motifs": [""]}, ""),
+        (RECORDED | {"motifs": [" \n"]}, "motifs"),
+        (RECORDED | {"pieces": []}, ""),
+        ({"motifs": RECORDED["motifs"]}, "pieces"),
+        (recorded_without("note"), "note"),
     ],
     ids=[
         "empty square",
@@ -255,6 +279,13 @@ def piece(**changes) -> dict:
         "capital square",
         "no square",
         "square twice",
+        "black piece named white",
+        "white pawn named black",
+        "missing colour",
+        "unknown colour",
+        "capital colour",
+        "empty colour",
+        "null colour",
         "unknown kind",
         "empty note",
         "blank note",
@@ -284,8 +315,13 @@ def test_a_refused_description_returns_to_claude_and_saves_nothing(
     assert (name, data["kind"]) == ("error", "failed")
 
 
-def test_a_corrected_description_is_saved_after_a_refused_one(start, data_dir):
-    turn = [init(), CallTool(RECORD, piece(square="e4")), *recording()[1:]]
+@pytest.mark.parametrize(
+    "refused",
+    [recorded_with(square="e4"), recorded_with(color="white")],
+    ids=["empty square", "wrong colour"],
+)
+def test_a_corrected_description_is_saved_after_a_refused_one(start, data_dir, refused):
+    turn = [init(), CallTool(RECORD, refused), *recording()[1:]]
     claude = ClaudeSubstitute(turn)
     client = start(claude)
 
@@ -295,25 +331,44 @@ def test_a_corrected_description_is_saved_after_a_refused_one(start, data_dir):
     assert stored(data_dir) == {"advance": GENERATED}
 
 
+def test_every_wrong_piece_is_named_at_once(start, data_dir):
+    pieces = [WHITE_PAWN | {"color": "black"}, BLACK_BISHOP | {"square": "e4"}]
+    claude = ClaudeSubstitute(recording(RECORDED | {"pieces": pieces}))
+
+    generate(start(claude))
+
+    [(reply, failed)] = claude.clients[0].tool_results
+    assert failed
+    assert "na polu e5 stoi figura koloru white, nie black" in reply
+    assert "na polu e4 nie stoi żadna figura" in reply
+    assert stored(data_dir) == {}
+
+
 def test_a_later_recording_replaces_the_earlier_one(start, data_dir):
-    turn = [init(), CallTool(RECORD, CONTENT), CallTool(RECORD, OTHER), *answer("Już.")[1:]]
+    turn = [
+        init(),
+        CallTool(RECORD, RECORDED),
+        CallTool(RECORD, RECORDED_OTHER),
+        *answer("Już.")[1:],
+    ]
 
     generate(start(ClaudeSubstitute(turn)))
 
     assert stored(data_dir)["advance"] == OTHER | {"state": "generated", "position": TARGET}
 
 
-def test_pieces_of_both_colours_are_accepted(start, data_dir):
+def test_pieces_of_both_colours_are_accepted_and_saved_by_their_squares(start, data_dir):
     white = {"square": "d4", "kind": "strong", "note": "Podpora centrum."}
-    content = CONTENT | {"pieces": [BISHOP, white]}
+    content = RECORDED | {"pieces": [BLACK_BISHOP, white | {"color": "white"}]}
 
-    generate(start(ClaudeSubstitute(recording(content))))
+    assert generate(start(ClaudeSubstitute(recording(content))))[-1] == DONE
 
+    # The board of the described position tells the colour, so it is not saved.
     assert stored(data_dir)["advance"]["pieces"] == [BISHOP, white]
 
 
 def test_each_variant_keeps_its_own_description(start, data_dir):
-    exchange = {"motifs": ["Symetria."], "pieces": [BISHOP | {"square": "c8"}]}
+    exchange = {"motifs": ["Symetria."], "pieces": [BLACK_BISHOP | {"square": "c8"}]}
     client = start(ClaudeSubstitute(recording(), recording(exchange)))
 
     generate(client, "advance")
@@ -346,7 +401,7 @@ def test_a_saved_description_is_kept_without_asking_claude(start, data_dir):
 
 
 def test_a_generated_description_is_regenerated_on_request(start, data_dir):
-    client = start(ClaudeSubstitute(recording(), recording(OTHER)))
+    client = start(ClaudeSubstitute(recording(), recording(RECORDED_OTHER)))
     generate(client)
 
     assert generate(client, regenerate=True)[-1] == DONE
@@ -408,7 +463,7 @@ def test_a_description_is_approved_and_stays_the_user_s_after_that(start, data_d
 def test_the_user_s_description_is_replaced_only_with_confirmation(
     start, data_dir, approved
 ):
-    claude = ClaudeSubstitute(recording(), recording(CONTENT | {"motifs": ["Od nowa."]}))
+    claude = ClaudeSubstitute(recording(), recording(RECORDED | {"motifs": ["Od nowa."]}))
     client = start(claude)
     generate(client)
     changed(client, OTHER, approved)
@@ -449,7 +504,7 @@ def test_a_failed_regeneration_keeps_the_saved_description(start, data_dir, turn
 
 def test_a_description_recorded_before_a_failure_is_whole(start, data_dir):
     failure = result(is_error=True, api_error_status=429)
-    client = start(ClaudeSubstitute([init(), CallTool(RECORD, CONTENT), failure]))
+    client = start(ClaudeSubstitute([init(), CallTool(RECORD, RECORDED), failure]))
 
     events = generate(client)
 
@@ -472,7 +527,7 @@ def test_saved_descriptions_stay_when_claude_is_not_logged_in(start, data_dir):
 
 @pytest.mark.parametrize("regenerate", [False, True], ids=["first", "again"])
 def test_an_interrupted_stream_saves_nothing(serve, store_variants, data_dir, regenerate):
-    interrupted = [init(), text("Patrzę."), Pause(), CallTool(RECORD, OTHER), result()]
+    interrupted = [init(), text("Patrzę."), Pause(), CallTool(RECORD, RECORDED_OTHER), result()]
     claude = ClaudeSubstitute(*([recording()] if regenerate else []), interrupted)
     client = serve(claude)
     if regenerate:
@@ -494,7 +549,7 @@ def test_an_interrupted_stream_saves_nothing(serve, store_variants, data_dir, re
 def test_a_change_made_while_a_new_description_is_written_is_kept(
     serve, store_variants, data_dir
 ):
-    slow = [init(), text("Piszę."), Pause(1), CallTool(RECORD, CONTENT), result()]
+    slow = [init(), text("Piszę."), Pause(1), CallTool(RECORD, RECORDED), result()]
     claude = ClaudeSubstitute(recording(), slow)
     client = serve(claude)
     generate(client)
@@ -579,7 +634,8 @@ def test_an_outdated_description_can_be_edited_and_approved(start, store_variant
 
 def test_a_new_description_is_about_the_new_position(start, store_variants, data_dir):
     pawn = {"motifs": ["Napięcie."], "pieces": [BISHOP | {"square": "c5"}]}
-    client = start(ClaudeSubstitute(recording(), recording(pawn)))
+    recorded = pawn | {"pieces": [BLACK_BISHOP | {"square": "c5"}]}
+    client = start(ClaudeSubstitute(recording(), recording(recorded)))
     generate(client)
     store_variants(advance="d4 d5 e5 c5")
 
@@ -593,13 +649,18 @@ def a_change(content: dict = CONTENT) -> dict:
     return content | {"approved": False}
 
 
+def changed_with(**changes) -> dict:
+    """A change of the user, with one change to the bishop."""
+    return a_change(CONTENT | {"pieces": [PAWN, BISHOP | changes]})
+
+
 @pytest.mark.parametrize(
     "body",
     [
-        a_change(piece(square="e4")),
-        a_change(piece(square="z1")),
-        a_change(piece(square="e5")),
-        a_change(piece(kind="good")),
+        changed_with(square="e4"),
+        changed_with(square="z1"),
+        changed_with(square="e5"),
+        changed_with(kind="good"),
         a_change(CONTENT | {"motifs": [" "]}),
         a_change() | {"approved": "yes"},
         CONTENT,

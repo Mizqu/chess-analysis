@@ -21,6 +21,7 @@ _DIRECTORY = "catalog"
 _SCHEMA_VERSION = 1
 
 PieceKind = Literal["strong", "weak"]
+PieceColor = Literal["white", "black"]
 # As Claude wrote it, changed by the user, or approved by the user.
 DescriptionState = Literal["generated", "edited", "approved"]
 
@@ -42,6 +43,22 @@ class DescriptionContent(_Record):
 
     motifs: tuple[str, ...]
     pieces: tuple[MarkedPiece, ...]
+
+
+class RecordedPiece(MarkedPiece):
+    """A marked piece as a new description names it: with the colour it is taken to have."""
+
+    color: PieceColor
+
+
+class RecordedContent(DescriptionContent):
+    """A new description before it is checked against its position.
+
+    The colours show that each square was meant for the piece standing on it. They
+    are not saved: the described position tells them.
+    """
+
+    pieces: tuple[RecordedPiece, ...]
 
 
 class Description(DescriptionContent):
@@ -121,7 +138,7 @@ class DescriptionStore:
         opening_id: str,
         variant_id: str,
         position: chess.Board,
-        content: DescriptionContent,
+        content: RecordedContent,
         *,
         replacing: Description | None,
     ) -> None:
@@ -148,7 +165,10 @@ class DescriptionStore:
                 )
             variants[variant_id] = Description(
                 motifs=content.motifs,
-                pieces=content.pieces,
+                pieces=tuple(
+                    MarkedPiece(square=piece.square, kind=piece.kind, note=piece.note)
+                    for piece in content.pieces
+                ),
                 state="generated",
                 position=position.epd(),
             )
@@ -214,7 +234,10 @@ class DescriptionStore:
 
 
 def _check_pieces(position: chess.Board, pieces: tuple[MarkedPiece, ...]) -> None:
-    """Raise `DescriptionRejected` unless each piece names its own occupied square."""
+    """Raise `DescriptionRejected` unless each piece names its own occupied square.
+
+    A recorded piece also names the colour of the piece standing there.
+    """
     problems = []
     named: set[str] = set()
     for piece in pieces:
@@ -222,8 +245,14 @@ def _check_pieces(position: chess.Board, pieces: tuple[MarkedPiece, ...]) -> Non
             problems.append(f"nie ma pola {piece.square!r}")
         elif piece.square in named:
             problems.append(f"pole {piece.square} jest podane więcej niż raz")
-        elif position.piece_at(chess.parse_square(piece.square)) is None:
+        elif (standing := position.piece_at(chess.parse_square(piece.square))) is None:
             problems.append(f"na polu {piece.square} nie stoi żadna figura")
+        elif isinstance(piece, RecordedPiece):
+            color = chess.COLOR_NAMES[standing.color]
+            if piece.color != color:
+                problems.append(
+                    f"na polu {piece.square} stoi figura koloru {color}, nie {piece.color}"
+                )
         named.add(piece.square)
     if problems:
         raise DescriptionRejected(

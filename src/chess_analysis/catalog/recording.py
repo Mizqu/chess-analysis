@@ -5,8 +5,8 @@ import chess
 from chess_analysis.catalog.descriptions import (
     Description,
     DescriptionChanged,
-    DescriptionContent,
     DescriptionStore,
+    RecordedContent,
 )
 from chess_analysis.repertoire.storage import DataFileError
 
@@ -36,7 +36,7 @@ class DescriptionRecording:
         # Why a description with nothing wrong in it was not saved, told to the user.
         self.failure: str | None = None
 
-    def record(self, content: DescriptionContent) -> None:
+    def record(self, content: RecordedContent) -> None:
         """Raises `DescriptionRejected` and `DataFileError`."""
         try:
             self._store.record_generated(

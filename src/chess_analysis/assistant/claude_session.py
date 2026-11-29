@@ -41,7 +41,7 @@ from chess_analysis.assistant.failures import (
 )
 from chess_analysis.assistant.prompt import SYSTEM_PROMPT, StudyContext, question
 from chess_analysis.assistant.tools import chess_tools, description_tool
-from chess_analysis.catalog.descriptions import DescriptionContent
+from chess_analysis.catalog.descriptions import RecordedContent
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import Explorer
@@ -202,7 +202,7 @@ class ClaudeSession:
         if self._current is not None:
             self._current.emit(line)
 
-    def _description_recorder(self) -> Callable[[DescriptionContent], None] | None:
+    def _description_recorder(self) -> Callable[[RecordedContent], None] | None:
         """What saves the description asked for, while its answer is still wanted."""
         if self._current is None or self._current.finished or self._context is None:
             return None
