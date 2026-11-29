@@ -32,6 +32,10 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 
 ## Strona
 
+U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` i `Katalog` mają na razie tylko nagłówek. W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów. Układ działa od szerokości 1280 px.
+
+Wygląd to motyw „Klub szachowy”: wszystkie kolory, cienie, tekstury i czcionkę definiują zmienne CSS w `src/chess_analysis/web/static/theme.css`, a pozostałe arkusze tylko z nich korzystają (pilnują tego testy, razem z kontrastem tekstu WCAG AA). Drugi motyw to drugi zestaw wartości. Symbole i kolory kategorii ruchów to klasy `move-category` z `move_categories.css`.
+
 - **Debiuty:** `Zbuduj` buduje repertuar i pokazuje postęp; `Zbuduj ponownie` korzysta z cache, a `Odśwież dane` pobiera dane explorera od nowa. W trakcie budowania przyciski budowania i zmiany ruchu są wyłączone. Po nieudanym budowaniu zostaje poprzedni repertuar, a pod debiutem stoi przyczyna.
 - **Wariant:** ruchy przechodzi się przyciskami i strzałkami w lewo i w prawo; `Pozycja docelowa` prowadzi na koniec linii głównej. Błąd przeciwnika pokazuje na szachownicy ten ruch i linię karzącą.
 - **Szachownica:** z wyświetlanej pozycji można zagrać dowolny legalny ruch (kliknięciem albo przeciągnięciem, także z wyborem figury przy promocji); `Wróć do wariantu` wraca tam, skąd odeszło się od linii.
