@@ -6,6 +6,7 @@ and shared between move orders, as in the real explorer and engine.
 
 import contextlib
 import threading
+import time
 from collections.abc import Iterator, Sequence
 
 import chess
@@ -13,7 +14,7 @@ import httpx
 from chess.engine import Cp, Mate, PovScore
 
 from chess_analysis.config import Opening, RepertoireConfig
-from chess_analysis.engine import Analysis, Line
+from chess_analysis.engine import Abandonment, Analysis, Line
 from chess_analysis.explorer import MoveStatistics, OpeningName, PositionStatistics
 from chess_analysis.repertoire.building import build_repertoire
 from chess_analysis.repertoire.variants import PlayedGame
@@ -157,7 +158,22 @@ class Engine:
             move = board.parse_san(san.replace("_", "-"))
             self._scores[board.epd(), move] = Cp(score) if isinstance(score, int) else score
 
-    def analyse(self, board: chess.Board, depth: int, lines: int) -> Analysis:
+    def wait_while_holding_back(self, abandonment: Abandonment) -> None:
+        while self.holding_back:
+            abandonment.check()
+            time.sleep(0.01)
+
+    def analyse(
+        self,
+        board: chess.Board,
+        depth: int,
+        lines: int,
+        abandonment: Abandonment | None = None,
+        *,
+        deferrable: bool = False,
+    ) -> Analysis:
+        if deferrable:
+            self.wait_while_holding_back(abandonment or Abandonment())
         return self._answer(board, depth, self._ranked(board)[:lines])
 
     def evaluate_moves(self, board: chess.Board, depth: int, moves) -> Analysis:

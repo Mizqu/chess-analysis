@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from chess_com_substitute import USERNAME, archive_game
+from chess_com_substitute import USERNAME, ChessComSubstitute, archive_game
 from fastapi.testclient import TestClient
 from repertoire_fakes import CARO_KANN, SETTINGS, Engine, Lichess, board_after
 from repertoire_samples import repertoire, variant
@@ -17,6 +17,7 @@ from chess_analysis.catalog.descriptions import (
     MarkedPiece,
 )
 from chess_analysis.config import load_config
+from chess_analysis.game_collection.analyses import GameAnalysis
 from chess_analysis.game_collection.games import select_games
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.repertoire.storage import RepertoireStore
@@ -42,10 +43,13 @@ def start(config_data, write_config, monkeypatch):
     clients: list[TestClient] = []
     monkeypatch.setenv("LICHESS_TOKEN", "not-a-real-token")
 
-    def run(lichess: Lichess | None = None) -> TestClient:
+    def run(
+        lichess: Lichess | None = None, chess_com: ChessComSubstitute | None = None
+    ) -> TestClient:
         app = create_app(
             load_config(write_config(config_data)),
             explorer_transport=None if lichess is None else httpx.MockTransport(lichess),
+            chess_com_transport=None if chess_com is None else httpx.MockTransport(chess_com),
         )
         client = TestClient(app, base_url=OWN_ADDRESS)
         client.__enter__()
@@ -93,7 +97,15 @@ def collect(data_dir):
             )
             for result in results
         ]
-        facts = {"opening_id": opening_id, "variant_key": key, "pgn": pgn}
+        # A game with a key has been analysed. The running application then leaves its
+        # file alone, which this store, apart from the application's, may write to.
+        analysis = None if key is None else GameAnalysis(state="ready", depth=16)
+        facts = {
+            "opening_id": opening_id,
+            "variant_key": key,
+            "pgn": pgn,
+            "analysis": analysis,
+        }
         store.add(
             game.model_copy(update=facts) for game in select_games(entries, USERNAME).games
         )
@@ -260,19 +272,25 @@ def _build_status(client: TestClient, url: str) -> str:
     return next(entry for entry in openings if entry["id"] == "english")["build"]["status"]
 
 
-def test_a_rebuild_adds_the_variant_of_three_games_in_a_new_key(
-    config_data, collect, start, monkeypatch
-):
+@pytest.fixture
+def lichess(config_data, data_dir, monkeypatch) -> Lichess:
+    """The services of a build of the English repertoire, with a few plies to a line.
+
+    Its settings replace the longer lines that `data_dir` asks for.
+    """
     config_data["explorer"]["request_interval_seconds"] = 0.001
     config_data["repertoire"] = dict(SETTINGS)
     config_data["catalog"]["position_move"] = SETTINGS["target_move"]
     engine = Engine()
     engine.rate("c4 b6", Nc3=50)
     monkeypatch.setattr("chess_analysis.web.app.Engine", lambda settings, data_dir: engine)
-    lichess = Lichess()
+    answers = Lichess()
     # Five first replies, so that as many variants are selected from the explorer.
-    lichess.explorer.add("c4", e5=500, c5=400, Nf6=300, e6=200, g6=100)
+    answers.explorer.add("c4", e5=500, c5=400, Nf6=300, e6=200, g6=100)
+    return answers
 
+
+def test_a_rebuild_adds_the_variant_of_three_games_in_a_new_key(lichess, collect, start):
     def own_games(count: int) -> None:
         collect(
             OWN_KEY, *["win"] * count, opening_id="english", color="white", pgn=OWN_GAME
@@ -318,3 +336,36 @@ def test_a_rebuild_adds_the_variant_of_three_games_in_a_new_key(
 
     rebuild(client)
     assert client.get("/api/openings/english").json() == repertoire_view
+
+
+def test_the_keys_that_the_analysis_finds_reach_the_catalog_and_the_next_build(lichess, start):
+    chess_com = ChessComSubstitute()
+    along_a_variant = "1. c4 e5 2. Nc3 *"
+    chess_com.months["2025-03"] = [
+        archive_game(number, ended=datetime(2025, 3, number, 12, tzinfo=UTC), result=result)
+        | {"pgn": pgn}
+        for number, (result, pgn) in enumerate(
+            [("win", OWN_GAME), ("loss", OWN_GAME), ("draw", OWN_GAME), ("loss", along_a_variant)],
+            start=1,
+        )
+    ]
+    client = start(lichess, chess_com)
+    rebuild(client)
+
+    client.post("/api/games/months", json={"year": 2025, "month": 3}).raise_for_status()
+    wait_for(
+        lambda: all(
+            game["analysis_state"] == "ready" for game in client.get("/api/games").json()["games"]
+        )
+    )
+    suggested = shown(client, "/api/catalog/english")
+    rebuild(client)
+    after = cards(client, "/api/catalog/english")
+
+    assert suggested["rebuild_suggestions"] == [{"name": OWN_KEY, "games": 3}]
+    added = after[OWN_KEY]
+    assert added["from_own_games"] is True
+    assert (added["games"], added["record"]) == (3, balance(1, 1, 1))
+    explored = after["English Opening: King's English Variation"]
+    assert explored["from_own_games"] is False
+    assert (explored["games"], explored["record"]) == (1, balance(losses=1))
