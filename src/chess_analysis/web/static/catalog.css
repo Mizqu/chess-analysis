@@ -1,0 +1,321 @@
+/* The section of the catalog. Colours and shadows are variables of theme.css. */
+
+.catalog-page {
+    height: calc(100vh - var(--topbar-height));
+    min-height: 640px;
+}
+
+.catalog-list {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 22px 32px;
+    box-shadow: var(--shadow-stage);
+    overflow: auto;
+}
+
+.catalog-list > * {
+    width: 100%;
+    max-width: 1400px;
+    flex: none;
+}
+
+.catalog-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+.catalog-head h2 {
+    margin: 0;
+}
+
+.catalog-openings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.catalog-openings button[aria-pressed="true"],
+.catalog-openings button[aria-pressed="true"]:hover:enabled {
+    border-color: var(--brass);
+    background: var(--brass);
+    color: var(--ink);
+}
+
+.catalog-notice li {
+    padding: 2px 0;
+}
+
+.catalog-notice .actions:has(> [hidden]) {
+    display: none;
+}
+
+/* Two cards beside each other from 1280 px. */
+.catalog-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(560px, 1fr));
+    align-items: start;
+    gap: 14px;
+}
+
+/* ---------- The card of a variant ---------- */
+
+.catalog-card {
+    --frame-width: 8px;
+    --diagram-size: 280px;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.catalog-card p {
+    margin: 0;
+}
+
+.catalog-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.4rem;
+}
+
+.catalog-card h3,
+.catalog-position h3 {
+    margin: 0;
+    font-size: 15px;
+}
+
+.catalog-moves {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.catalog-card-body {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    gap: 14px;
+}
+
+.catalog-diagram {
+    position: relative;
+    width: var(--diagram-size);
+    height: var(--diagram-size);
+    box-shadow: var(--shadow-board);
+}
+
+/* Claude's text while it is written; the description replaces it. */
+.catalog-output:not([hidden]) {
+    max-height: 7rem;
+    margin-top: 4px;
+    overflow-y: auto;
+    font-size: 13px;
+}
+
+.catalog-card .confirmation {
+    font-size: 13px;
+}
+
+/* ---------- A description ---------- */
+
+.catalog-description {
+    font-size: 13px;
+}
+
+.catalog-description h4 {
+    margin: 8px 0 3px;
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.description-state .badge {
+    margin-left: 0;
+}
+
+.badge.own-games,
+.badge.description-approved {
+    background: var(--badge-positive-background);
+    color: var(--badge-positive-text);
+}
+
+.badge.outdated {
+    outline: 1px dashed var(--notice-line);
+    background: var(--notice-background);
+    color: var(--notice-text);
+}
+
+.motifs {
+    padding-left: 1.1rem;
+    list-style: disc;
+}
+
+.marked-pieces li {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 2px 0;
+}
+
+.marked-pieces p {
+    margin: 0;
+}
+
+/* ---------- The form of a description ---------- */
+
+.description-form .form-entries li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.description-form .form-entries textarea,
+.form-piece {
+    min-width: 0;
+    flex: 1;
+}
+
+.description-form textarea {
+    width: 100%;
+    font-size: 13px;
+    resize: vertical;
+}
+
+.form-piece {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.description-form .actions {
+    margin-top: 6px;
+}
+
+/* ---------- Strong and weak pieces ---------- */
+
+.piece-mark.strong,
+.piece-sign.strong {
+    --mark-colour: var(--piece-strong);
+}
+
+.piece-mark.weak,
+.piece-sign.weak {
+    --mark-colour: var(--piece-weak);
+}
+
+.piece-sign {
+    display: inline-grid;
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: none;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--mark-colour);
+    box-shadow: 0 0 0 1.5px var(--category-ring);
+    color: var(--on-piece-mark);
+    font-size: 0.9rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
+/* The rings lie over the squares of a board, in their column and row, counted from 0
+   at the left and at the top. */
+.piece-marks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.piece-mark {
+    /* Set on the element by piece_marks.js. */
+    --column: 0;
+    --row: 0;
+    position: absolute;
+    top: calc(var(--row) * 12.5%);
+    left: calc(var(--column) * 12.5%);
+    width: 12.5%;
+    height: 12.5%;
+    border: 3px solid var(--mark-colour);
+    border-radius: 50%;
+    /* A light edge on both sides keeps the ring visible on the dark squares. */
+    box-shadow: 0 0 0 1px var(--category-ring), inset 0 0 0 1px var(--category-ring);
+    pointer-events: auto;
+}
+
+/* Dashed besides red, so that the kinds differ without their colours. The dashes lie
+   on a light ring: on a dark square the red alone is lost. */
+.piece-mark.weak {
+    border-color: var(--category-ring);
+}
+
+.piece-mark.weak::before {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border: 3px dashed var(--mark-colour);
+    border-radius: 50%;
+}
+
+.piece-marks.passive .piece-mark {
+    pointer-events: none;
+}
+
+/* At the top left corner: the category of a move takes the top right one. */
+.piece-mark > .piece-sign {
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: 0.9rem;
+    height: 0.9rem;
+    font-size: 0.75rem;
+}
+
+/* ---------- A catalog position on its board ---------- */
+
+.layout.catalog-board-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 392px);
+}
+
+.catalog-position,
+.catalog-board-layout .catalog-description {
+    flex: none;
+}
+
+/* The moves take the room that they need, with a scroll of their own: as much of the
+   window as the two cards above leave, so that the shown move stays on the screen,
+   and no more than the line to a catalog position and the legend take. */
+.catalog-board-layout .record-card {
+    min-height: 0;
+    max-height: clamp(19rem, calc(100vh - 31rem), 29rem);
+    flex: none;
+}
+
+.catalog-board-layout .tab-panel {
+    flex: 0 1 auto;
+}
+
+.catalog-moves-list h2 {
+    margin: 4px 0 6px;
+    font-size: 13.5px;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+@media (max-width: 1360px) {
+    .layout.catalog-board-layout {
+        grid-template-columns: minmax(0, 1fr) 352px;
+    }
+
+    .catalog-card {
+        --diagram-size: 264px;
+    }
+}

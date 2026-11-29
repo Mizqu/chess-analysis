@@ -118,6 +118,11 @@
     --on-category-light: #2a1e16;
     --category-ring: rgba(255, 255, 255, 0.75);
 
+    /* The strong and weak pieces of a catalog position: their rings and signs. */
+    --piece-strong: #1d7a34;
+    --piece-weak: #b3261e;
+    --on-piece-mark: #ffffff;
+
     /* The board: boxwood and rosewood with a grain. A paint is a colour or a pattern
        of the page; the patterns take their colours from here. */
     --square-light: #e8cfa0;

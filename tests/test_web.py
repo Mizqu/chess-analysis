@@ -61,6 +61,8 @@ def test_openings_are_listed_in_configuration_order(client):
         ("/static/theme.css", "text/css"),
         ("/static/app.css", "text/css"),
         ("/static/move_categories.css", "text/css"),
+        ("/static/catalog.css", "text/css"),
+        ("/static/catalog_view.js", "text/javascript"),
         ("/static/icons/crossed-eye.svg", "image/svg+xml"),
         ("/static/vendor/cm-chessboard/src/Chessboard.js", "text/javascript"),
         ("/static/vendor/cm-chessboard/assets/chessboard.css", "text/css"),
