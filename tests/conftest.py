@@ -86,7 +86,7 @@ def config_data(tmp_path: Path) -> dict:
             "good_max_loss": 0.05,
             "inaccuracy_max_loss": 0.10,
             "mistake_max_loss": 0.20,
-            "material_loss_points": 1,
+            "material_loss_points": 2,
             "miss_material_gain": 3,
             "material_horizon_plies": 6,
             "min_depth": 14,
