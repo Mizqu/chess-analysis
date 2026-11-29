@@ -140,6 +140,12 @@ Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i war
 
 Wyjaśnienia są zapisywane w `data_dir/explanations`, razem z linią główną, której dotyczą. Gdy przebudowa zmieni linię główną, stare wyjaśnienie nie jest pokazywane ani eksportowane. `GET /api/openings/{id}` podaje aktualne wyjaśnienie w polu `explanation` wariantu.
 
+## Ustawienia silnika
+
+`GET /api/settings/engine` zwraca ostatnio wybraną liczbę linii `lines` (1-10) i głębokość `depth` (8-30 albo 0, czyli bez limitu), a `PUT /api/settings/engine` z oboma polami je zapisuje w `data_dir/settings.json`. Przed pierwszym zapisem obowiązują `engine.analysis_lines` i `engine.analysis_depth`.
+
+Gdy `settings.json` ma nieznaną `schema_version`, aplikacja nie startuje i podaje plik.
+
 ## Testy
 
 Zobacz [TESTING.md](TESTING.md).
