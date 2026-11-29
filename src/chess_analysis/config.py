@@ -116,6 +116,25 @@ class RepertoireConfig(_Section):
         return self
 
 
+class ClassificationConfig(_Section):
+    good_max_loss: Share
+    inaccuracy_max_loss: Share
+    mistake_max_loss: Share
+    material_loss_points: PositiveInt
+    miss_material_gain: PositiveInt
+    material_horizon_plies: PositiveInt
+    min_depth: PositiveInt
+    book_min_games: PositiveInt
+
+    @model_validator(mode="after")
+    def _loss_thresholds_are_ordered(self) -> "ClassificationConfig":
+        if not self.good_max_loss <= self.inaccuracy_max_loss <= self.mistake_max_loss:
+            raise ValueError(
+                "progi muszą spełniać good_max_loss <= inaccuracy_max_loss <= mistake_max_loss"
+            )
+        return self
+
+
 class Opening(_Section):
     # The id appears in URLs and data file names.
     id: Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]
@@ -144,6 +163,7 @@ class Config(_Section):
     engine: EngineConfig
     explorer: ExplorerConfig
     repertoire: RepertoireConfig
+    classification: ClassificationConfig
     openings: Annotated[list[Opening], Field(min_length=1)]
     assistant: AssistantConfig
 
