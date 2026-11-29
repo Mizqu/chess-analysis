@@ -80,10 +80,19 @@ class ServerConfig(_Section):
     port: Annotated[int, Field(ge=1, le=65535)]
 
 
-class EngineConfig(_Section):
-    path: Annotated[LocalPath, AfterValidator(_require_file)]
+class EngineProcessConfig(_Section):
+    """What one Stockfish process may use."""
+
     threads: PositiveInt
     hash_mb: PositiveInt
+
+
+class EngineConfig(_Section):
+    path: Annotated[LocalPath, AfterValidator(_require_file)]
+    # The process that analyses the position on display.
+    live: EngineProcessConfig
+    # The process behind every other analysis.
+    background: EngineProcessConfig
     build_depth: PositiveInt
     analysis_depth: AnalysisDepth
     analysis_lines: AnalysisLineCount

@@ -92,16 +92,18 @@ class BuildJobs:
         error: str | None = "Budowanie zostało przerwane."
         try:
             choices = self._store.choices(opening.id)
-            repertoire = build_repertoire(
-                opening,
-                self._settings,
-                depth=self._depth,
-                explorer=self._explorer,
-                engine=self._engine,
-                choices={position: choice.move for position, choice in choices.items()},
-                refresh=refresh,
-                report=lambda progress: self._change(opening.id, progress=progress),
-            )
+            # Also while the build waits for the explorer between its analyses.
+            with self._engine.holding_back_deferrable():
+                repertoire = build_repertoire(
+                    opening,
+                    self._settings,
+                    depth=self._depth,
+                    explorer=self._explorer,
+                    engine=self._engine,
+                    choices={position: choice.move for position, choice in choices.items()},
+                    refresh=refresh,
+                    report=lambda progress: self._change(opening.id, progress=progress),
+                )
             self._store.save(repertoire)
             error = None
         except (ExplorerError, EngineError, DataFileError) as failure:

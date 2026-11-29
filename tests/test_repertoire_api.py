@@ -8,7 +8,8 @@ import chess
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from repertoire_fakes import SETTINGS, Engine, Explorer, board_after
+from repertoire_fakes import SETTINGS, Engine, Lichess, board_after
+from served_app import wait_for
 
 from chess_analysis.config import load_config
 from chess_analysis.engine import EngineError
@@ -20,32 +21,6 @@ AFTER_C4 = board_after("c4").fen()
 OWN_POSITION = board_after("c4 e5").fen()
 # The user moves in it too, at move 3; no main line goes through it.
 OFF_LINE_POSITION = board_after("c4 e5 g3 Nc6").fen()
-
-
-class Lichess:
-    """Answers the application's explorer from the positions of a stand-in explorer."""
-
-    def __init__(self) -> None:
-        self.explorer = Explorer()
-        self.explorer.name("c4", "English Opening")
-        self.explorer.name("c4 e5", "English Opening: King's English Variation")
-        self.explorer.name("c4 c5", "English Opening: Symmetrical Variation")
-        self.explorer.add("c4", e5=600, c5=400)
-        self.explorer.add("c4 e5", Nc3=(600, 0, 400), g3=(700, 0, 300))
-        self.explorer.add("c4 c5", Nc3=1000)
-        self.requests: list[httpx.Request] = []
-        self.status = 200
-        # Cleared by a test that wants the answers to wait.
-        self.open = threading.Event()
-        self.open.set()
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        assert self.open.wait(timeout=10)
-        self.requests.append(request)
-        if self.status != 200:
-            return httpx.Response(self.status)
-        found = self.explorer.statistics(chess.Board(request.url.params["fen"]))
-        return httpx.Response(200, json=found.model_dump(mode="json"))
 
 
 @pytest.fixture
@@ -217,6 +192,23 @@ def test_the_progress_of_a_running_build_is_listed(serve, engine):
         "progress": {"stage": "tree", "done": 0, "total": 100},
         "error": None,
     }
+
+
+@pytest.mark.parametrize("status", [200, 500], ids=["built", "failed"])
+def test_deferrable_analyses_are_held_back_while_a_build_runs(serve, engine, status):
+    lichess = Lichess()
+    lichess.status = status
+    lichess.open.clear()
+    client = serve(lichess)
+    assert engine.holding_back == 0
+    client.post("/api/openings/english/build", json={"refresh": False})
+    # The build waits for the explorer and asks the engine for nothing.
+    wait_for(lambda: engine.holding_back == 1)
+
+    lichess.open.set()
+    events(client)
+
+    assert engine.holding_back == 0
 
 
 @pytest.mark.parametrize("opening", ["english", "caro-kann"])
@@ -523,7 +515,9 @@ def test_a_built_repertoire_works_without_the_network_after_a_restart(serve, eng
 def test_a_rebuild_without_changes_needs_no_requests_and_no_new_analyses(
     serve, configured, stockfish_path, engine_processes
 ):
-    configured["engine"].update(path=str(stockfish_path), threads=1, hash_mb=16, build_depth=8)
+    configured["engine"].update(
+        path=str(stockfish_path), background={"threads": 1, "hash_mb": 16}, build_depth=8
+    )
     lichess = Lichess()
     first = serve(lichess)
     # A choice off the main lines needs an analysis of its own.

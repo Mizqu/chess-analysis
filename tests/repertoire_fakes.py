@@ -4,7 +4,12 @@ Positions are addressed by the SAN moves that reach them from the initial positi
 and shared between move orders, as in the real explorer and engine.
 """
 
+import contextlib
+import threading
+from collections.abc import Iterator
+
 import chess
+import httpx
 from chess.engine import Cp, Mate, PovScore
 
 from chess_analysis.config import Opening, RepertoireConfig
@@ -97,6 +102,32 @@ class Explorer:
         return sum(1 for requested, _ in self.requests if requested == position)
 
 
+class Lichess:
+    """Answers the application's explorer from the positions of a stand-in explorer."""
+
+    def __init__(self) -> None:
+        self.explorer = Explorer()
+        self.explorer.name("c4", "English Opening")
+        self.explorer.name("c4 e5", "English Opening: King's English Variation")
+        self.explorer.name("c4 c5", "English Opening: Symmetrical Variation")
+        self.explorer.add("c4", e5=600, c5=400)
+        self.explorer.add("c4 e5", Nc3=(600, 0, 400), g3=(700, 0, 300))
+        self.explorer.add("c4 c5", Nc3=1000)
+        self.requests: list[httpx.Request] = []
+        self.status = 200
+        # Cleared by a test that wants the answers to wait.
+        self.open = threading.Event()
+        self.open.set()
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert self.open.wait(timeout=10)
+        self.requests.append(request)
+        if self.status != 200:
+            return httpx.Response(self.status)
+        found = self.explorer.statistics(chess.Board(request.url.params["fen"]))
+        return httpx.Response(200, json=found.model_dump(mode="json"))
+
+
 class Engine:
     """Scores moves as a test says, from the mover's point of view; every other move is level."""
 
@@ -104,9 +135,19 @@ class Engine:
         self._scores: dict[tuple[str, chess.Move], chess.engine.Score] = {}
         # (position, depth, number of lines) of every analysis, in order.
         self.analyses: list[tuple[str, int, int]] = []
+        # How many blocks hold deferrable analyses back now.
+        self.holding_back = 0
 
     def close(self) -> None:
         pass
+
+    @contextlib.contextmanager
+    def holding_back_deferrable(self) -> Iterator[None]:
+        self.holding_back += 1
+        try:
+            yield
+        finally:
+            self.holding_back -= 1
 
     def rate(self, line: str, **moves: int | chess.engine.Score) -> None:
         """Score moves after `line`: centipawns, or a `Cp` or `Mate` score."""

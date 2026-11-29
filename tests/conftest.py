@@ -28,8 +28,8 @@ def config_data(tmp_path: Path) -> dict:
         "data_dir": str(tmp_path / "data"),
         "engine": {
             "path": str(engine),
-            "threads": 8,
-            "hash_mb": 1024,
+            "live": {"threads": 4, "hash_mb": 512},
+            "background": {"threads": 4, "hash_mb": 512},
             "build_depth": 20,
             "analysis_depth": 20,
             "analysis_lines": 3,

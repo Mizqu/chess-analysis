@@ -2,7 +2,7 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, ćwiczenie wariantów, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, ćwiczenia, eksportu PGN, czatu i wyjaśnień.
+Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, ćwiczenie wariantów, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy na żywo (Stockfish), budowania repertuaru, ćwiczenia, eksportu PGN, czatu i wyjaśnień.
 
 ## Wymagania
 
@@ -65,9 +65,10 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `server.port` | port serwera (1-65535) |
 | `data_dir` | katalog na dane aplikacji |
 | `engine.path` | plik wykonywalny Stockfisha; musi istnieć |
-| `engine.threads`, `engine.hash_mb` | wątki i pamięć silnika |
+| `engine.live.threads`, `engine.live.hash_mb` | wątki i pamięć (MB) procesu na żywo, który analizuje wyświetlaną pozycję |
+| `engine.background.threads`, `engine.background.hash_mb` | wątki i pamięć (MB) procesu w tle: budowanie repertuaru i narzędzie analizy Claude'a |
 | `engine.build_depth` | głębokość analizy przy budowaniu repertuaru |
-| `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy pozycji |
+| `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy wyświetlanej pozycji |
 | `explorer.url` | adres Lichess Opening Explorer |
 | `explorer.ratings` | przedziały rankingowe Lichess: 0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500 |
 | `explorer.speeds` | tempa: `ultraBullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence` |
@@ -98,13 +99,25 @@ Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają.
 
 `GET /api/positions?fen=<FEN>` zwraca legalne ruchy (z pozycją po każdym) i statystyki. Z parametrem `cached_only=true` odpowiada bez zapytania do explorera, a dla pozycji spoza cache `statistics` jest puste. Błąd explorera trafia do pola `error`, a legalne ruchy są zwracane mimo niego.
 
-## Analiza pozycji
+## Dwa procesy Stockfisha
 
-`POST /api/analysis` z polami `fen`, `depth` (8-30) i `lines` (1-10) zwraca linie Stockfisha, od najlepszej: ocenę z punktu widzenia białych (`cp` w setnych piona albo `mate`, liczbę ruchów do mata, ujemną, gdy matują czarne) oraz ruchy w UCI i SAN. Błędna pozycja daje 422, awaria silnika 503; następne żądanie uruchamia silnik ponownie. `GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji.
+Aplikacja uruchamia dwa procesy Stockfisha, każdy z własnymi wątkami i pamięcią. Proces na żywo obsługuje wyłącznie analizę wyświetlanej pozycji. Proces w tle obsługuje budowanie repertuaru i narzędzie `analyze_position` Claude'a, po jednej analizie naraz. Każdy proces startuje przy pierwszym użyciu, a po awarii uruchamia go ponownie następne użycie; awaria jednego nie zatrzymuje drugiego.
 
-Zerwanie żądania (zmiana pozycji na stronie) przerywa jego przeszukiwanie, a niedokończony wynik nie jest zapisywany. Silnik liczy jedną analizę naraz, więc w trakcie budowania repertuaru analiza czeka na swoją kolej; analizy budowania nie są przerywane.
+## Analiza na żywo
 
-Wyniki są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
+`GET /api/live?moves=<ruchy>&lines=<1-10>&depth=<0 lub 8-30>` analizuje coraz głębiej pozycję po ruchach `moves` od pozycji początkowej (UCI, rozdzielone przecinkami; bez ruchów pozycja początkowa) i odpowiada strumieniem zdarzeń SSE. `depth=0` to analiza bez limitu.
+
+| Zdarzenie | Dane |
+|---|---|
+| `analysis` | `fen`, `depth` (osiągnięta głębokość), `score` (ocena pierwszej linii), `lines` (od najlepszej: `score` i `moves` w UCI i SAN). Ocena jest z punktu widzenia białych: `cp` w setnych piona albo `mate`, liczba ruchów do mata, ujemna, gdy matują czarne |
+| `done` | `fen`, `reason` i `result`. `reason`: `completed` (osiągnięta żądana głębokość), `game_over` (brak legalnych ruchów; `result` to `1-0`, `0-1` albo `1/2-1/2`, poza tym `null`), `superseded` (przyszło nowsze żądanie) |
+| `error` | `message` dla użytkownika (awaria silnika); następne żądanie uruchamia proces ponownie |
+
+Liczy się tylko ostatnie żądanie: przerywa trwającą analizę, a poprzedni strumień kończy zdarzeniem `done` bez dalszych wyników. Przerywa ją też zamknięcie połączenia. Po `done` i `error` klient zamyka strumień (`EventSource` sam by go wznowił). Zdarzenia `analysis` przychodzą najwyżej 5 razy na sekundę, z rosnącą głębokością. Pozycja odwiedzona ponownie od startu aplikacji dostaje od razu ostatni najgłębszy wynik dla tej liczby linii, a analiza zaczyna się od nowa i kolejne wyniki przychodzą, gdy są głębsze. Analiza na żywo nie zapisuje cache na dysku. Błędny parametr i nielegalny ruch dają 422.
+
+`GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji.
+
+Wyniki analiz procesu w tle są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
 
 ## Repertuar
 
