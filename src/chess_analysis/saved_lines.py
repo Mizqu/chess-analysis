@@ -78,6 +78,12 @@ class SavedLine(BaseModel):
         _play(board, self.path)
         return board
 
+    def ends_the_game(self) -> bool:
+        """Whether the game ends by its rules after the last move of the line."""
+        board = self.checkpoint()
+        _play(board, self.moves)
+        return game_is_over(board)
+
     def title(self) -> str:
         """The name of the user, or else the first moves, as in `8.Bd3 Bxd3 9.Qxd3…`."""
         if self.name is not None:
@@ -86,6 +92,22 @@ class SavedLine(BaseModel):
         first = [chess.Move.from_uci(uci) for uci in self.moves[:_NAMED_PLIES]]
         more = "…" if len(self.moves) > _NAMED_PLIES else ""
         return numbered_line(board, first) + more
+
+
+def game_is_over(board: chess.Board) -> bool:
+    """Whether the game on `board` is over: mate, stalemate or a draw by the rules.
+
+    Draws are material that cannot mate, fifty moves of each side without a capture
+    or a pawn move, and the third occurrence of a position, counted over the moves
+    that led to `board`. As on chess.com, neither of the last two has to be claimed.
+    """
+    return (
+        board.is_checkmate()
+        or board.is_stalemate()
+        or board.is_insufficient_material()
+        or board.is_fifty_moves()
+        or board.is_repetition()
+    )
 
 
 class _LinesFile(BaseModel):

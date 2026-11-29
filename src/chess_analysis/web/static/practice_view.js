@@ -8,10 +8,11 @@ import {requestJson} from "./api.js"
 import {INITIAL_FEN, formatLine, numberedMove} from "./formatting.js"
 import {button, element} from "./rendering.js"
 
-// The `section` replaces the `study` part of the page while practising, and
-// `settings` are those of engine_settings.js. `onProgress(openingId, variantId,
-// progress)` receives what was saved about a finished session.
-export function createPracticeView(section, {study, settings, onProgress}) {
+// The `section` replaces the `study` part of the page while practising, `settings`
+// are those of engine_settings.js, and `savedLines` records the moves that the
+// exercise accepts. `onProgress(openingId, variantId, progress)` receives what was
+// saved about a finished session.
+export function createPracticeView(section, {study, settings, savedLines, onProgress}) {
     const part = (name) => section.querySelector(`[data-${name}]`)
     const variantName = part("variant")
     const status = part("status")
@@ -109,6 +110,9 @@ export function createPracticeView(section, {study, settings, onProgress}) {
             // Without a path: nothing of the engine shows during the exercise.
             board.show(session.color, session.fen, null)
         }
+        if (session !== null) {
+            showSavedLines()
+        }
         board.highlight(session?.hint?.uci ?? null)
     }
 
@@ -136,6 +140,19 @@ export function createPracticeView(section, {study, settings, onProgress}) {
             })))
     }
 
+    function showSavedLines() {
+        const shown = shownMoves()
+        savedLines.show({
+            context: {opening_id: asked.openingId},
+            subject: session.session_id,
+            path: session.moves.slice(0, shown).map((move) => move.uci),
+            // The user plays the exercise; after its end the walk goes forward.
+            canMove: !session.finished || shown < session.moves.length,
+            // The lines of the opening may hold the moves that are being practised.
+            concealed: !session.finished,
+        })
+    }
+
     async function ask(url, body) {
         latest += 1
         const request = latest
@@ -161,6 +178,10 @@ export function createPracticeView(section, {study, settings, onProgress}) {
         failure = refusal
         session = answer ?? session
         render()
+        // The end of the exercise ends a recording, with the last moves in it.
+        if (answer?.finished) {
+            savedLines.end()
+        }
         // Takes a wrong move back: the position of the session did not change.
         board.restore()
     }
@@ -176,6 +197,7 @@ export function createPracticeView(section, {study, settings, onProgress}) {
             onMove: play,
         })
         asked = {openingId, variantId}
+        savedLines.end()
         session = null
         walked = null
         ask("/api/practice/sessions", {opening_id: openingId, variant_id: variantId})
@@ -190,23 +212,28 @@ export function createPracticeView(section, {study, settings, onProgress}) {
         ask(`/api/practice/sessions/${session.session_id}/moves`, {move: move.uci})
     }
 
+    // Leaves the exercise for the study page.
+    function close() {
+        latest += 1
+        waiting = false
+        savedLines.end()
+        session = null
+        board.conceal()
+        section.hidden = true
+        study.hidden = false
+    }
+
     repeat.addEventListener("click",
         () => start(asked.openingId, session?.variant_id ?? asked.variantId))
     draw.addEventListener("click", () => start(asked.openingId, null))
     for (const control of walk.querySelectorAll("[data-step]")) {
         control.addEventListener("click", () => goTo(movesAfter(control.dataset.step)))
     }
-    part("close").addEventListener("click", () => {
-        latest += 1
-        waiting = false
-        session = null
-        board.conceal()
-        section.hidden = true
-        study.hidden = false
-    })
+    part("close").addEventListener("click", close)
 
     return {
         start,
+        close,
 
         // Moves through a finished exercise as the control `name` does, "back" or
         // "forward". Returns false while there is nothing to walk through.

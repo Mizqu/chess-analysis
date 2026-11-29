@@ -6,7 +6,7 @@ and shared between move orders, as in the real explorer and engine.
 
 import contextlib
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 import chess
 import httpx
@@ -16,6 +16,7 @@ from chess_analysis.config import Opening, RepertoireConfig
 from chess_analysis.engine import Analysis, Line
 from chess_analysis.explorer import MoveStatistics, OpeningName, PositionStatistics
 from chess_analysis.repertoire.building import build_repertoire
+from chess_analysis.repertoire.variants import PlayedGame
 
 ENGLISH = Opening(id="english", name="Partia angielska", moves=["c4"], color="white")
 CARO_KANN = Opening(id="caro-kann", name="Obrona Caro-Kann", moves=["e4", "c6"], color="black")
@@ -196,6 +197,8 @@ def build(
     opening: Opening = ENGLISH,
     *,
     choices: dict[str, str] | None = None,
+    own_games: Sequence[PlayedGame] = (),
+    min_own_games: int = 3,
     refresh: bool = False,
     report=lambda progress: None,
     **changes,
@@ -208,6 +211,8 @@ def build(
         explorer=explorer,
         engine=engine,
         choices=choices or {},
+        own_games=own_games,
+        min_own_games=min_own_games,
         refresh=refresh,
         report=report,
     )

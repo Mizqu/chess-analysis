@@ -11,8 +11,8 @@ import {button, element, whenChanged} from "./rendering.js"
 // position of the opening.
 export function createMoveList(container, {onGoTo, onExplored}) {
     return whenChanged((repertoire, place, startFen) => {
-        if (place.claude !== undefined) {
-            container.replaceChildren(...claudeLine(place, startFen, onGoTo, onExplored))
+        if (place.outside !== undefined) {
+            container.replaceChildren(...outsideLine(place, startFen, onGoTo, onExplored))
             return
         }
         const variant = findVariant(repertoire, place.variantId)
@@ -57,7 +57,8 @@ export function createMoveList(container, {onGoTo, onExplored}) {
     })
 }
 
-function claudeLine(place, startFen, onGoTo, onExplored) {
+// A line from outside the repertoire: one of Claude's or a saved one.
+function outsideLine(place, startFen, onGoTo, onExplored) {
     const onTried = place.explored.length > 0
     const start = button("move", "Początek linii", () => onGoTo(0))
     const moves = place.line.slice(1).map((entry, previous) => {
@@ -67,8 +68,8 @@ function claudeLine(place, startFen, onGoTo, onExplored) {
         return {before, move: markCurrent(move, !onTried && place.index === index)}
     })
     return [
-        element("h2", "", "Linia Claude'a"),
-        element("p", "notice", place.claude.caption),
+        element("h2", "", place.outside.title),
+        element("p", "notice", place.outside.caption),
         scoreSheet(markCurrent(start, !onTried && place.index === 0), moves),
         ...triedMoves(place, startFen, onExplored),
     ]
@@ -97,7 +98,7 @@ function describeLineStart(place, startFen) {
     if (samePosition(place.line[0].fen, startFen)) {
         return "pozycji wyjściowej"
     }
-    return place.claude === undefined ? "pokazanej pozycji" : "początku linii Claude'a"
+    return place.outside === undefined ? "pokazanej pozycji" : place.outside.start
 }
 
 // A move played in the position `before`. Its number stands in the row, so the name

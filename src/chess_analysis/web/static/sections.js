@@ -6,6 +6,7 @@
 export function createSections(page) {
     const sections = [...page.querySelectorAll("[data-section]")]
     const links = [...page.querySelectorAll(".section-links a")]
+    const followers = []
 
     function shown() {
         const wanted = location.hash.slice(1)
@@ -25,10 +26,20 @@ export function createSections(page) {
                 link.removeAttribute("aria-current")
             }
         }
+        for (const follower of followers) {
+            follower(name)
+        }
+    }
+
+    // Calls `follower` with the name of the shown section, now and after every change
+    // of the address.
+    function follow(follower) {
+        followers.push(follower)
+        follower(shown())
     }
 
     window.addEventListener("hashchange", show)
     show()
 
-    return {shown}
+    return {shown, follow}
 }

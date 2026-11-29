@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
+import chess
 import pytest
 from fastapi.testclient import TestClient
 from repertoire_fakes import CARO_KANN, ENGLISH, board_after
@@ -10,7 +11,7 @@ from repertoire_samples import repertoire, variant
 
 from chess_analysis.config import load_config
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
-from chess_analysis.saved_lines import GameContext, SavedLineStore
+from chess_analysis.saved_lines import GameContext, SavedLineStore, game_is_over
 from chess_analysis.web.app import create_app
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
@@ -139,6 +140,69 @@ def test_castling_is_kept_in_its_usual_spelling(client):
     request["moves"] = ["e1h1"]
 
     assert [move["uci"] for move in save(client, request)["moves"]] == ["e1g1"]
+
+
+@pytest.mark.parametrize(
+    ("path", "moves"),
+    [
+        pytest.param("f3 e5 g4", "Qh4#", id="mate"),
+        pytest.param(
+            "e3 a5 Qh5 Ra6 Qxa5 h5 h4 Rah6 Qxc7 f6 Qxd7+ Kf7 Qxb7 Qd3 Qxb8 Qh7 Qxc8 Kg6",
+            "Qe6",
+            id="stalemate",
+        ),
+        pytest.param(
+            "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1",
+            "Ng8",
+            id="third occurrence of a position, counted from the initial one",
+        ),
+    ],
+)
+def test_a_line_says_that_its_last_move_ends_the_game(client, path, moves):
+    line = save(client, new_line(path, moves))
+
+    assert line["game_over"] is True
+    assert listed(client, opening_id="english") == [line]
+
+
+@pytest.mark.parametrize(
+    ("path", "moves"),
+    [
+        pytest.param("c4", "e5", id="the opening"),
+        pytest.param("e4 f5 exf5 g6", "Qh5", id="a threat"),
+        pytest.param("e4 f5", "Qh5+", id="check with a defence"),
+        pytest.param("Nf3 Nf6 Ng1", "Ng8", id="second occurrence of a position"),
+    ],
+)
+def test_a_line_that_can_be_continued_does_not_end_the_game(client, path, moves):
+    assert save(client, new_line(path, moves))["game_over"] is False
+
+
+@pytest.mark.parametrize(("clock", "over"), [(98, False), (99, True)])
+def test_fifty_moves_without_capture_or_pawn_move_end_the_game(clock, over):
+    board = chess.Board(f"4k3/8/8/8/8/8/8/R3K3 w - - {clock} 80")
+    board.push_san("Ra2")
+
+    assert game_is_over(board) is over
+
+
+@pytest.mark.parametrize(
+    ("fen", "over"),
+    [
+        pytest.param("4k3/8/8/8/8/8/8/4KN2 b - - 0 1", True, id="a lone knight"),
+        pytest.param("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", False, id="a pawn"),
+    ],
+)
+def test_material_that_cannot_mate_ends_the_game(fen, over):
+    assert game_is_over(chess.Board(fen)) is over
+
+
+def test_a_line_that_is_shortened_no_longer_ends_the_game(client):
+    line = save(client, new_line("f3 e5", "g4 Qh4#"))
+
+    shortened = change(client, line, moves=uci("g4", after="f3 e5"))
+
+    assert (line["game_over"], shortened["game_over"]) == (True, False)
 
 
 def test_recorded_moves_replace_the_earlier_ones_so_a_line_grows_and_shrinks(client):

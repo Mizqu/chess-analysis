@@ -1,4 +1,4 @@
-"""Routes of the opening catalog: describing a position with Claude and the user's changes."""
+"""Routes of the opening catalog: its variants, and their descriptions by Claude and the user."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -23,9 +23,11 @@ from chess_analysis.catalog.descriptions import (
     PieceKind,
     view,
 )
+from chess_analysis.catalog.overview import Catalog, catalog_of
 from chess_analysis.catalog.position import catalog_position
 from chess_analysis.catalog.recording import DescriptionRecording
 from chess_analysis.config import CatalogConfig, Opening
+from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.repertoire.model import Variant
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
 from chess_analysis.web.answer_events import named_event
@@ -62,10 +64,11 @@ def catalog_router(
     repertoires: RepertoireStore,
     descriptions: DescriptionStore,
     describer: Assistant,
+    games: GameStore,
     settings: CatalogConfig,
 ) -> APIRouter:
     """`describer` records descriptions, each in a conversation of its own."""
-    router = APIRouter(prefix="/api/catalog/{opening_id}/variants/{variant_id}")
+    router = APIRouter(prefix="/api/catalog/{opening_id}")
 
     def find(opening_id: str, variant_id: str) -> tuple[Opening, Variant, chess.Board]:
         """The variant and its catalog position; an unknown one is answered with 404."""
@@ -77,7 +80,17 @@ def catalog_router(
         position = catalog_position(repertoire, variant, settings.position_move)
         return opening, variant, position
 
-    @router.post("/description")
+    @router.get("")
+    def show_catalog(opening_id: str) -> Catalog:
+        opening = find_opening(openings, opening_id)
+        repertoire = built_repertoire(repertoires, opening)
+        try:
+            saved = descriptions.descriptions(opening.id)
+        except DataFileError as error:
+            raise HTTPException(500, detail=str(error)) from error
+        return catalog_of(opening, repertoire, games.games(), saved, settings)
+
+    @router.post("/variants/{variant_id}/description")
     async def generate(
         opening_id: str, variant_id: str, request: GenerationRequest
     ) -> EventStream:
@@ -102,7 +115,7 @@ def catalog_router(
         answer = describer.ask(CATALOG_DESCRIPTION_REQUEST, context)
         return EventStream(_events_of(answer, recording), on_close=answer.abandon)
 
-    @router.put("/description")
+    @router.put("/variants/{variant_id}/description")
     def change(opening_id: str, variant_id: str, request: DescriptionChange) -> DescriptionView:
         opening, variant, position = find(opening_id, variant_id)
         content = DescriptionContent.model_validate(request.model_dump(exclude={"approved"}))

@@ -56,6 +56,8 @@ class GameSummary(BaseModel):
 
 class Game(GameSummary):
     pgn: str
+    # The key of the variant of a game of an opening; null while it is not known.
+    variant_key: str | None = None
 
     def summary(self) -> GameSummary:
         return GameSummary.model_validate(self.model_dump(exclude={"pgn"}))

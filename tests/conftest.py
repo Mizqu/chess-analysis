@@ -71,7 +71,7 @@ def config_data(tmp_path: Path) -> dict:
             "min_move_games": 100,
             "min_position_games": 50,
         },
-        "catalog": {"position_move": 8},
+        "catalog": {"position_move": 8, "min_own_games": 3},
         "classification": {
             "good_max_loss": 0.05,
             "inaccuracy_max_loss": 0.10,

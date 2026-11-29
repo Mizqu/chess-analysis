@@ -60,6 +60,8 @@ class SavedLineView(BaseModel):
     note: str
     starred: bool
     created_at: datetime
+    # The game ends by its rules after the last move, so no recording continues it.
+    game_over: bool
 
 
 class SavedLineList(BaseModel):
@@ -142,4 +144,5 @@ def _describe(line: SavedLine) -> SavedLineView:
         note=line.note,
         starred=line.starred,
         created_at=line.created_at,
+        game_over=line.ends_the_game(),
     )

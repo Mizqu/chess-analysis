@@ -136,6 +136,8 @@ class RepertoireConfig(_Section):
 class CatalogConfig(_Section):
     # The number of the user's move after which a main line shows the catalog position.
     position_move: PositiveInt
+    # So many of the user's games in a variant add it to the repertoire.
+    min_own_games: PositiveInt
 
 
 class ClassificationConfig(_Section):
