@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -101,7 +101,7 @@ Pierwsza spełniona reguła wygrywa:
 | 6 | niedokładność | `strata > classification.good_max_loss` (0,05) |
 | 7 | dobry | pozostałe |
 
-Uzasadnienie: progi straty (0,05 / 0,10 / 0,20) pochodzą z chess.com, który publikuje je dla "oczekiwanych punktów", ale nie publikuje wzoru przeliczenia oceny na punkty; aplikacja używa wzoru Lichess, który już ma. "Dobry" obejmuje "Excellent" i "Good" z chess.com. Przeoczenie ("Miss" na chess.com) to niewykorzystana okazja do zysku materiału lub ukarania błędu przeciwnika, bez utraty własnego materiału. Wszystkie progi są w konfiguracji.
+Uzasadnienie: progi straty (0,05 / 0,10 / 0,20) pochodzą z chess.com, który publikuje je dla "oczekiwanych punktów", ale nie publikuje wzoru przeliczenia oceny na punkty; aplikacja używa wzoru Lichess, który już ma. "Dobry" obejmuje "Excellent" i "Good" z chess.com. Przeoczenie ("Miss" na chess.com) to niewykorzystana okazja do zysku materiału lub ukarania błędu przeciwnika, bez utraty własnego materiału. Utrata materiału liczy się od `classification.material_loss_points` (2): spośród prawie równych linii wielowątkowy silnik może za każdym razem podać inną, a część z nich przy obcięciu ma o piona mniej (gambit, odbicie po cichym ruchu), więc przy progu 1 ten sam ruch bywał raz przeoczeniem, a raz poważnym błędem. Dlatego `utrata_własna` mniejsza niż próg nie czyni ruchu poważnym błędem i nie wyklucza przeoczenia, także gdy pion ginie naprawdę. Wszystkie progi są w konfiguracji.
 
 Ruchy obu stron są klasyfikowane.
 
@@ -274,7 +274,7 @@ Nowe i zmienione klucze `config.yaml` (kod nie ma wartości domyślnych):
 | `classification.good_max_loss` | 0.05 | użytkownik stroi kategorie |
 | `classification.inaccuracy_max_loss` | 0.10 | jw. |
 | `classification.mistake_max_loss` | 0.20 | jw. |
-| `classification.material_loss_points` | 1 | jw. |
+| `classification.material_loss_points` | 2 | jw. |
 | `classification.miss_material_gain` | 3 | jw. |
 | `classification.material_horizon_plies` | 6 | jw. |
 | `classification.min_depth` | 14 | jw. |

@@ -28,7 +28,7 @@ SETTINGS = {
     "good_max_loss": 0.05,
     "inaccuracy_max_loss": 0.10,
     "mistake_max_loss": 0.20,
-    "material_loss_points": 1,
+    "material_loss_points": 2,
     "miss_material_gain": 3,
     "material_horizon_plies": 6,
     "min_depth": 14,
@@ -114,7 +114,8 @@ QUIET = Case(
     reply="e8e7 e2e3",
 )
 
-# After Ke2 Black takes the pawn on e4: one point of material is lost.
+# After Ke2 Black takes the pawn on e4: one point of material is lost, which is less
+# than the starting value of `material_loss_points`.
 PAWN_LOST = Case(
     fen="4k3/8/5n2/3p4/4P3/2N5/8/4K3 w - - 0 1",
     move="e1e2",
@@ -123,6 +124,10 @@ PAWN_LOST = Case(
     after=Cp(-231),
     reply="d5e4 e2e3",
 )
+
+# The exchange goes one capture further and White gets a pawn for the knight: three
+# points are lost.
+KNIGHT_LOST = replace(PAWN_LOST, reply="d5e4 c3e4 f6e4")
 
 # The same move, answered quietly: nothing is lost.
 NOTHING_LOST = replace(PAWN_LOST, reply="e8e7 e2e3")
@@ -177,7 +182,7 @@ def test_loss_decides_when_no_material_changes(after, expected, category):
     ],
 )
 def test_blunder_starts_above_its_threshold_when_material_is_lost(after, expected, category):
-    assert category(replace(PAWN_LOST, after=Cp(after))) == expected
+    assert category(replace(KNIGHT_LOST, after=Cp(after))) == expected
 
 
 @pytest.mark.parametrize(
@@ -190,7 +195,7 @@ def test_blunder_starts_above_its_threshold_when_material_is_lost(after, expecte
 )
 def test_loss_equal_to_a_threshold_does_not_exceed_it(threshold, at, below, category):
     # A won position (E = 1) becomes an even one (E = 0.5): the loss is exactly 0.5.
-    case = replace(PAWN_LOST, before=Mate(5), after=Cp(0))
+    case = replace(KNIGHT_LOST, before=Mate(5), after=Cp(0))
     # The tested threshold is 0.5, the others keep the three in order.
     good, inaccuracy, mistake = {
         "good_max_loss": (0.5, 0.6, 0.7),
@@ -240,12 +245,13 @@ def test_black_loses_when_the_evaluation_rises():
 
 
 def test_blunder_needs_lost_material(category):
-    assert category(PAWN_LOST) == Category.BLUNDER
+    assert category(KNIGHT_LOST) == Category.BLUNDER
     assert category(NOTHING_LOST) == Category.MISTAKE
 
 
 def test_lost_material_must_reach_the_configured_points(category):
-    assert category(PAWN_LOST, material_loss_points=2) == Category.MISTAKE
+    assert category(PAWN_LOST) == Category.MISTAKE
+    assert category(PAWN_LOST, material_loss_points=1) == Category.BLUNDER
     # The queen's pawn promotes: eight points are lost.
     promotion = Case(
         fen="7k/8/8/8/8/8/p7/6K1 w - - 0 1",
@@ -299,7 +305,8 @@ def test_exchange_is_finished_beyond_the_horizon(horizon, reply, lost, category)
     case = replace(PAWN_LOST, reply=reply)
     expected = {0: Category.MISTAKE, 1: Category.BLUNDER, 3: Category.BLUNDER}[lost]
 
-    assert category(case, material_horizon_plies=horizon) == expected
+    # One point counts here, so that the verdict shows what the cut includes.
+    assert category(case, material_horizon_plies=horizon, material_loss_points=1) == expected
     if lost:
         # Exactly this many points are lost.
         settings = {"material_horizon_plies": horizon, "material_loss_points": lost}
@@ -320,7 +327,7 @@ def test_exchange_is_finished_beyond_the_horizon(horizon, reply, lost, category)
     ],
 )
 def test_line_is_cut_at_the_configured_horizon(reply, expected, category):
-    assert category(replace(PAWN_LOST, reply=reply)) == expected
+    assert category(replace(PAWN_LOST, reply=reply), material_loss_points=1) == expected
 
 
 def test_capture_beyond_the_horizon_is_not_a_gain(category):
@@ -332,6 +339,25 @@ def test_capture_beyond_the_horizon_is_not_a_gain(category):
 
 
 # Missed chances (rule 4)
+
+
+# 1.e4 e5 2.Nf3 Qg5 3.h3 leaves the queen to the knight (+700 before, +90 after). The
+# line is one the real engine returns: White gives the d-pawn with 4.d4 exd4 5.e5 and
+# only 6.c3, past the sixth ply, asks for it back, so the line is cut one pawn down.
+QUEEN_MISSED_WITH_A_PAWN_DOWN = Case(
+    fen="rnb1kbnr/pppp1ppp/8/4p1q1/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+    move="h2h3",
+    best="f3g5 f8e7",
+    before=Cp(700),
+    after=Cp(90),
+    reply="g5g6 d2d4 e5d4 e4e5 g6b6 c2c3",
+)
+
+
+def test_a_pawn_down_inside_the_engine_s_line_leaves_a_missed_queen_a_miss(category):
+    assert category(QUEEN_MISSED_WITH_A_PAWN_DOWN) == Category.MISS
+    # The line does end a pawn down: where one point counts, this is a blunder.
+    assert category(QUEEN_MISSED_WITH_A_PAWN_DOWN, material_loss_points=1) == Category.BLUNDER
 
 
 def test_miss_needs_a_gain_of_the_configured_size(category):
@@ -392,10 +418,10 @@ def test_miss_loss_equal_to_the_inaccuracy_threshold_is_no_miss(category):
     [(100, Category.MISTAKE), (-100, Category.BLUNDER)],
 )
 def test_lost_material_rules_a_miss_out(after, expected, category):
-    # The knight is left alone, and it takes the pawn on e3.
+    # The knight is left alone, and it takes the bishop on e3.
     case = replace(
         KNIGHT_MISSED,
-        fen="4k3/8/8/3n4/8/4P3/8/3RK3 w - - 0 1",
+        fen="4k3/8/8/3n4/8/4B3/8/3RK3 w - - 0 1",
         after=Cp(after),
         reply="d5e3 d1d2",
     )
@@ -439,7 +465,7 @@ def test_opponent_loss_equal_to_the_threshold_is_no_mistake(category):
 
 
 def test_punishing_chance_with_lost_material_is_not_a_miss(category):
-    case = replace(PAWN_LOST, earlier=Cp(-300), before=Cp(0))
+    case = replace(KNIGHT_LOST, earlier=Cp(-300), before=Cp(0))
 
     assert category(case) == Category.BLUNDER
     assert category(replace(case, after=Cp(-111))) == Category.MISTAKE
@@ -523,7 +549,7 @@ def test_missing_analysis_of_a_running_game_is_refused():
 
 # One case for every rule below "best"; each also holds with the move as the best one.
 LOWER_RULES = {
-    Category.BLUNDER: PAWN_LOST,
+    Category.BLUNDER: KNIGHT_LOST,
     Category.MISS: KNIGHT_MISSED,
     Category.MISTAKE: NOTHING_LOST,
     Category.INACCURACY: replace(QUIET, after=Cp(-55)),
@@ -560,7 +586,7 @@ def test_book_move_still_has_its_loss():
     [(BookStatus.OUT_OF_BOOK, False), (BookStatus.UNKNOWN, True)],
 )
 def test_missing_theory_is_marked_and_the_move_judged_without_it(book, unknown):
-    judged = judge(replace(PAWN_LOST, book=book))
+    judged = judge(replace(KNIGHT_LOST, book=book))
 
     assert judged.category == Category.BLUNDER
     assert judged.book_unknown is unknown
