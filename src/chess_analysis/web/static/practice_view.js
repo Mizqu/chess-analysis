@@ -1,21 +1,32 @@
 // Practising a variant on a board of its own: the user plays their moves of the
 // main line and the server judges them. The page learns a move only when it has
-// been played, or as a hint after two mistakes.
+// been played, or as a hint after two mistakes. The engine stays out of sight until
+// the exercise is over; then its moves can be walked through with the analysis.
 
+import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
-import {createBoard} from "./board.js"
 import {INITIAL_FEN, formatLine, numberedMove} from "./formatting.js"
+import {button, element} from "./rendering.js"
 
-// The `section` replaces the `study` part of the page while practising.
-// `onProgress(openingId, variantId, progress)` receives what was saved about a
-// finished session.
-export function createPracticeView(section, {study, onProgress}) {
+// The `section` replaces the `study` part of the page while practising, and
+// `settings` are those of engine_settings.js. `onProgress(openingId, variantId,
+// progress)` receives what was saved about a finished session.
+export function createPracticeView(section, {study, settings, onProgress}) {
     const part = (name) => section.querySelector(`[data-${name}]`)
     const variantName = part("variant")
     const status = part("status")
     const moves = part("moves")
     const repeat = part("repeat")
     const draw = part("draw")
+    const walk = part("walk")
+    // Control of the walk -> the number of moves on the board after it, which may
+    // lie outside the exercise.
+    const steps = {
+        first: () => 0,
+        back: (shown) => shown - 1,
+        forward: (shown) => shown + 1,
+        last: () => session.moves.length,
+    }
     // Made when the section is first shown: a hidden board has no size.
     let board = null
     // The opening and the variant asked for last; a null variant is drawn.
@@ -28,6 +39,22 @@ export function createPracticeView(section, {study, onProgress}) {
     let failure = null
     // Only the answer to the latest request is shown.
     let latest = 0
+    // How many moves of a finished exercise are on the board; null shows them all.
+    let walked = null
+
+    function shownMoves() {
+        return walked ?? session.moves.length
+    }
+
+    // The number of moves on the board after the control `name`, within the exercise.
+    function movesAfter(name) {
+        return Math.min(Math.max(steps[name](shownMoves()), 0), session.moves.length)
+    }
+
+    function goTo(count) {
+        walked = count
+        render()
+    }
 
     function message() {
         if (failure !== null) {
@@ -37,8 +64,10 @@ export function createPracticeView(section, {study, onProgress}) {
             return {text: "Wczytywanie ćwiczenia…", kind: "muted"}
         }
         if (session.finished) {
-            const end = "Koniec: to jest pozycja docelowa wariantu. "
-                + `Błędy: ${session.mistakes}.`
+            const where = shownMoves() === session.moves.length
+                ? "to jest pozycja docelowa wariantu"
+                : "przeglądasz ruchy ćwiczenia"
+            const end = `Koniec: ${where}. Błędy: ${session.mistakes}.`
             return session.progress_error === null
                 ? {text: end, kind: "target"}
                 : {text: `${end} ${session.progress_error}`, kind: "error"}
@@ -66,15 +95,45 @@ export function createPracticeView(section, {study, onProgress}) {
         status.className = kind
         status.textContent = text
         variantName.textContent = session?.variant_name ?? ""
-        moves.textContent = session === null
-            ? ""
-            : formatLine(INITIAL_FEN, session.moves.map((move) => move.san))
         repeat.disabled = waiting || (session === null && asked.variantId === null)
         draw.disabled = waiting
-        if (session !== null) {
-            board.show(session.color, session.fen)
+        const finished = session?.finished ?? false
+        walk.hidden = !finished
+        if (session === null) {
+            moves.replaceChildren()
+            board.conceal()
+        } else if (finished) {
+            showWalked()
+        } else {
+            moves.textContent = formatLine(INITIAL_FEN, session.moves.map((move) => move.san))
+            // Without a path: nothing of the engine shows during the exercise.
+            board.show(session.color, session.fen, null)
         }
         board.highlight(session?.hint?.uci ?? null)
+    }
+
+    // The position of the walk with its analysis, and the moves with it marked.
+    function showWalked() {
+        const shown = shownMoves()
+        const played = session.moves.slice(0, shown)
+        board.show(session.color, played.at(-1)?.fen ?? INITIAL_FEN,
+            {start: null, moves: played.map((move) => move.uci)})
+        for (const control of walk.querySelectorAll("[data-step]")) {
+            control.disabled = movesAfter(control.dataset.step) === shown
+        }
+        moves.replaceChildren(element("span", "walked-moves",
+            ...session.moves.map((move, index) => {
+                const before = session.moves[index - 1]?.fen ?? INITIAL_FEN
+                const numbered = numberedMove(before, move.san)
+                // Black's move stands after White's, without the number.
+                const label = index % 2 === 0 ? numbered : move.san
+                const choice = button("", label, () => goTo(index + 1))
+                choice.setAttribute("aria-label", numbered)
+                if (index + 1 === shown) {
+                    choice.setAttribute("aria-current", "step")
+                }
+                return choice
+            })))
     }
 
     async function ask(url, body) {
@@ -109,12 +168,16 @@ export function createPracticeView(section, {study, onProgress}) {
     function start(openingId, variantId) {
         study.hidden = true
         section.hidden = false
-        board ??= createBoard(part("board"), {
+        board ??= createAnalysedBoard({
+            row: section.querySelector(".board-row"),
+            panel: part("analysis"),
+            settings,
             legalMoves: () => (waiting || session === null ? [] : session.legal_moves),
             onMove: play,
         })
         asked = {openingId, variantId}
         session = null
+        walked = null
         ask("/api/practice/sessions", {opening_id: openingId, variant_id: variantId})
     }
 
@@ -130,16 +193,31 @@ export function createPracticeView(section, {study, onProgress}) {
     repeat.addEventListener("click",
         () => start(asked.openingId, session?.variant_id ?? asked.variantId))
     draw.addEventListener("click", () => start(asked.openingId, null))
+    for (const control of walk.querySelectorAll("[data-step]")) {
+        control.addEventListener("click", () => goTo(movesAfter(control.dataset.step)))
+    }
     part("close").addEventListener("click", () => {
         latest += 1
         waiting = false
         session = null
+        board.conceal()
         section.hidden = true
         study.hidden = false
     })
 
     return {
         start,
+
+        // Moves through a finished exercise as the control `name` does, "back" or
+        // "forward". Returns false while there is nothing to walk through.
+        step(name) {
+            if (!session?.finished) {
+                return false
+            }
+            goTo(movesAfter(name))
+            return true
+        },
+
         // Whether the practice section is shown.
         active: () => !section.hidden,
     }

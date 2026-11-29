@@ -226,6 +226,8 @@ TEXT_ON_GROUNDS = {
         (f"category-{name}",) for name in ("book", "best", "good", "mistake", "blunder", "miss")
     ],
     "on-category-light": [("category-inaccuracy",)],
+    "evaluation-on-white": [("evaluation-white",)],
+    "evaluation-on-black": [("evaluation-black",)],
     "coordinate-on-light": [("square-light",), ("square-light-grain", "square-light")],
     "coordinate-on-dark": [("square-dark",), ("square-dark-grain", "square-dark")],
 }

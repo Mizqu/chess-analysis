@@ -1,10 +1,10 @@
 // The study page: composes the opening list, the board and the panels around it.
 
-import {createAnalysisPanel} from "./analysis_panel.js"
+import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
-import {createBoard} from "./board.js"
 import {followBuild} from "./builds.js"
 import {createChatPanel} from "./chat_panel.js"
+import {createEngineSettings} from "./engine_settings.js"
 import {createExplanationPanel} from "./explanation_panel.js"
 import {createMistakeList} from "./mistake_list.js"
 import {createMoveList} from "./move_list.js"
@@ -45,7 +45,12 @@ const sections = createSections(document)
 // What is listed beside the board: the moves, the mistakes or the statistics.
 const record = createTabs(section("record"))
 const positions = createPositions(render)
-const board = createBoard(section("board"), {
+// Shared by the analysis panels of every board.
+const engineSettings = createEngineSettings()
+const board = createAnalysedBoard({
+    row: section("study").querySelector(".board-row"),
+    panel: section("analysis"),
+    settings: engineSettings,
     legalMoves: () => positions.get(shownFen()).legalMoves,
     onMove: playMove,
 })
@@ -61,6 +66,7 @@ const renderVariants = createVariantList(section("variants"), {
 // Takes the place of the study page, which would give the moves away.
 const practice = createPracticeView(section("practice"), {
     study: section("study"),
+    settings: engineSettings,
     onProgress: (openingId, variantId, progress) => {
         const entry = opening(openingId)
         entry.practice = {...entry.practice, [variantId]: progress}
@@ -88,7 +94,6 @@ const renderStatistics = createStatisticsTable(section("statistics"), {
         render()
     },
 })
-const analysis = createAnalysisPanel(section("analysis"))
 const explanation = createExplanationPanel(section("explanation"), {
     onSaved: async (openingId) => {
         if (openingId === state.openingId) {
@@ -158,7 +163,7 @@ function render() {
     const variant = shownVariant()
     const own = ownPositionAt(repertoire, variant, fen)
 
-    board.show(opening().color, fen)
+    board.show(opening().color, fen, navigation.pathOf(place))
     positions.show(fen)
     const {legalMoves, statistics, failure} = positions.get(fen)
 
@@ -178,7 +183,6 @@ function render() {
     const choiceFailure = state.choiceFailure?.fen === fen ? state.choiceFailure.message : null
     renderOwnMove(repertoire, fen, own, legalMoves, building, choiceFailure)
     renderStatistics(statistics, legalMoves, failure, own, building)
-    analysis.show(fen, building)
     explanation.show(state.openingId, variant)
 }
 
@@ -194,7 +198,7 @@ function playMove(move) {
 function showLine(line) {
     // The line's caption is above its moves.
     record.show("moves-tab")
-    navigate(navigation.claudePlace(state.place, line))
+    navigate(navigation.claudePlace(state.place, line, state.repertoire))
 }
 
 function selectOpening(openingId) {
@@ -202,7 +206,8 @@ function selectOpening(openingId) {
     state.repertoire = null
     state.repertoireFailure = null
     repertoireRequest += 1
-    navigate(navigation.positionPlace(opening().fen))
+    navigate(navigation.positionPlace(
+        opening().fen, opening().moves.map((move) => move.uci)))
     return loadRepertoire()
 }
 
@@ -343,17 +348,26 @@ for (const [id, control] of Object.entries(controls)) {
 const ARROW_KEYS = {ArrowLeft: "back", ArrowRight: "forward"}
 
 document.addEventListener("keydown", (event) => {
-    const control = controls[ARROW_KEYS[event.key]]
+    const name = ARROW_KEYS[event.key]
     const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
     // In a field the arrows move the cursor or change the value.
     const inField = event.target.matches("input:not([type=checkbox]), select, textarea")
-    // The moves belong to the board of the study page, which another section or the
-    // practice view takes off the screen.
-    const hidden = sections.shown() !== "repertoire" || practice.active()
-    const ignored = modified || inField || hidden
-    if (control === undefined || ignored || state.place === null) {
+    // The moves belong to the boards of this section.
+    const ignored = modified || inField || sections.shown() !== "repertoire"
+    if (name === undefined || ignored) {
         return
     }
+    // The practice view takes the board of the study page off the screen.
+    if (practice.active()) {
+        if (practice.step(name)) {
+            event.preventDefault()
+        }
+        return
+    }
+    if (state.place === null) {
+        return
+    }
+    const control = controls[name]
     event.preventDefault()
     if (control.enabled(state.place)) {
         navigate(control.go(state.place))
@@ -361,9 +375,7 @@ document.addEventListener("keydown", (event) => {
 })
 
 async function start() {
-    requestJson("/api/analysis/defaults")
-        .then((defaults) => analysis.setDefaults(defaults))
-        .catch((error) => analysis.fail(error.message))
+    engineSettings.load()
     await loadOpenings()
     statusLine.hidden = true
     selectOpening(state.openings[0].id)

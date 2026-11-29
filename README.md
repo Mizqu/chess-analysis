@@ -41,13 +41,13 @@ Wygląd to motyw „Klub szachowy”: wszystkie kolory, cienie, tekstury i czcio
 - **Szachownica:** z wyświetlanej pozycji można zagrać dowolny legalny ruch (kliknięciem albo przeciągnięciem, także z wyborem figury przy promocji); `Wróć do wariantu` wraca tam, skąd odeszło się od linii.
 - **Tabela ruchów:** pozycje z cache pojawiają się od razu. O inne strona pyta explorer dopiero, gdy pozycja zostaje na szachownicy, i zadaje jedno takie pytanie naraz.
 - **Mój ruch:** w pozycji użytkownika można zapisać dowolny legalny ruch albo przywrócić polecany; repertuar buduje się wtedy od nowa. Lista `Twoje ruchy` pokazuje wszystkie zapisane wybory, także te, przez które nie przechodzi już żadna linia, ze stratą każdego. Wybór, który traci więcej niż `repertoire.max_own_move_loss`, ma ostrzeżenie. Stratę liczy budowanie, więc pojawia się po jego udanym zakończeniu.
-- **Analiza:** po włączeniu dotyczy zawsze wyświetlanej pozycji, z wybraną liczbą linii i głębokością.
+- **Analiza:** silnik analizuje na żywo wyświetlaną pozycję. Pasek po lewej stronie szachownicy pokazuje ocenę z punktu widzenia białych (`+0,8`, `-1,5`, `M3`, `-M2`, po końcu partii `1-0`, `0-1` albo `½-½`), jego podział odpowiada oczekiwanemu wynikowi białych i obraca się razem z szachownicą. Panel po prawej pokazuje osiąganą głębokość i linie silnika. Przełącznik `na żywo` wyłącza analizę do przeładowania strony; pasek i panel mówią wtedy „analiza wyłączona”. Liczbę linii, głębokość i `bez limitu` aplikacja zapamiętuje. Silnik liczy tylko wtedy, gdy strona pokazuje tę szachownicę (inna sekcja aplikacji zatrzymuje analizę). Aplikacja analizuje dla jednego okna naraz: pozostałe pokazują, że analizę przejęło inne.
 - **Czat:** pytanie dotyczy wyświetlanej pozycji i pokazanego wariantu; `Enter` wysyła, `Shift+Enter` zaczyna nowy wiersz. Linia, którą pokazuje Claude, trafia od razu na szachownicę (z pierwszym ruchem) i zostaje w rozmowie jako przycisk; `Wróć do wariantu` wraca tam, skąd się na nią przeszło. Linia z odpowiedzi o innym debiucie niż wybrany czeka na kliknięcie. `Przerwij` zatrzymuje odpowiedź, a `Nowa rozmowa` czyści rozmowę.
 - **Plan wariantu:** `Wyjaśnij plan` prosi Claude'a o wyjaśnienie pokazanego wariantu; zapisane pojawia się od razu, także po przeładowaniu strony, a `Wygeneruj od nowa` zastępuje je nowym.
 
 ## Ćwiczenie
 
-`Ćwicz` przy wariancie albo `Ćwicz losowy wariant` (częstszy wariant wypada częściej) zastępuje stronę do nauki szachownicą ćwiczenia. Aplikacja gra ruchy wyjściowe i ruchy przeciwnika z linii głównej, a swoje ruchy wykonuje się przeciąganiem albo kliknięciem. Po pierwszym błędzie w pozycji próbuje się jeszcze raz; od drugiego właściwy ruch jest podświetlony. Na końcu linii widać pozycję docelową i liczbę błędów, a przy wariancie zapisuje się liczba przejść, błędy z ostatniego i jego data (`data_dir/practice`). Ćwiczenie korzysta tylko z zapisanego repertuaru, więc działa bez sieci, Stockfisha i Claude'a.
+`Ćwicz` przy wariancie albo `Ćwicz losowy wariant` (częstszy wariant wypada częściej) zastępuje stronę do nauki szachownicą ćwiczenia. Aplikacja gra ruchy wyjściowe i ruchy przeciwnika z linii głównej, a swoje ruchy wykonuje się przeciąganiem albo kliknięciem. Po pierwszym błędzie w pozycji próbuje się jeszcze raz; od drugiego właściwy ruch jest podświetlony. W trakcie ćwiczenia nie ma paska ani panelu analizy, a silnik nie liczy. Na końcu linii widać pozycję docelową i liczbę błędów; pojawiają się pasek i panel analizy, a ruchy ćwiczenia można przejść przyciskami, strzałkami w lewo i w prawo albo kliknięciem w ruch. Przy wariancie zapisuje się liczba przejść, błędy z ostatniego i jego data (`data_dir/practice`). Ćwiczenie korzysta tylko z zapisanego repertuaru, więc działa bez sieci, Stockfisha i Claude'a (bez Stockfisha panel analizy po ćwiczeniu pokazuje błąd silnika).
 
 | Żądanie | Działanie |
 |---|---|
@@ -110,17 +110,17 @@ Aplikacja uruchamia dwa procesy Stockfisha, każdy z własnymi wątkami i pamię
 
 ## Analiza na żywo
 
-`GET /api/live?moves=<ruchy>&lines=<1-10>&depth=<0 lub 8-30>` analizuje coraz głębiej pozycję po ruchach `moves` od pozycji początkowej (UCI, rozdzielone przecinkami; bez ruchów pozycja początkowa) i odpowiada strumieniem zdarzeń SSE. `depth=0` to analiza bez limitu.
+`GET /api/live?moves=<ruchy>&lines=<1-10>&depth=<0 lub 8-30>` analizuje coraz głębiej pozycję po ruchach `moves` od pozycji początkowej (UCI, rozdzielone przecinkami; bez ruchów pozycja początkowa) i odpowiada strumieniem zdarzeń SSE. Z parametrem `fen=<FEN>` ruchy liczą się od tej pozycji (dla pozycji, do której droga nie jest znana). `depth=0` to analiza bez limitu.
 
 | Zdarzenie | Dane |
 |---|---|
-| `analysis` | `fen`, `depth` (osiągnięta głębokość), `score` (ocena pierwszej linii), `lines` (od najlepszej: `score` i `moves` w UCI i SAN). Ocena jest z punktu widzenia białych: `cp` w setnych piona albo `mate`, liczba ruchów do mata, ujemna, gdy matują czarne |
+| `analysis` | `fen`, `depth` (osiągnięta głębokość), `score` (ocena pierwszej linii), `white_expected_score` (oczekiwany wynik białych 0-1 według tej oceny), `lines` (od najlepszej: `score` i `moves` w UCI i SAN). Ocena jest z punktu widzenia białych: `cp` w setnych piona albo `mate`, liczba ruchów do mata, ujemna, gdy matują czarne |
 | `done` | `fen`, `reason` i `result`. `reason`: `completed` (osiągnięta żądana głębokość), `game_over` (brak legalnych ruchów; `result` to `1-0`, `0-1` albo `1/2-1/2`, poza tym `null`), `superseded` (przyszło nowsze żądanie) |
 | `error` | `message` dla użytkownika (awaria silnika); następne żądanie uruchamia proces ponownie |
 
 Liczy się tylko ostatnie żądanie: przerywa trwającą analizę, a poprzedni strumień kończy zdarzeniem `done` bez dalszych wyników. Przerywa ją też zamknięcie połączenia. Po `done` i `error` klient zamyka strumień (`EventSource` sam by go wznowił). Zdarzenia `analysis` przychodzą najwyżej 5 razy na sekundę, z rosnącą głębokością. Pozycja odwiedzona ponownie od startu aplikacji dostaje od razu ostatni najgłębszy wynik dla tej liczby linii, a analiza zaczyna się od nowa i kolejne wyniki przychodzą, gdy są głębsze. Analiza na żywo nie zapisuje cache na dysku. Błędny parametr i nielegalny ruch dają 422.
 
-`GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji.
+`GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji; strona proponuje tę głębokość po wyłączeniu `bez limitu`, gdy limit nie był wcześniej wybrany.
 
 Wyniki analiz procesu w tle są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
 

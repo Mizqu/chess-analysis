@@ -2,16 +2,35 @@
 // a mistake, of a line that Claude shows, or of moves tried from any of them.
 //
 // A place holds the `line` that is followed, the `index` of a position in it and
-// the moves `explored` from that position. `variantId` is null while no variant is
-// shown and `mistake` is the number of the shown mistake, or null on a main line.
-// A place on a line of Claude's also holds `claude`: the line's `caption` and its
-// `origin`, the place that was left for it.
+// the moves `explored` from that position. `lead` is the way to the first position
+// of the line, as `pathOf` gives it. `variantId` is null while no variant is shown
+// and `mistake` is the number of the shown mistake, or null on a main line. A place
+// on a line of Claude's also holds `claude`: the line's `caption` and its `origin`,
+// the place that was left for it.
 
 import {samePosition} from "./formatting.js"
 
-// A position by itself, outside any variant.
-export function positionPlace(fen) {
-    return {variantId: null, mistake: null, line: [{fen, move: null}], index: 0, explored: []}
+// A position by itself, outside any variant. `moves`, in UCI from the initial
+// position, lead to it; without them the way is not known.
+export function positionPlace(fen, moves = null) {
+    return {
+        variantId: null,
+        mistake: null,
+        line: [{fen, move: null}],
+        lead: moves === null ? {start: fen, moves: []} : {start: null, moves},
+        index: 0,
+        explored: [],
+    }
+}
+
+// The way to the position of the board: UCI `moves` from the position `start`, a
+// FEN, or from the initial position when `start` is null.
+export function pathOf(place) {
+    const followed = [...place.line.slice(1, place.index + 1), ...place.explored]
+    return {
+        start: place.lead.start,
+        moves: [...place.lead.moves, ...followed.map((entry) => entry.move.uci)],
+    }
 }
 
 export function variantPlace(repertoire, variant, index = 0) {
@@ -20,6 +39,7 @@ export function variantPlace(repertoire, variant, index = 0) {
         variantId: variant.id,
         mistake: null,
         line,
+        lead: openingLead(repertoire),
         index: Math.min(index, line.length - 1),
         explored: [],
     }
@@ -32,17 +52,26 @@ export function mistakePlace(repertoire, variant, number) {
         ...mainLine(repertoire, variant).slice(0, mistake.ply + 1),
         ...[mistake.move, ...mistake.punishment].map(position),
     ]
-    return {variantId: variant.id, mistake: number, line, index: mistake.ply + 1, explored: []}
+    return {
+        variantId: variant.id,
+        mistake: number,
+        line,
+        lead: openingLead(repertoire),
+        index: mistake.ply + 1,
+        explored: [],
+    }
 }
 
 // Follows a line `{fen, moves, caption}` of Claude's, with its first move played.
-export function claudePlace(previous, {fen, moves, caption}) {
+// `repertoire` is that of the shown opening, or null.
+export function claudePlace(previous, {fen, moves, caption}, repertoire) {
     // From one line of Claude's to the next, the way back stays the same.
     const origin = previous.claude?.origin ?? previous
     return {
         variantId: origin.variantId,
         mistake: null,
         line: [{fen, move: null}, ...moves.map(position)],
+        lead: leadTo(fen, [previous, origin], repertoire),
         index: 1,
         explored: [],
         claude: {caption, origin},
@@ -138,7 +167,7 @@ export function restorePlace(previous, repertoire) {
     }
     const variant = findVariant(repertoire, previous.variantId) ?? repertoire.variants[0]
     if (variant === undefined) {
-        return positionPlace(repertoire.start_fen)
+        return positionPlace(repertoire.start_fen, openingLead(repertoire).moves)
     }
     if (previous.mistake !== null) {
         const shown = previous.line.slice(0, previous.index + 1)
@@ -157,6 +186,36 @@ export function restorePlace(previous, repertoire) {
         }
     }
     return variantPlace(repertoire, variant, previous.index)
+}
+
+function openingLead(repertoire) {
+    return {start: null, moves: repertoire.opening_moves.map((move) => move.uci)}
+}
+
+// The way to the position `fen`: through one of the `places`, else along a main
+// line of `repertoire`, else none, so that the position stands by itself.
+function leadTo(fen, places, repertoire) {
+    const matches = (entry) => samePosition(entry.fen, fen)
+    for (const place of places) {
+        // The followed line as far as the board, the tried moves, and then the rest
+        // of the line, which is not on the way to the board.
+        const walked = place.line.slice(0, place.index + 1).findIndex(matches)
+        if (walked >= 0) {
+            return pathOf({...place, index: walked, explored: []})
+        }
+        const tried = place.explored.findIndex(matches)
+        if (tried >= 0) {
+            return pathOf({...place, explored: place.explored.slice(0, tried + 1)})
+        }
+        const further = place.line.findIndex(matches)
+        if (further >= 0) {
+            return pathOf({...place, index: further, explored: []})
+        }
+    }
+    const found = repertoire === null ? null : findOnMainLines(repertoire, fen)
+    return found === null
+        ? {start: fen, moves: []}
+        : pathOf(variantPlace(repertoire, found.variant, found.index))
 }
 
 function mainLine(repertoire, variant) {
