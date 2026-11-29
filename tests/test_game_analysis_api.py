@@ -59,7 +59,7 @@ def substitute() -> ChessComSubstitute:
 class Answering:
     """Answers every search of the substitute engine with the first legal move, level."""
 
-    def __init__(self, processes) -> None:
+    def __init__(self, processes) -> None:  # noqa: F811
         self.processes = processes
         self.positions: list[str] = []
         self.paused = threading.Event()

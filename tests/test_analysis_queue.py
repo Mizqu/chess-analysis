@@ -45,7 +45,7 @@ def collected(number: int, *, day: int | None = None, moves: str | None = None, 
 class Application:
     """A queue with its engine, explorer and store, as one run of the application."""
 
-    def __init__(self, config, processes) -> None:
+    def __init__(self, config, processes) -> None:  # noqa: F811
         self.processes = processes
         self.store = GameStore(config.data_dir)
         self.feed = GameFeed()
@@ -392,7 +392,12 @@ def test_a_new_opening_in_the_configuration_gets_its_games_analysed_again(
     assert (application.game(1).opening_id, application.game(1).variant_key) == (None, None)
     application.close()
     config_data["openings"].append(
-        {"id": "london", "name": "System londyński", "moves": ["d4", "d5", "Bf4"], "color": "white"}
+        {
+            "id": "london",
+            "name": "System londyński",
+            "moves": ["d4", "d5", "Bf4"],
+            "color": "white",
+        }
     )
 
     again = run()

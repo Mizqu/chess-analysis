@@ -17,7 +17,8 @@ def english() -> Explorer:
 
 
 def key(explorer: Explorer, sans: str, opening: Opening = ENGLISH, split_move: int = SPLIT) -> str:
-    settings = RepertoireConfig(**(SETTINGS | {"split_move": split_move, "target_move": split_move}))
+    lengths = {"split_move": split_move, "target_move": split_move}
+    settings = RepertoireConfig(**(SETTINGS | lengths))
     moves = list(board_after(sans).move_stack)
     return game_variant_key(opening, moves, settings, explorer.statistics)
 

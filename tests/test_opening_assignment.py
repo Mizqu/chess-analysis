@@ -6,7 +6,7 @@ from repertoire_fakes import CARO_KANN, ENGLISH, board_after
 from chess_analysis.config import Opening
 from chess_analysis.game_analysis.opening_assignment import assigned_opening
 
-LONDON = Opening(id="london", name="Obrona przeciw Londonowi", moves=["d4", "d5", "Bf4"], color="black")
+LONDON = Opening(id="london", name="Londyn", moves=["d4", "d5", "Bf4"], color="black")
 OPENINGS = [ENGLISH, CARO_KANN, LONDON]
 
 
@@ -38,7 +38,8 @@ def test_the_colour_and_the_first_moves_decide(color, moves, opening):
 
 
 def test_of_two_openings_that_match_the_one_with_more_moves_wins():
-    advance = Opening(id="advance", name="Zaawansowany", moves=["e4", "c6", "d4", "d5", "e5"], color="black")
+    moves = ["e4", "c6", "d4", "d5", "e5"]
+    advance = Opening(id="advance", name="Zaawansowany", moves=moves, color="black")
 
     for openings in ([CARO_KANN, advance], [advance, CARO_KANN]):
         assert assigned("black", "e4 c6 d4 d5 e5 Bf5", openings) == "advance"
