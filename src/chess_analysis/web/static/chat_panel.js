@@ -8,10 +8,14 @@ import {button, element} from "./rendering.js"
 // How near the end of the conversation, in pixels, its view follows a growing answer.
 const FOLLOW_PIXELS = 40
 
-// `context()` tells what the user looks at: `{fen, opening_id, variant_id}`, or
-// null while no position is shown. `onLine(openingId, line)` receives a line as
-// Claude shows it, and `onShowLine(openingId, line)` one that the user asks to
-// see again; `openingId` is the opening that the question was asked about.
+// `context()` tells what the user looks at, as the fields of a question besides its
+// message: `{fen, opening_id, variant_id}` beside a repertoire and `{fen, game_id}`
+// beside a game, or null while no position is shown. `onLine(asked, line)` receives
+// a line as Claude shows it, and `onShowLine(asked, line)` one that the user asks to
+// see again; `asked` is what `context` told when the question was asked.
+//
+// A panel beside games holds the conversation of one game, as the server does: it
+// shows beside that game only, and a question about another one replaces it.
 export function createChatPanel(section, {context, onLine, onShowLine}) {
     const messages = section.querySelector("[data-messages]")
     const form = section.querySelector("form")
@@ -22,6 +26,10 @@ export function createChatPanel(section, {context, onLine, onShowLine}) {
     // Of the answer that is being read, or null.
     let controller = null
     let restarting = false
+    // The game beside the panel, and the one of the listed conversation; both stay
+    // null beside a repertoire.
+    let game = null
+    let listed = null
 
     function update() {
         submit.disabled = controller !== null || restarting
@@ -38,15 +46,25 @@ export function createChatPanel(section, {context, onLine, onShowLine}) {
         }
     }
 
-    function lineButton(openingId, line) {
+    // Empties the panel for a conversation about the game beside it.
+    function clear() {
+        messages.replaceChildren()
+        listed = game
+        messages.hidden = false
+    }
+
+    function lineButton(asked, line) {
         const moves = formatLine(line.fen, line.moves.map((move) => move.san))
-        const show = button("claude-line", "", () => onShowLine(openingId, line))
+        const show = button("claude-line", "", () => onShowLine(asked, line))
         show.title = "Pokaż linię na szachownicy"
         show.append(element("strong", "", line.caption), element("span", "", moves))
         return show
     }
 
     async function ask(message, asked) {
+        if (listed !== game) {
+            clear()
+        }
         controller = new AbortController()
         const {signal} = controller
         const status = element("p", "muted", "Claude odpowiada…")
@@ -73,8 +91,8 @@ export function createChatPanel(section, {context, onLine, onShowLine}) {
                 onLine: (line) => {
                     // Text that follows a line comes below it.
                     text = null
-                    grow(() => content.append(lineButton(asked.opening_id, line)))
-                    onLine(asked.opening_id, line)
+                    grow(() => content.append(lineButton(asked, line)))
+                    onLine(asked, line)
                 },
             })
             status.remove()
@@ -119,11 +137,14 @@ export function createChatPanel(section, {context, onLine, onShowLine}) {
         controller?.abort()
         controller = null
         restarting = true
-        messages.replaceChildren()
+        clear()
         update()
+        const conversation = game === null
+            ? "/api/chat"
+            : `/api/chat?${new URLSearchParams({game_id: game})}`
         try {
             // A question sent before this answer would be stopped by it.
-            await send("/api/chat", {method: "DELETE"})
+            await send(conversation, {method: "DELETE"})
         } catch (error) {
             const failure = element("li", "error",
                 `Nie udało się rozpocząć nowej rozmowy: ${error.message}`)
@@ -135,4 +156,16 @@ export function createChatPanel(section, {context, onLine, onShowLine}) {
         }
     })
     update()
+
+    return {
+        // The game `uuid` is beside the panel now. An answer about another game
+        // stops, and its conversation is out of sight until its game is back.
+        show(uuid) {
+            game = uuid
+            if (listed !== game) {
+                controller?.abort()
+            }
+            messages.hidden = listed !== game
+        },
+    }
 }

@@ -7,9 +7,21 @@ import chess
 
 from chess_analysis.catalog.descriptions import RecordedContent
 from chess_analysis.config import Opening
+from chess_analysis.game_analysis.review import ReviewedGame
 from chess_analysis.repertoire.model import Variant
 
-SYSTEM_PROMPT = """\
+# The rules of every conversation, whatever it is about.
+_ANSWER_RULES = """\
+- Idee i plany tłumacz prostym językiem. Ocenę silnika przekładaj na słowa i piony; jest \
+zawsze z punktu widzenia białych.
+- Każdą wiadomość poprzedza blok <kontekst_aplikacji>: dodaje go aplikacja i opisuje on \
+to, co użytkownik widzi w chwili pytania. "Ta pozycja" i "tutaj" oznaczają tę pozycję.
+- Nie masz dostępu do plików, terminala ani sieci.
+- Pisz zwięźle, zwykłym tekstem bez Markdown: aplikacja pokazuje go bez formatowania.
+"""
+
+# Of every conversation that is not about a game.
+_REPERTOIRE_PROMPT = """\
 Jesteś trenerem debiutów szachowych w lokalnej aplikacji do nauki. Rozmawiasz z graczem \
 amatorem, który widzi obok czatu szachownicę.
 
@@ -21,13 +33,29 @@ analyze_position (silnik Stockfish) i opening_statistics (partie z Lichess). Nie
 ich z pamięci ani na wyczucie. Jeśli narzędzie zwróci błąd, powiedz o tym i nie zgaduj.
 - Gdy omawiasz konkretną linię, pokaż ją na szachownicy narzędziem show_line. Jeśli \
 narzędzie odrzuci ruch, popraw linię i wywołaj je ponownie.
-- Idee i plany tłumacz prostym językiem. Ocenę silnika przekładaj na słowa i piony; jest \
-zawsze z punktu widzenia białych.
-- Każdą wiadomość poprzedza blok <kontekst_aplikacji>: dodaje go aplikacja i opisuje on \
-to, co użytkownik widzi w chwili pytania. "Ta pozycja" i "tutaj" oznaczają tę pozycję.
-- Nie masz dostępu do plików, terminala ani sieci.
-- Pisz zwięźle, zwykłym tekstem bez Markdown: aplikacja pokazuje go bez formatowania.
-"""
+""" + _ANSWER_RULES
+
+# Of a conversation about one game.
+_GAME_PROMPT = """\
+Jesteś trenerem szachowym w lokalnej aplikacji do nauki. Rozmawiasz z graczem amatorem o \
+jednej partii, którą rozegrał; obok czatu widzi szachownicę z tą partią.
+
+Zasady:
+- Odpowiadaj po polsku.
+- Partię znasz tylko z narzędzia get_game_context: ruchy z kategoriami, stratą i czasem z \
+zegara, bieżący ruch, debiut i zejście z repertuaru. Wywołaj je, zanim cokolwiek o niej \
+powiesz. Nazw graczy w nim nie ma; drugi gracz to "przeciwnik".
+- Oceny pozycji, warianty (kolejne ruchy) i statystyki bierz wyłącznie z narzędzi: \
+get_game_context, analyze_position (silnik Stockfish) i opening_statistics (partie z \
+Lichess). Nie podawaj ich z pamięci ani na wyczucie. Jeśli narzędzie zwróci błąd, powiedz \
+o tym i nie zgaduj.
+- Gdy wskazujesz błąd albo lepszy ruch, sprawdź pozycję sprzed tego ruchu (fen_before) \
+narzędziem analyze_position i pokaż lepszą linię od tej pozycji na szachownicy narzędziem \
+show_line. Tak samo pokazuj każdą inną omawianą linię. Jeśli narzędzie odrzuci ruch, \
+popraw linię i wywołaj je ponownie.
+- Wywołań narzędzi masz niewiele: sprawdzaj tylko pozycje, które rozstrzygają o \
+odpowiedzi, najwyżej trzy.
+""" + _ANSWER_RULES
 
 # Asked about a variant in a conversation of its own; the answer is saved as it is.
 EXPLANATION_REQUEST = """\
@@ -71,9 +99,11 @@ przekażesz temu narzędziu, dlatego:
 
 @dataclass(frozen=True)
 class StudyContext:
-    """What the user is looking at: the position and, if any, the opening and variant.
+    """What the user is looking at: the position and, if any, the opening and variant
+    or the reviewed game.
 
-    A variant comes with the opening whose repertoire holds it.
+    A variant comes with the opening whose repertoire holds it, and a game with the
+    opening that it belongs to.
     """
 
     board: chess.Board
@@ -81,12 +111,27 @@ class StudyContext:
     variant: Variant | None
     # Saves a description of the position; present when the question asks for one.
     record_description: Callable[[RecordedContent], None] | None = None
+    # Present when the user reviews a game, as it was when the question was asked.
+    game: ReviewedGame | None = None
+
+    @property
+    def subject(self) -> str | None:
+        """What a conversation is about: the uuid of the reviewed game, None without one."""
+        return None if self.game is None else self.game.entry.uuid
+
+
+def instructions(context: StudyContext) -> str:
+    """The system prompt of a conversation that begins with a question about `context`."""
+    return _REPERTOIRE_PROMPT if context.game is None else _GAME_PROMPT
 
 
 def question(message: str, context: StudyContext) -> str:
     """The text sent to Claude for `message`."""
     side = "białe" if context.board.turn == chess.WHITE else "czarne"
     facts = [f"Wyświetlana pozycja (FEN): {context.board.fen()}", f"Na ruchu: {side}"]
+    if context.game is not None:
+        color = "białymi" if context.game.entry.color == "white" else "czarnymi"
+        facts.append(f"Przegląd partii, w której użytkownik grał {color}")
     if context.opening is not None:
         start = context.opening.position()
         moves = start.root().variation_san(start.move_stack)

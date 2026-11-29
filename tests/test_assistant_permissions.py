@@ -15,8 +15,10 @@ from chess_analysis.web.app import create_app
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+# Specification 4.12: exactly these.
 ALLOWED_TOOLS = [
     "mcp__chess__get_study_context",
+    "mcp__chess__get_game_context",
     "mcp__chess__analyze_position",
     "mcp__chess__opening_statistics",
     "mcp__chess__show_line",

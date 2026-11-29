@@ -1,7 +1,9 @@
 """Questions to Claude about the position on the board.
 
 A conversation lives in one Claude Code process, which keeps its context between
-messages; an assistant either keeps one or answers every question in a new one.
+messages; an assistant either keeps one or answers every question in a new one. A
+kept conversation is about one subject, a game or no game: a question about another
+subject begins a new one, so that what was told about a game stays with that game.
 Each answer runs in a task of its own, so that whoever reads it can stop reading:
 the task then interrupts Claude and reads the turn to its end, so that the process
 can take a next message.
@@ -20,7 +22,7 @@ from chess_analysis.assistant.failures import (
     interrupted,
     unavailable,
 )
-from chess_analysis.assistant.prompt import StudyContext
+from chess_analysis.assistant.prompt import StudyContext, instructions
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import Explorer
@@ -42,7 +44,7 @@ class Assistant:
     """Answers questions with Claude, one at a time.
 
     With `keep_conversation` a question continues the conversation of the ones before
-    it; without it each question has a conversation of its own, which ends with the
+    it that are about the same subject (`StudyContext.subject`); without it each question has a conversation of its own, which ends with the
     answer. `create_client` replaces the client that talks to Claude Code. With
     `records_descriptions` Claude also gets the tool that saves a catalog description,
     for the questions whose context takes one. Belongs to one event loop. `close` ends
@@ -68,6 +70,8 @@ class Assistant:
         # Held while a question is answered and while the session is ended.
         self._turn = asyncio.Lock()
         self._session: ClaudeSession | None = None
+        # What the conversation of the session is about.
+        self._subject: str | None = None
         self._closed = False
         # Answers that are waiting for their turn or being given.
         self._open: set[Answer] = set()
@@ -104,7 +108,7 @@ class Assistant:
                 if answer.finished:
                     return
                 try:
-                    session = await self._connected()
+                    session = await self._connected(context)
                     # Or while Claude Code was starting.
                     if not answer.finished:
                         await session.exchange(message, context, answer)
@@ -125,7 +129,10 @@ class Assistant:
             answer.emit(interrupted())
             self._open.discard(answer)
 
-    async def _connected(self) -> "ClaudeSession":
+    async def _connected(self, context: StudyContext) -> "ClaudeSession":
+        """The session of the conversation that a question about `context` belongs to."""
+        if self._subject != context.subject:
+            await self._end_session()
         if self._session is None:
             try:
                 # In a thread: loading takes long enough to hold up every other request.
@@ -139,6 +146,7 @@ class Assistant:
                 self._engine,
                 self._explorer,
                 self._create_client,
+                system_prompt=instructions(context),
                 records_descriptions=self._records_descriptions,
             )
             try:
@@ -146,7 +154,7 @@ class Assistant:
             except BaseException:
                 await session.close()
                 raise
-            self._session = session
+            self._session, self._subject = session, context.subject
         return self._session
 
     async def _end_session(self) -> None:

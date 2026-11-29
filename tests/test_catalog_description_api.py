@@ -30,9 +30,10 @@ from chess_analysis.web.app import create_app
 OWN_ADDRESS = "http://127.0.0.1:8765"
 # The catalog position of `advance`: after Black's third move, 1. e4 c6 2. d4 d5 3. e5 Bf5.
 TARGET = "rn1qkbnr/pp2pppp/2p5/3pPb2/3P4/8/PPP2PPP/RNBQKBNR w KQkq -"
-# The tools of a description (specification 4.12, without the one for games).
+# The tools of a description (specification 4.12).
 DESCRIPTION_TOOLS = [
     "mcp__chess__get_study_context",
+    "mcp__chess__get_game_context",
     "mcp__chess__analyze_position",
     "mcp__chess__opening_statistics",
     "mcp__chess__show_line",

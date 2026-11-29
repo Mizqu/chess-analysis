@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 import chess
-from claude_agent_sdk import SdkMcpTool, tool
+from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from chess_analysis.assistant.events import ShownLine
@@ -24,9 +24,23 @@ from chess_analysis.catalog.descriptions import (
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Engine, EngineError, Line
 from chess_analysis.explorer import Explorer, ExplorerError, PositionStatistics
-from chess_analysis.notation import line_moves, played_moves, read_move, read_position
+from chess_analysis.game_analysis.departure import Departure
+from chess_analysis.game_analysis.review import GameMove, ReviewedGame
+from chess_analysis.notation import (
+    line_moves,
+    numbered_line,
+    played_moves,
+    read_move,
+    read_position,
+)
 from chess_analysis.repertoire.model import Variant
 from chess_analysis.repertoire.storage import DataFileError
+
+# Up to this length Claude Code passes the game context to Claude as it is; it is the
+# most that Claude Code accepts, and at under 200 characters a half-move it holds any
+# game. Without it the result of a game of some 100 moves goes into a file instead,
+# which Claude cannot read.
+_GAME_RESULT_CHARS = 500_000
 
 _Fen = Annotated[str, Field(description="Pozycja w notacji FEN.")]
 
@@ -109,6 +123,12 @@ def chess_tools(
             raise _Refused("Nie ma teraz pytania, którego kontekst można podać.")
         return _json(_describe_context(context))
 
+    async def game(_: _NoInput) -> str:
+        context = study_context()
+        if context is None or context.game is None:
+            raise _Refused("Ta rozmowa nie dotyczy partii.")
+        return _json(_describe_game(context, context.game))
+
     async def analyse(request: _AnalysisInput) -> str:
         board = _position(request.fen)
         try:
@@ -153,6 +173,35 @@ def chess_tools(
             "variant jest null, gdy pytanie nie dotyczy wariantu.",
             _NoInput,
             study,
+        ),
+        _chess_tool(
+            "get_game_context",
+            "Partia, którą użytkownik przegląda, w chwili pytania. players: rankingi "
+            "graczy obu kolorów (is_user wskazuje użytkownika). tempo.time_control: "
+            "sekundy na partię, po plusie dodatek za ruch, a 1/N to N sekund na ruch. "
+            "result.user to wynik użytkownika, a result.white i result.black to kody "
+            "chess.com (win, checkmated, resigned, timeout, abandoned, agreed, "
+            "repetition, stalemate i inne). opening to debiut z repertuaru użytkownika; "
+            "null: partia poza repertuarem. analysis.state: ready, queued, running, "
+            "failed albo skipped; category i loss ruchów są tylko przy ready. moves: "
+            "wszystkie ruchy od pozycji początkowej, z numerem półruchu ply, tym, kto go "
+            "zagrał (by), pozycją przed ruchem (fen_before), sekundami na zegarze po "
+            "ruchu (clock), kategorią (book: książkowy, best: najlepszy, good: dobry, "
+            "inaccuracy: niedokładność, mistake: błąd, blunder: poważny błąd, miss: "
+            "przeoczenie) i loss (o ile spada oczekiwany wynik grającego, 0-1). final_fen "
+            "to pozycja po ostatnim ruchu. current to wyświetlana pozycja: ply i move to "
+            "ruch partii, który do niej prowadzi (null w pozycji początkowej), a in_game "
+            "false znaczy, że nie jest to pozycja z partii. departure to zejście z "
+            "repertuaru: own_move (użytkownik zagrał inny ruch niż repertoire_move), "
+            "opponent_move (przeciwnik wyszedł poza repertuar; reply to odpowiedź od "
+            "pozycji reply.fen, ze źródłem punishment, czyli linią karzącą z repertuaru, "
+            "albo analysis, czyli najlepszym ruchem z analizy partii) albo followed "
+            "(zgodnie z repertuarem do ruchu move_number); null: partia poza repertuarem, "
+            "debiut niezbudowany albo partia za krótka. Błąd, gdy rozmowa nie dotyczy "
+            "partii.",
+            _NoInput,
+            game,
+            ToolAnnotations(maxResultSizeChars=_GAME_RESULT_CHARS),
         ),
         _chess_tool(
             "analyze_position",
@@ -219,6 +268,7 @@ def _chess_tool[InputT: _Input](
     description: str,
     input_model: type[InputT],
     answer: Callable[[InputT], Awaitable[str]],
+    annotations: ToolAnnotations | None = None,
 ) -> SdkMcpTool:
     async def handle(arguments: dict) -> dict:
         try:
@@ -229,7 +279,8 @@ def _chess_tool[InputT: _Input](
             return _result(str(error), is_error=True)
         return _result(text)
 
-    return tool(name, description, input_model.model_json_schema())(handle)
+    schema = input_model.model_json_schema()
+    return tool(name, description, schema, annotations)(handle)
 
 
 def _result(text: str, *, is_error: bool = False) -> dict:
@@ -303,6 +354,102 @@ def _describe_variant(start_fen: str, variant: Variant) -> dict:
             for mistake in variant.mistakes
         ],
     }
+
+
+def _describe_game(context: StudyContext, reviewed: ReviewedGame) -> dict:
+    """What Claude is told of the reviewed game: specification 4.12, with no player names.
+
+    Every field is chosen one by one: the record of a game, its address and its
+    identifier name the players or lead to their names.
+    """
+    entry, opening, analysis = reviewed.entry, context.opening, reviewed.analysis
+    players = {"white": entry.white, "black": entry.black}
+    # By ply: the position before the first move, then after each move.
+    positions = [chess.STARTING_FEN, *(move.fen for move in reviewed.moves)]
+    names = [_numbered(fen, move) for fen, move in zip(positions, reviewed.moves)]
+    return {
+        "players": {
+            color: {"rating": player.rating, "is_user": color == entry.color}
+            for color, player in players.items()
+        },
+        "tempo": {
+            "time_class": entry.time_class,
+            "time_control": entry.time_control,
+            "rated": entry.rated,
+        },
+        "result": {"user": entry.result}
+        | {color: player.result for color, player in players.items()},
+        "opening": None
+        if opening is None
+        else {"name": opening.name, "user_color": opening.color},
+        "analysis": {
+            "state": entry.analysis_state,
+            "depth": None if analysis is None else analysis.depth,
+            "book_unknown": analysis is not None and analysis.book_unknown,
+        },
+        "moves": [
+            {
+                "ply": ply,
+                "move": name,
+                "by": "user" if _side_to_move(fen) == entry.color else "opponent",
+                "fen_before": fen,
+                "category": move.category,
+                "loss": None if move.loss is None else round(move.loss, 4),
+                "clock": move.clock,
+            }
+            for ply, (fen, name, move) in enumerate(
+                zip(positions, names, reviewed.moves), start=1
+            )
+        ],
+        "final_fen": positions[-1],
+        "current": _describe_current(context.board.fen(), positions, names),
+        "departure": _describe_departure(reviewed.departure, positions, names),
+    }
+
+
+def _numbered(fen: str, move: GameMove) -> str:
+    """A move with its number, as played in the position `fen`: `3.Nf3` or `3...a6`."""
+    return numbered_line(chess.Board(fen), [chess.Move.from_uci(move.uci)])
+
+
+def _side_to_move(fen: str) -> str:
+    return chess.COLOR_NAMES[chess.Board(fen).turn]
+
+
+def _describe_current(fen: str, positions: list[str], names: list[str]) -> dict:
+    # A whole FEN, with its move counters, occurs in a game only once.
+    ply = positions.index(fen) if fen in positions else None
+    return {
+        "fen": fen,
+        "in_game": ply is not None,
+        "ply": ply,
+        "move": names[ply - 1] if ply else None,
+    }
+
+
+def _describe_departure(
+    departure: Departure | None, positions: list[str], names: list[str]
+) -> dict | None:
+    if departure is None:
+        return None
+    if departure.kind == "followed":
+        return {"kind": departure.kind, "move_number": departure.move_number}
+    # `departure.ply` counts the moves that stay, so the departing one comes next.
+    described = {
+        "kind": departure.kind,
+        "ply": departure.ply + 1,
+        "move": names[departure.ply],
+    }
+    if departure.kind == "own_move":
+        return described | {"repertoire_move": departure.repertoire_move.san}
+    reply = None
+    if departure.reply:
+        reply = {
+            "source": departure.reply_source,
+            "fen": positions[departure.ply + 1],
+            "moves": [move.san for move in departure.reply],
+        }
+    return described | {"reply": reply}
 
 
 def _describe_line(board: chess.Board, line: Line) -> dict:

@@ -1,11 +1,13 @@
 // The review of a collected game: its board from the user's side with the live
 // analysis, its moves with the categories of its analysis, where it leaves the
-// repertoire, and the lines saved in it. Moves played on the board beside the game
-// are judged live, and "Wróć do partii" goes back to the game.
+// repertoire, the lines saved in it and the conversation with Claude about it. Moves
+// played on the board beside the game are judged live, and "Wróć do partii" goes
+// back to the game.
 
 import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
-import {INITIAL_FEN, formatLine, numberedMove} from "./formatting.js"
+import {createChatPanel} from "./chat_panel.js"
+import {INITIAL_FEN, formatLine, numberedMove, positionKey} from "./formatting.js"
 import {followGames} from "./game_events.js"
 import {RESULTS, formatEnd, formatTempo} from "./game_list.js"
 import {categoryLegend, createGameCategories} from "./move_categories.js"
@@ -64,7 +66,7 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     // What shows once the game is loaded, besides the board; the board shows and hides
     // the analysis.
     const loadedParts = [part("game"), part("departure"), part("saved-lines"),
-        part("walk"), position, part("record")]
+        part("chat"), part("walk"), position, part("record")]
     // The uuid of the reviewed game; null before the first one.
     let uuid = null
     // The game as the server gives it, and where the board is, see navigation.js;
@@ -87,6 +89,9 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     let connected = true
     // Made when a game is first shown: a hidden board has no size.
     let board = null
+    // Position -> a path to it from the initial position, for the positions that the
+    // board has shown in this game.
+    const shownPaths = new Map()
 
     const gameCategories = createGameCategories(categories)
     const positions = createPositions(render, {askExplorer: false})
@@ -102,6 +107,12 @@ export function createGameReview(root, {settings, categories, lineStore, opening
             {...place, explored: place.explored.slice(0, count)}),
     })
     part("record").append(categoryLegend())
+    const chat = createChatPanel(part("chat"), {
+        context: () => (place === null ? null : {fen: shownFen(), game_id: game.uuid}),
+        // An answer may end after another game has taken the place of its own.
+        onLine: ({game_id: asked}, line) => showClaudeLine(asked, line),
+        onShowLine: ({game_id: asked}, line) => showClaudeLine(asked, line),
+    })
     const renderSummary = whenChanged((shown, opening) => {
         part("summary").replaceChildren(...describeGame(shown, opening))
     })
@@ -177,10 +188,14 @@ export function createGameReview(root, {settings, categories, lineStore, opening
             : `Nie udało się wczytać ruchów tej pozycji: ${noMoves}`
         position.classList.toggle("off-game", navigation.isOffVariant(place))
         position.classList.toggle("error", noMoves !== null)
+        const path = navigation.boardPath(place)
+        if (path !== null) {
+            shownPaths.set(positionKey(fen), path)
+        }
         savedLines.show({
             context: {game_id: game.uuid},
             subject: game.uuid,
-            path: navigation.boardPath(place),
+            path,
             canMove: legalMoves.length > 0,
         })
         renderMoves(game, place)
@@ -200,6 +215,13 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     function use(control) {
         const show = control.endsRecording?.(place) ? turn : navigate
         show(control.go(place))
+    }
+
+    // Puts a line of Claude's about the game `asked` on its board.
+    function showClaudeLine(asked, line) {
+        if (asked === uuid && place !== null) {
+            turn(navigation.claudePlace(place, line, {shownPaths, repertoire: null}))
+        }
     }
 
     // Puts the answer to the opponent's departing move on the board.
@@ -342,6 +364,8 @@ export function createGameReview(root, {settings, categories, lineStore, opening
                 progress = null
                 asking = false
                 refusal = null
+                shownPaths.clear()
+                chat.show(wanted)
                 board?.conceal()
             }
             root.hidden = false
@@ -480,8 +504,10 @@ function describeDeparture(game, onReply) {
 // Whether the board follows the game, and where it is.
 function describePosition(place) {
     if (place.outside !== undefined) {
-        return `Poza partią: ${place.outside.title.toLowerCase()}. „Wróć do partii” wraca `
-            + "do jej przebiegu."
+        const {title} = place.outside
+        // Only the first letter: a title can hold a name.
+        return `Poza partią: ${title[0].toLowerCase()}${title.slice(1)}. „Wróć do partii” `
+            + "wraca do jej przebiegu."
     }
     if (place.explored.length > 0) {
         return "Poza partią: ruchy zagrane na szachownicy. „Wróć do partii” wraca do jej "
