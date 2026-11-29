@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field, StrictInt
 from chess_analysis.chess_com import ChessComError, ChessComRateLimited, Month
 from chess_analysis.config import Opening
 from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
-from chess_analysis.game_analysis.departure import Departure, find_departure
-from chess_analysis.game_analysis.game_moves import GameRecord, read_game
-from chess_analysis.game_collection.analyses import GameAnalysis, PositionEvaluation
+from chess_analysis.game_analysis.departure import Departure
+from chess_analysis.game_analysis.review import GameMove, review_game
+from chess_analysis.game_collection.analyses import PositionEvaluation
 from chess_analysis.game_collection.events import GameFeed, Subscription
 from chess_analysis.game_collection.games import (
     NO_OPENING,
@@ -29,8 +29,7 @@ from chess_analysis.game_collection.synchronization import (
     Synchronization,
     SyncStatus,
 )
-from chess_analysis.move_classification import Category
-from chess_analysis.notation import NamedMove, line_moves, named_move
+from chess_analysis.notation import NamedMove, named_move
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
 from chess_analysis.web.analysis import Evaluation
 from chess_analysis.web.server_sent_events import EventStream
@@ -43,18 +42,6 @@ class GameList(BaseModel):
     # Newest first.
     games: list[ListedGame]
     sync: SyncStatus
-
-
-class GameMove(BaseModel):
-    uci: str
-    san: str
-    # The position after the move.
-    fen: str
-    # The seconds on the mover's clock after the move; null when the game has none.
-    clock: float | None
-    # Both null unless the analysis is ready.
-    category: Category | None
-    loss: float | None
 
 
 class GamePosition(BaseModel):
@@ -100,22 +87,6 @@ def games_router(
     router = APIRouter(prefix="/api/games")
     configured = {opening.id: opening for opening in openings}
     opening_filters = configured.keys() | {NO_OPENING}
-
-    def departure_of(
-        opening_id: str | None, moves: list[chess.Move], best_moves: list[str | None]
-    ) -> Departure | None:
-        """Raises `DataFileError`."""
-        opening = configured.get(opening_id)
-        if opening is None:
-            return None
-        choices = repertoires.choices(opening.id)
-        return find_departure(
-            opening,
-            repertoires.load(opening),
-            {position: choice.move for position, choice in choices.items()},
-            moves,
-            best_moves,
-        )
 
     @router.get("")
     def list_games(
@@ -163,32 +134,22 @@ def games_router(
         game = store.game(uuid)
         if game is None:
             raise _unknown_game()
-        entry = analyses.listed(game)
-        record = read_game(game.pgn)
-        moves = [played.move for played in record.moves]
-        analysis = game.analysis
-        # The analysis whose result can be shown.
-        found = analysis if analysis is not None and analysis.state == "ready" else None
-        departure = None
-        if entry.analysis_state != "skipped":
-            if found is None:
-                best_moves = [None] * (len(moves) + 1)
-            else:
-                best_moves = [position.best for position in found.positions]
-            try:
-                departure = departure_of(game.opening_id, moves, best_moves)
-            except DataFileError as error:
-                raise HTTPException(500, detail=str(error)) from error
+        try:
+            reviewed = review_game(game, analyses.listed(game), configured, repertoires)
+        except DataFileError as error:
+            raise HTTPException(500, detail=str(error)) from error
+        analysis, found = game.analysis, reviewed.analysis
+        moves = [chess.Move.from_uci(move.uci) for move in reviewed.moves]
         return GameView(
-            **dict(entry),
+            **dict(reviewed.entry),
             pgn=game.pgn,
             variant_key=game.variant_key,
-            moves=_describe_moves(record, found),
+            moves=reviewed.moves,
             positions=[] if found is None else _describe_positions(moves, found.positions),
             depth=None if found is None else found.depth,
             book_unknown=found is not None and found.book_unknown,
             problem=analyses.problem(uuid) if analysis is None else analysis.problem,
-            departure=departure,
+            departure=reviewed.departure,
         )
 
     @router.post("/{uuid}/analysis", status_code=202)
@@ -206,23 +167,6 @@ def games_router(
 
 def _unknown_game() -> HTTPException:
     return HTTPException(404, detail="Nie ma takiej partii w zbiorze.")
-
-
-def _describe_moves(record: GameRecord, analysis: GameAnalysis | None) -> list[GameMove]:
-    """The moves of a game, judged when there is a ready `analysis`."""
-    named = line_moves(chess.Board(), [played.move for played in record.moves])
-    judged = [None] * len(named) if analysis is None else analysis.moves
-    return [
-        GameMove(
-            uci=move.uci,
-            san=move.san,
-            fen=move.fen,
-            clock=played.clock,
-            category=None if found is None else found.category,
-            loss=None if found is None else found.loss,
-        )
-        for move, played, found in zip(named, record.moves, judged, strict=True)
-    ]
 
 
 def _describe_positions(
