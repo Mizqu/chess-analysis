@@ -8,8 +8,13 @@ data_dir: D:/chess_analysis_data
 
 engine:
   path: D:/chess_engines/stockfish/stockfish/stockfish-windows-x86-64-universal.exe
-  threads: 8
-  hash_mb: 1024
+  # Proces na żywo analizuje wyświetlaną pozycję, proces w tle robi resztę.
+  live:
+    threads: 4
+    hash_mb: 512
+  background:
+    threads: 4
+    hash_mb: 512
   build_depth: 19
   analysis_depth: 20
   analysis_lines: 3

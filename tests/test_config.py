@@ -14,7 +14,8 @@ AFTER_E4_C6 = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 # Every key of the specification, chapter 7.
 REQUIRED_KEYS = """
 server server.port data_dir
-engine engine.path engine.threads engine.hash_mb engine.build_depth
+engine engine.path engine.live engine.live.threads engine.live.hash_mb
+engine.background engine.background.threads engine.background.hash_mb engine.build_depth
 engine.analysis_depth engine.analysis_lines
 explorer explorer.url explorer.ratings explorer.speeds explorer.request_interval_seconds
 repertoire repertoire.variant_count repertoire.split_move repertoire.min_move
@@ -85,8 +86,12 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("server.port", 70000),
         ("data_dir", ""),
         ("data_dir", 5),
-        ("engine.threads", 1.5),
-        ("engine.hash_mb", 0),
+        ("engine.live", 4),
+        ("engine.live.threads", 1.5),
+        ("engine.live.threads", "4"),
+        ("engine.live.hash_mb", 0),
+        ("engine.background.threads", 0),
+        ("engine.background.hash_mb", "512"),
         ("engine.build_depth", True),
         ("engine.analysis_depth", 31),
         ("engine.analysis_lines", 11),
@@ -140,6 +145,14 @@ def test_unknown_key_is_named(config_data, write_config):
     config_data["engine"]["thread"] = 4
 
     assert "  engine.thread: nieznany klucz" in rejection(write_config(config_data))
+
+
+@pytest.mark.parametrize("key", ["engine.threads", "engine.hash_mb"])
+def test_a_setting_of_a_single_engine_process_is_unknown(key, config_data, write_config):
+    container, last = locate(config_data, key)
+    container[last] = 4
+
+    assert f"  {key}: nieznany klucz" in rejection(write_config(config_data))
 
 
 def test_repeated_opening_id_is_rejected(config_data, write_config):
