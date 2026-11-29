@@ -41,6 +41,22 @@ repertoire:
   min_move_games: 100
   min_position_games: 50
 
+catalog:
+  # Pozycja katalogowa: po tym ruchu użytkownika w linii głównej wariantu.
+  # Między repertoire.min_move a repertoire.target_move.
+  position_move: 8
+
+classification:
+  # Największa strata (0-1) ruchu dobrego, niedokładności i błędu.
+  good_max_loss: 0.05
+  inaccuracy_max_loss: 0.10
+  mistake_max_loss: 0.20
+  material_loss_points: 1
+  miss_material_gain: 3
+  material_horizon_plies: 6
+  min_depth: 14
+  book_min_games: 20
+
 openings:
   - id: english
     name: Partia angielska

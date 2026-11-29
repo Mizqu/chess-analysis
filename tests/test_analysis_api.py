@@ -389,6 +389,8 @@ def test_a_build_does_not_stop_the_live_analysis(
     monkeypatch.setenv("LICHESS_TOKEN", "not-a-real-token")
     config_data["explorer"]["request_interval_seconds"] = 0.001
     config_data["repertoire"] = dict(SETTINGS)
+    # Within these short main lines.
+    config_data["catalog"]["position_move"] = SETTINGS["target_move"]
     config_data["engine"]["build_depth"] = 14
     lichess = Lichess()
     lichess.open.clear()

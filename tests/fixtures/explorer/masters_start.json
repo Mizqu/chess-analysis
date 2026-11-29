@@ -1,0 +1,283 @@
+{
+ "request": {
+  "url": "https://explorer.lichess.org/masters",
+  "params": {
+   "until": 2025,
+   "moves": 250,
+   "topGames": 0,
+   "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+  },
+  "authorized": true
+ },
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "white": 957863,
+  "draws": 1346089,
+  "black": 692202,
+  "moves": [
+   {
+    "uci": "e2e4",
+    "san": "e4",
+    "averageRating": 2390,
+    "white": 431314,
+    "draws": 610099,
+    "black": 326075,
+    "game": null,
+    "opening": {
+     "eco": "B00",
+     "name": "King's Pawn Game"
+    }
+   },
+   {
+    "uci": "d2d4",
+    "san": "d4",
+    "averageRating": 2405,
+    "white": 342436,
+    "draws": 488186,
+    "black": 239532,
+    "game": null,
+    "opening": {
+     "eco": "A40",
+     "name": "Queen's Pawn Game"
+    }
+   },
+   {
+    "uci": "g1f3",
+    "san": "Nf3",
+    "averageRating": 2413,
+    "white": 99635,
+    "draws": 136950,
+    "black": 66573,
+    "game": null,
+    "opening": {
+     "eco": "A04",
+     "name": "Zukertort Opening"
+    }
+   },
+   {
+    "uci": "c2c4",
+    "san": "c4",
+    "averageRating": 2412,
+    "white": 68642,
+    "draws": 91624,
+    "black": 45947,
+    "game": null,
+    "opening": {
+     "eco": "A10",
+     "name": "English Opening"
+    }
+   },
+   {
+    "uci": "g2g3",
+    "san": "g3",
+    "averageRating": 2403,
+    "white": 7318,
+    "draws": 8236,
+    "black": 5209,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Hungarian Opening"
+    }
+   },
+   {
+    "uci": "b2b3",
+    "san": "b3",
+    "averageRating": 2385,
+    "white": 3830,
+    "draws": 4392,
+    "black": 3412,
+    "game": null,
+    "opening": {
+     "eco": "A01",
+     "name": "Nimzo-Larsen Attack"
+    }
+   },
+   {
+    "uci": "f2f4",
+    "san": "f4",
+    "averageRating": 2341,
+    "white": 1940,
+    "draws": 2618,
+    "black": 2345,
+    "game": null,
+    "opening": {
+     "eco": "A02",
+     "name": "Bird Opening"
+    }
+   },
+   {
+    "uci": "b1c3",
+    "san": "Nc3",
+    "averageRating": 2347,
+    "white": 1168,
+    "draws": 1665,
+    "black": 1270,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Van Geet Opening"
+    }
+   },
+   {
+    "uci": "b2b4",
+    "san": "b4",
+    "averageRating": 2330,
+    "white": 524,
+    "draws": 1070,
+    "black": 675,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Polish Opening"
+    }
+   },
+   {
+    "uci": "e2e3",
+    "san": "e3",
+    "averageRating": 2364,
+    "white": 288,
+    "draws": 329,
+    "black": 319,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Van't Kruijs Opening"
+    }
+   },
+   {
+    "uci": "a2a3",
+    "san": "a3",
+    "averageRating": 2352,
+    "white": 252,
+    "draws": 365,
+    "black": 258,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Anderssen's Opening"
+    }
+   },
+   {
+    "uci": "d2d3",
+    "san": "d3",
+    "averageRating": 2330,
+    "white": 272,
+    "draws": 268,
+    "black": 287,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Mieses Opening"
+    }
+   },
+   {
+    "uci": "c2c3",
+    "san": "c3",
+    "averageRating": 2349,
+    "white": 101,
+    "draws": 141,
+    "black": 115,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Saragossa Opening"
+    }
+   },
+   {
+    "uci": "g2g4",
+    "san": "g4",
+    "averageRating": 2351,
+    "white": 57,
+    "draws": 42,
+    "black": 91,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Grob Opening"
+    }
+   },
+   {
+    "uci": "h2h3",
+    "san": "h3",
+    "averageRating": 2338,
+    "white": 37,
+    "draws": 46,
+    "black": 52,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Clemenz Opening"
+    }
+   },
+   {
+    "uci": "h2h4",
+    "san": "h4",
+    "averageRating": 2348,
+    "white": 19,
+    "draws": 18,
+    "black": 18,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Kádas Opening"
+    }
+   },
+   {
+    "uci": "g1h3",
+    "san": "Nh3",
+    "averageRating": 2355,
+    "white": 9,
+    "draws": 14,
+    "black": 9,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Amar Opening"
+    }
+   },
+   {
+    "uci": "a2a4",
+    "san": "a4",
+    "averageRating": 2370,
+    "white": 9,
+    "draws": 16,
+    "black": 5,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Ware Opening"
+    }
+   },
+   {
+    "uci": "b1a3",
+    "san": "Na3",
+    "averageRating": 2392,
+    "white": 9,
+    "draws": 7,
+    "black": 4,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Sodium Attack"
+    }
+   },
+   {
+    "uci": "f2f3",
+    "san": "f3",
+    "averageRating": 2399,
+    "white": 3,
+    "draws": 3,
+    "black": 6,
+    "game": null,
+    "opening": {
+     "eco": "A00",
+     "name": "Barnes Opening"
+    }
+   }
+  ],
+  "topGames": [],
+  "opening": null
+ }
+}

@@ -33,8 +33,8 @@ export function createOpeningList(container, {onSelect, onBuild}) {
         const progress = element("div", "build-progress", bar, stage)
         const failure = element("p", "error")
         failure.setAttribute("role", "alert")
-        container.append(
-            element("li", "opening-card", select, state, actions, progress, failure))
+        container.append(element("li", `opening-card side-${opening.color}`,
+            select, state, actions, progress, failure))
         return {select, state, build, refresh, download, bar, stage, progress, failure}
     }
 

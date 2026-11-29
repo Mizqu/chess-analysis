@@ -2,7 +2,10 @@
 
 Run from the repository root, with a Lichess token in LICHESS_TOKEN:
 
-    python tests/fixtures/explorer/capture.py
+    python tests/fixtures/explorer/capture.py [file name without .json ...]
+
+Without names every fixture is recorded again; names limit the run to those fixtures.
+Names that start with `masters_` come from the masters database.
 
 Player data is removed before writing: no game is requested, and the game attached
 to a move is replaced with null. The token is sent only in the request header.
@@ -14,6 +17,7 @@ test data tooling and not part of the application.
 
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -44,31 +48,40 @@ POSITIONS = {
     # 1.a3 a6 2.h3 h6 3.a4 h5 4.Ra3 Rh6 5.Rg3 Ra7 6.Rb3 Rg6
     "no_games": "1nbqkbn1/rpppppp1/p5r1/7p/P7/1R5P/1PPPPPP1/1NBQKBNR w K - 6 7",
 }
+MASTERS_URL = "https://explorer.lichess.org/masters"
+# The masters database has no rating, speed or variant filters; `until` is a year.
+MASTERS_FILTERS = {"until": 2025, "moves": 250, "topGames": 0}
+MASTERS_POSITIONS = {
+    "masters_start": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    # The position of `castling`, where castling is also written e1h1.
+    "masters_castling": POSITIONS["castling"],
+}
 # Asked without a token. The position must be one that is never asked with a token:
 # the CDN in front of the explorer answers a cached URL with 200 even without one.
 UNAUTHORIZED_POSITION = "rnbqkbnr/1ppppp1p/p7/6p1/2P4P/7N/PP1PPPP1/RNBQKB1R b KQkq - 1 3"
 PAUSE_SECONDS = 2.5
 
 
-def request(fen, token):
-    params = {**FILTERS, "fen": fen}
+def request(url, filters, fen, token):
+    params = {**filters, "fen": fen}
     headers = {"User-Agent": "explorer-fixture-capture"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     query = urllib.parse.urlencode(params)
     try:
-        with urllib.request.urlopen(urllib.request.Request(f"{URL}?{query}", headers=headers), timeout=60) as response:
+        with urllib.request.urlopen(urllib.request.Request(f"{url}?{query}", headers=headers), timeout=60) as response:
             status, content_type, text = response.status, response.headers["Content-Type"], response.read()
     except urllib.error.HTTPError as error:
         status, content_type, text = error.code, error.headers["Content-Type"], error.read()
     time.sleep(PAUSE_SECONDS)
-    record = {"url": URL, "params": params, "authorized": bool(token)}
+    record = {"url": url, "params": params, "authorized": bool(token)}
     return record, status, content_type, text.decode("utf-8")
 
 
 def without_player_data(body):
-    body["topGames"] = []
-    body["recentGames"] = []
+    for games in ("topGames", "recentGames"):
+        if games in body:
+            body[games] = []
     for move in body["moves"]:
         move["game"] = None
     return body
@@ -82,16 +95,24 @@ def write(name, fixture):
 
 def main():
     token = os.environ["LICHESS_TOKEN"]
-    for name, fen in POSITIONS.items():
-        record, status, content_type, text = request(fen, token)
-        if status != 200:
-            raise SystemExit(f"{name}: expected status 200, got {status}")
-        body = without_player_data(json.loads(text))
+    sources = {name: (URL, FILTERS, fen) for name, fen in POSITIONS.items()}
+    for name, fen in MASTERS_POSITIONS.items():
+        sources[name] = (MASTERS_URL, MASTERS_FILTERS, fen)
+    names = sys.argv[1:] or [*sources, "unauthorized"]
+    if unknown := set(names) - set(sources) - {"unauthorized"}:
+        raise SystemExit(f"unknown fixtures: {', '.join(sorted(unknown))}")
+    for name in names:
+        if name == "unauthorized":
+            record, status, content_type, text = request(URL, FILTERS, UNAUTHORIZED_POSITION, None)
+            if status != 401:
+                raise SystemExit(f"unauthorized: expected status 401, got {status}")
+            body = text
+        else:
+            record, status, content_type, text = request(*sources[name], token)
+            if status != 200:
+                raise SystemExit(f"{name}: expected status 200, got {status}")
+            body = without_player_data(json.loads(text))
         write(name, {"request": record, "status": status, "content_type": content_type, "body": body})
-    record, status, content_type, text = request(UNAUTHORIZED_POSITION, None)
-    if status != 401:
-        raise SystemExit(f"unauthorized: expected status 401, got {status}")
-    write("unauthorized", {"request": record, "status": status, "content_type": content_type, "body": text})
 
 
 if __name__ == "__main__":
