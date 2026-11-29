@@ -5,7 +5,7 @@ import os
 import random
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -23,6 +23,8 @@ from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
 from chess_analysis.repertoire.explanations import ExplanationStore
 from chess_analysis.repertoire.storage import RepertoireStore
+from chess_analysis.saved_lines import SavedLineStore
+from chess_analysis.settings import EngineSettings, SettingsStore
 from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
 from chess_analysis.web.catalog import catalog_router
@@ -33,6 +35,8 @@ from chess_analysis.web.openings import openings_router
 from chess_analysis.web.pgn import pgn_router
 from chess_analysis.web.positions import positions_router
 from chess_analysis.web.practice import practice_router
+from chess_analysis.web.saved_lines import saved_lines_router
+from chess_analysis.web.settings import settings_router
 
 _STATIC_DIR = Path(__file__).parent / "static"
 
@@ -52,8 +56,8 @@ def create_app(
     """Build the application.
 
     `explorer_transport` replaces the network behind the explorer and `claude_client`
-    the client that talks to Claude Code. Raises `DataFileError` for a data file of
-    an unknown version.
+    the client that talks to Claude Code. Raises `DataFileError` when a data file
+    has a schema version that the application does not know.
     """
     descriptions = DescriptionStore(config.data_dir)
     descriptions.check_versions()
@@ -87,6 +91,13 @@ def create_app(
     )
     progress = ProgressStore(config.data_dir)
     practice = PracticeSessions(repertoires, progress, chance=random.Random(), today=date.today)
+    saved_lines = SavedLineStore(config.data_dir, now=lambda: datetime.now(UTC))
+    settings = SettingsStore(
+        config.data_dir,
+        EngineSettings(
+            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
+        ),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -112,6 +123,8 @@ def create_app(
     app.include_router(pgn_router(config.openings, repertoires, explanations))
     app.include_router(practice_router(config.openings, repertoires, practice))
     app.include_router(positions_router(explorer))
+    app.include_router(saved_lines_router(config.openings, repertoires, saved_lines))
+    app.include_router(settings_router(settings))
     app.include_router(analysis_router(engine, config.engine))
     app.include_router(chat_router(chat, config.openings, repertoires))
     app.include_router(

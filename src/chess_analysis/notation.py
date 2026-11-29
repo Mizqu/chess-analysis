@@ -52,6 +52,20 @@ def played_moves(start: chess.Board, moves: Iterable[chess.Move]) -> list[NamedM
     return [NamedMove(uci=move.uci(), san=board.san_and_push(move)) for move in moves]
 
 
+def numbered_line(start: chess.Board, moves: Iterable[chess.Move]) -> str:
+    """Moves played one after another from `start` in SAN: `8.Bd3 Bxd3` or `8...Bxd3 9.Qxd3`."""
+    board = start.copy(stack=False)
+    parts = []
+    for index, move in enumerate(moves):
+        number = ""
+        if board.turn == chess.WHITE:
+            number = f"{board.fullmove_number}."
+        elif index == 0:
+            number = f"{board.fullmove_number}..."
+        parts.append(number + board.san_and_push(move))
+    return " ".join(parts)
+
+
 def line_moves(start: chess.Board, moves: Iterable[chess.Move]) -> tuple[LineMove, ...]:
     """Name `moves`, played one after another from `start`, with the position after each."""
     board = start.copy(stack=False)
