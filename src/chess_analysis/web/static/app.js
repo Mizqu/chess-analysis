@@ -6,6 +6,7 @@ import {createBoard} from "./board.js"
 import {followBuild} from "./builds.js"
 import {createChatPanel} from "./chat_panel.js"
 import {createExplanationPanel} from "./explanation_panel.js"
+import {INITIAL_FEN, positionKey, samePosition} from "./formatting.js"
 import {createMistakeList} from "./mistake_list.js"
 import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
@@ -13,6 +14,8 @@ import {createOpeningList} from "./opening_list.js"
 import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own_move.js"
 import {createPositions} from "./positions.js"
 import {createPracticeView} from "./practice_view.js"
+import {createSavedLineStore} from "./saved_line_store.js"
+import {createSavedLines} from "./saved_lines.js"
 import {createSections} from "./sections.js"
 import {createStatisticsTable} from "./statistics_table.js"
 import {createTabs} from "./tabs.js"
@@ -38,6 +41,9 @@ const state = {
 // Only the answer to the latest request for a repertoire is used.
 let repertoireRequest = 0
 const followed = new Set()
+// Position -> a path to it from the initial position, for the positions that the
+// board has shown.
+const shownPaths = new Map()
 
 const section = (id) => document.getElementById(id)
 const statusLine = section("status")
@@ -54,13 +60,27 @@ const renderOpenings = createOpeningList(section("openings"), {
     onBuild: startBuild,
 })
 const renderVariants = createVariantList(section("variants"), {
-    onSelect: (variantId) => navigate(navigation.variantPlace(
+    onSelect: (variantId) => replaceBoard(navigation.variantPlace(
         state.repertoire, navigation.findVariant(state.repertoire, variantId))),
-    onPractise: (variantId) => practice.start(state.openingId, variantId),
+    onPractise: (variantId) => {
+        savedLines.end()
+        practice.start(state.openingId, variantId)
+    },
 })
+const lineStore = createSavedLineStore()
+const savedLines = createSavedLines(section("saved-lines"),
+    {store: lineStore, onOpen: showSavedLine})
 // Takes the place of the study page, which would give the moves away.
 const practice = createPracticeView(section("practice"), {
     study: section("study"),
+    savedLines: createSavedLines(section("practice").querySelector("[data-saved-lines]"), {
+        store: lineStore,
+        // The line is stepped through on the board of the study page.
+        onOpen: (line) => {
+            practice.close()
+            showSavedLine(line)
+        },
+    }),
     onProgress: (openingId, variantId, progress) => {
         const entry = opening(openingId)
         entry.practice = {...entry.practice, [variantId]: progress}
@@ -77,7 +97,7 @@ const renderMoves = createMoveList(section("moves"), {
         {...state.place, explored: state.place.explored.slice(0, count)}),
 })
 const renderMistakes = createMistakeList(section("mistakes"), {
-    onShow: (number) => navigate(
+    onShow: (number) => replaceBoard(
         navigation.mistakePlace(state.repertoire, shownVariant(), number)),
 })
 const renderOwnMove = createOwnMovePanel(section("own-move"), {onChoose: saveChoice})
@@ -131,6 +151,8 @@ const controls = {
     return: {
         enabled: navigation.isOffVariant,
         go: (place) => navigation.returnToVariant(state.repertoire, place),
+        // Also where it takes no move back, returning ends a recording.
+        endsRecording: true,
     },
 }
 
@@ -178,6 +200,16 @@ function render() {
     const choiceFailure = state.choiceFailure?.fen === fen ? state.choiceFailure.message : null
     renderOwnMove(repertoire, fen, own, legalMoves, building, choiceFailure)
     renderStatistics(statistics, legalMoves, failure, own, building)
+    const path = navigation.boardPath(place)
+    if (path !== null) {
+        shownPaths.set(positionKey(fen), path)
+    }
+    savedLines.show({
+        context: {opening_id: state.openingId},
+        subject: `${state.openingId}/${place.variantId}`,
+        path,
+        canMove: legalMoves.length > 0,
+    })
     analysis.show(fen, building)
     explanation.show(state.openingId, variant)
 }
@@ -187,6 +219,13 @@ function navigate(place) {
     render()
 }
 
+// Turns the board to something else than the moves played on it, which ends a
+// recording without taking moves from it.
+function replaceBoard(place) {
+    savedLines.end()
+    navigate(place)
+}
+
 function playMove(move) {
     navigate(navigation.play(state.place, move))
 }
@@ -194,7 +233,30 @@ function playMove(move) {
 function showLine(line) {
     // The line's caption is above its moves.
     record.show("moves-tab")
-    navigate(navigation.claudePlace(state.place, line))
+    replaceBoard(navigation.claudePlace(state.place, line, pathTo(line.fen)))
+}
+
+function showSavedLine(line) {
+    record.show("moves-tab")
+    replaceBoard(navigation.savedLinePlace(state.place, line))
+}
+
+// A path from the initial position to `fen`, or null when none is known.
+function pathTo(fen) {
+    if (shownPaths.has(positionKey(fen))) {
+        return shownPaths.get(positionKey(fen))
+    }
+    if (samePosition(fen, INITIAL_FEN)) {
+        return []
+    }
+    return state.repertoire === null
+        ? null
+        : navigation.repertoirePath(state.repertoire, fen)
+}
+
+function openingPlace() {
+    const {fen, moves} = opening()
+    return navigation.positionPlace(fen, moves.map((move) => move.uci))
 }
 
 function selectOpening(openingId) {
@@ -202,7 +264,7 @@ function selectOpening(openingId) {
     state.repertoire = null
     state.repertoireFailure = null
     repertoireRequest += 1
-    navigate(navigation.positionPlace(opening().fen))
+    replaceBoard(openingPlace())
     return loadRepertoire()
 }
 
@@ -219,13 +281,20 @@ async function loadRepertoire() {
         if (request !== repertoireRequest) {
             return
         }
+        const path = String(navigation.boardPath(state.place))
         if (state.repertoire !== null) {
             state.place = navigation.restorePlace(state.place, repertoire)
         } else if (repertoire.variants.length > 0) {
             state.place = navigation.variantPlace(repertoire, repertoire.variants[0])
         }
+        // Another way to the position, which the user did not take, takes no move back.
+        if (String(navigation.boardPath(state.place)) !== path) {
+            savedLines.end()
+        }
         state.repertoire = repertoire
         state.repertoireFailure = null
+        // Which lines of games the opening shows follows from its repertoire.
+        savedLines.refresh()
     } catch (error) {
         if (request !== repertoireRequest) {
             return
@@ -331,13 +400,20 @@ async function saveChoice(fen, move) {
 function showChoice(choice) {
     const found = navigation.findOnMainLines(
         state.repertoire, choice.fen, state.place.variantId)
-    navigate(found === null
-        ? navigation.positionPlace(choice.fen)
+    replaceBoard(found === null
+        ? navigation.positionPlace(choice.fen, pathTo(choice.fen))
         : navigation.variantPlace(state.repertoire, found.variant, found.index))
 }
 
+function use(control) {
+    navigate(control.go(state.place))
+    if (control.endsRecording) {
+        savedLines.end()
+    }
+}
+
 for (const [id, control] of Object.entries(controls)) {
-    section(id).addEventListener("click", () => navigate(control.go(state.place)))
+    section(id).addEventListener("click", () => use(control))
 }
 
 const ARROW_KEYS = {ArrowLeft: "back", ArrowRight: "forward"}
@@ -356,7 +432,7 @@ document.addEventListener("keydown", (event) => {
     }
     event.preventDefault()
     if (control.enabled(state.place)) {
-        navigate(control.go(state.place))
+        use(control)
     }
 })
 

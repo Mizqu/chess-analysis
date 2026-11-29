@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/static/theme.css">
     <link rel="stylesheet" href="/static/app.css">
     <link rel="stylesheet" href="/static/move_categories.css">
+    <link rel="stylesheet" href="/static/saved_lines.css">
 </head>
 <body>
     <!-- Shared drawings: the grain of the squares and the icons. Not hidden with
@@ -116,6 +117,9 @@
                         <p data-status role="status"></p>
                         <ol data-result></ol>
                     </section>
+                    <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
+                        <h2 id="saved-lines-title">Zapisane linie</h2>
+                    </section>
                     <section id="own-move" class="card" aria-labelledby="own-move-title" hidden>
                         <h2 id="own-move-title">Mój ruch</h2>
                         <div data-content></div>
@@ -172,6 +176,9 @@
                             <button type="button" data-draw>Losowy wariant</button>
                             <button type="button" data-close>Wróć do nauki</button>
                         </div>
+                    </section>
+                    <section data-saved-lines class="card saved-lines" aria-labelledby="practice-lines-title">
+                        <h2 id="practice-lines-title">Zapisane linie</h2>
                     </section>
                 </div>
             </div>
