@@ -3,31 +3,21 @@
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
-from typing import Annotated, Literal
+from typing import Literal
 
 import chess
 from fastapi import APIRouter, HTTPException
-from pydantic import AfterValidator, BaseModel, TypeAdapter
+from pydantic import BaseModel
 
-from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
+from chess_analysis.config import AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Line
 from chess_analysis.live_analysis import DepthAnalysis, LiveAnalysis, LiveSearch
 from chess_analysis.notation import NamedMove, played_moves, read_uci_move
+from chess_analysis.settings import UNLIMITED_DEPTH, ChosenDepth
 from chess_analysis.web.server_sent_events import EventStream
 
 # A stream sends at most five results a second.
 _UPDATE_INTERVAL_SECONDS = 0.2
-# The depth that asks for an analysis without a limit.
-_UNLIMITED_DEPTH = 0
-
-
-def _unlimited_or_allowed(depth: int) -> int:
-    if depth != _UNLIMITED_DEPTH:
-        TypeAdapter(AnalysisDepth).validate_python(depth)
-    return depth
-
-
-RequestedDepth = Annotated[int, AfterValidator(_unlimited_or_allowed)]
 
 
 class AnalysisDefaults(BaseModel):
@@ -83,7 +73,7 @@ def analysis_router(live: LiveAnalysis, settings: EngineConfig) -> APIRouter:
     # Asynchronous, so that requests take each other's place in the order they come.
     @router.get("/live")
     async def follow_analysis(
-        lines: AnalysisLineCount, depth: RequestedDepth, moves: str = ""
+        lines: AnalysisLineCount, depth: ChosenDepth, moves: str = ""
     ) -> EventStream:
         """Server-sent events `analysis` as it deepens, then `done` or `error`.
 
@@ -103,7 +93,7 @@ def analysis_router(live: LiveAnalysis, settings: EngineConfig) -> APIRouter:
         search = live.start(
             board,
             lines=lines,
-            depth=None if depth == _UNLIMITED_DEPTH else depth,
+            depth=None if depth == UNLIMITED_DEPTH else depth,
             notify=notify,
         )
         # There may be something to send before the first change.

@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, TypeAdapter
 
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount
 from chess_analysis.data_documents import DataDocument
@@ -11,8 +11,15 @@ from chess_analysis.data_documents import DataDocument
 # The depth that stands for "no limit".
 UNLIMITED_DEPTH = 0
 
-# An integer, so that `false`, which equals 0, is not taken for it.
-_NoLimit = Annotated[int, Field(ge=UNLIMITED_DEPTH, le=UNLIMITED_DEPTH)]
+
+def _unlimited_or_allowed(depth: int) -> int:
+    if depth != UNLIMITED_DEPTH:
+        TypeAdapter(AnalysisDepth).validate_python(depth)
+    return depth
+
+
+# A depth that the user can choose: no limit, or one that an analysis accepts.
+ChosenDepth = Annotated[int, AfterValidator(_unlimited_or_allowed)]
 
 _SETTINGS_FILE = "settings.json"
 _SETTINGS_SCHEMA_VERSION = 1
@@ -24,7 +31,7 @@ class EngineSettings(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     lines: AnalysisLineCount
-    depth: _NoLimit | AnalysisDepth
+    depth: ChosenDepth
 
 
 class _SettingsFile(BaseModel):
