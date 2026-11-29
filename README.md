@@ -218,7 +218,7 @@ Linia to ruchy od pozycji checkpointu. Należy do kontekstu, w którym powstała
 | `PATCH /api/saved-lines/{id}` z dowolnymi z `moves`, `name`, `note`, `starred` | zmiana podanych pól; `moves` zastępuje wszystkie ruchy po checkpoincie, a puste `name` przywraca nazwę domyślną |
 | `DELETE /api/saved-lines/{id}` | usunięcie (204) |
 
-Linia w odpowiedzi ma `id`, `context`, `path` i `moves` (każdy ruch z `uci`, `san` i `fen` po nim), `fen` pozycji checkpointu, `name`, `note`, `starred` i `created_at`. Nazwa domyślna to trzy pierwsze ruchy linii w SAN z numerami (`1...e5 2.Nc3 Nf6…`). Nielegalny ruch, linia bez ruchów i nieznany debiut w `context` dają 422, nieznana linia 404. Serwer zapisuje to, co dostał ostatnio, więc zmiany ruchów jednej linii wysyła się po kolei.
+Linia w odpowiedzi ma `id`, `context`, `path` i `moves` (każdy ruch z `uci`, `san` i `fen` po nim), `fen` pozycji checkpointu, `name`, `note`, `starred`, `created_at` i `game_over`: czy po ostatnim ruchu partia jest skończona (mat, pat, materiał niewystarczający do mata, 50 posunięć bez bicia i ruchu piona albo trzecie wystąpienie pozycji; bez reklamowania, liczone od pozycji początkowej). Nazwa domyślna to trzy pierwsze ruchy linii w SAN z numerami (`1...e5 2.Nc3 Nf6…`). Nielegalny ruch, linia bez ruchów i nieznany debiut w `context` dają 422, nieznana linia 404. Serwer zapisuje to, co dostał ostatnio, więc zmiany ruchów jednej linii wysyła się po kolei.
 
 Kontekst partii obejmuje linie tej partii. Kontekst debiutu obejmuje linie debiutu oraz te linie partii, których pozycja checkpointu (pierwsze cztery pola FEN) leży na linii głównej wariantu zbudowanego repertuaru albo ma w tym debiucie zapisany wybór użytkownika.
 
