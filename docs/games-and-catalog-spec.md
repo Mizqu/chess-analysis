@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -118,7 +118,7 @@ Ruchy obu stron są klasyfikowane.
 - Nagrywany jest każdy następny ruch na szachownicy. W treningu nagrywane są ruchy przyjęte przez ćwiczenie (poprawne ruchy użytkownika i odpowiedzi aplikacji).
 - Nagrywanie kończy się: matem, patem albo remisem z zasad; cofnięciem ruchu (przycisk "Wstecz", strzałka, kliknięcie wcześniejszego ruchu, "Wróć do wariantu"); przyciskiem **Zakończ**; końcem ćwiczenia; zmianą wariantu, partii lub sekcji. Linia zawiera ruchy do chwili zakończenia; cofnięty ruch do niej nie wchodzi.
 - Linia zapisuje się na serwerze po każdym nagranym ruchu, bez potwierdzania. Linia bez ruchów nie jest zapisywana.
-- Zapisana linia ma: ścieżkę do pozycji checkpointu, ruchy, nazwę (domyślnie SAN pierwszych ruchów z numerami, np. "8.Gd3 Gxd3 9.Hxd3…"), notatkę, gwiazdkę, kontekst (debiut albo partia) i datę.
+- Zapisana linia ma: ścieżkę do pozycji checkpointu, ruchy, nazwę (domyślnie SAN pierwszych ruchów z numerami, np. "8.Bd3 Bxd3 9.Qxd3…"), notatkę, gwiazdkę, kontekst (debiut albo partia) i datę.
 - Panel **Zapisane linie** pokazuje linie bieżącego kontekstu: gwiazdkowane na górze, potem od najnowszej. Nazwę i notatkę można zmienić, gwiazdkę przełączyć, linię usunąć. Kliknięcie ustawia szachownicę na pozycji checkpointu z linią do przechodzenia ruch po ruchu (z analizą na żywo).
 - Kontekst debiutu obejmuje repertuar, trening i katalog tego debiutu. Linia nagrana w partii jest widoczna przy tej partii, a także w debiucie, gdy pozycja checkpointu (pierwsze cztery pola FEN) leży na linii głównej wariantu tego debiutu albo ma zapisany wybór użytkownika.
 
@@ -183,8 +183,8 @@ Zmiana budowania repertuaru (spec nauki 4.2):
 - Sekcja **Katalog**: wybór debiutu, karta każdego wariantu z: nazwą, udziałem, oznaczeniem "z Twoich partii", liczbą partii użytkownika w wariancie i bilansem (wygrane-remisy-porażki), ruchami do pozycji katalogowej, szachownicą z pozycją katalogową i opisem katalogowym.
 - Pozycja katalogowa: po ruchu użytkownika numer `catalog.position_move` linii głównej; gdy linia jest krótsza, jej ostatnia pozycja.
 - Opis katalogowy: lista motywów (krótkie zdania) i lista figur, każda z polem, rodzajem (silna/słaba) i krótkim komentarzem; dotyczy figur obu kolorów. Na szachownicy silne figury mają zieloną obwódkę, słabe czerwoną; komentarz po najechaniu i na liście.
-- Opis generuje Claude przyciskiem **Opisz pozycję** (dla jednego wariantu) albo **Opisz wszystkie** (kolejno, bez opisu). Claude zapisuje opis wyłącznie narzędziem `record_catalog_description`, które odrzuca pole bez figury i figurę o złym kolorze; odrzucenie wraca do Claude'a jako błąd narzędzia.
-- Użytkownik może zmienić tekst motywów i komentarzy, usunąć wpis, dodać figurę wskazaną polem i rodzajem, oraz oznaczyć opis jako **zatwierdzony**. Stan opisu: wygenerowany, zmieniony, zatwierdzony.
+- Opis generuje Claude przyciskiem **Opisz pozycję** (dla jednego wariantu) albo **Opisz wszystkie** (kolejno, bez opisu). Claude zapisuje opis wyłącznie narzędziem `record_catalog_description`, podając kolor każdej figury; narzędzie odrzuca pole bez figury i figurę o złym kolorze (innym niż kolor figury stojącej na tym polu pozycji katalogowej), a odrzucenie wraca do Claude'a jako błąd narzędzia.
+- Użytkownik może zmienić tekst motywów i komentarzy, usunąć wpis, dodać figurę wskazaną polem i rodzajem (jej kolor wynika z figury stojącej na tym polu, więc użytkownik go nie podaje, a opis go nie zapisuje), oraz oznaczyć opis jako **zatwierdzony**. Stan opisu: wygenerowany, zmieniony, zatwierdzony.
 - Ponowne generowanie zmienionego lub zatwierdzonego opisu wymaga potwierdzenia.
 - Gdy po przebudowie pozycja katalogowa wariantu się zmieni, opis zostaje, ale ma znacznik "dotyczy poprzedniej pozycji" i figury nie są rysowane.
 - Z karty można otworzyć pozycję na szachownicy z analizą na żywo i checkpointem.
@@ -247,7 +247,7 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | Narzędzie | Wejście | Wynik |
 |---|---|---|
 | `get_game_context` | brak | 4.12; błąd, gdy rozmowa nie dotyczy partii |
-| `record_catalog_description` | `motifs` (lista tekstów), `pieces` (lista: `square`, `kind` = `strong`/`weak`, `note`) | zapis opisu albo błąd walidacji (pole puste, nieznane pole) |
+| `record_catalog_description` | `motifs` (lista tekstów), `pieces` (lista: `square`, `color` = `white`/`black`, `kind` = `strong`/`weak`, `note`) | zapis opisu (bez kolorów figur) albo błąd walidacji (pole puste, nieznane pole, kolor inny niż figury na tym polu) |
 
 ### 6.3 Pliki danych (w `data_dir`, JSON z `schema_version`, zapis atomowy)
 
