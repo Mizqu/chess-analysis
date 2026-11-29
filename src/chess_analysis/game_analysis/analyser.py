@@ -1,0 +1,179 @@
+"""Analyse one collected game (games specification 4.9).
+
+The engine analyses every position of the game once, with one line, in its disk
+cache and after every other analysis that waits. The categories of the moves of
+both sides follow from those analyses and the opening book, and a game of a
+configured opening gets the key of its variant. While a build holds deferrable
+analyses back, the explorer is not asked either.
+"""
+
+import logging
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+import chess
+
+from chess_analysis.config import ClassificationConfig, Opening, RepertoireConfig
+from chess_analysis.engine import Abandonment, Analysis, Engine
+from chess_analysis.explorer import Explorer, ExplorerError, PositionStatistics
+from chess_analysis.game_analysis.game_moves import GameRecord, read_game
+from chess_analysis.game_collection.analyses import (
+    AnalysedMove,
+    GameAnalysis,
+    PositionEvaluation,
+)
+from chess_analysis.game_collection.games import Game
+from chess_analysis.move_classification import classify_move
+from chess_analysis.opening_book import BookStatus, OpeningBook
+from chess_analysis.repertoire.variants import game_variant_key
+
+_LINES = 1
+
+# Receives how many positions are analysed, of how many.
+Report = Callable[[int, int], None]
+
+_log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AnalysedGame:
+    analysis: GameAnalysis
+    # None for a game of no opening, and when the explorer could not name its positions.
+    variant_key: str | None = None
+
+
+class _ExplorerBetweenBuilds:
+    """The explorer, asked only while no work holds deferrable analyses back."""
+
+    def __init__(self, explorer: Explorer, engine: Engine, abandonment: Abandonment) -> None:
+        self._explorer = explorer
+        self._engine = engine
+        self._abandonment = abandonment
+
+    def statistics(self, board: chess.Board) -> PositionStatistics:
+        self._engine.wait_while_holding_back(self._abandonment)
+        return self._explorer.statistics(board)
+
+    def master_statistics(self, board: chess.Board) -> PositionStatistics:
+        self._engine.wait_while_holding_back(self._abandonment)
+        return self._explorer.master_statistics(board)
+
+
+class GameAnalyser:
+    """`depth` is that of the engine's analysis of every position."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        explorer: Explorer,
+        openings: Sequence[Opening],
+        classification: ClassificationConfig,
+        repertoire: RepertoireConfig,
+        *,
+        depth: int,
+    ) -> None:
+        self._engine = engine
+        self._explorer = explorer
+        self._openings = {opening.id: opening for opening in openings}
+        self._classification = classification
+        self._repertoire = repertoire
+        self._depth = depth
+
+    def analyse(self, game: Game, abandonment: Abandonment, report: Report) -> AnalysedGame:
+        """The analysis of `game`, and the key of its variant when it has an opening.
+
+        Raises `UnreadableGame`, `AnalysisAbandoned`, `EngineError`, and `OSError`
+        when the engine's cache cannot be written. Blocks while other work uses the
+        engine or the explorer.
+        """
+        record = read_game(game.pgn)
+        if record.too_short_to_analyse:
+            return AnalysedGame(GameAnalysis(state="skipped"))
+        record.require_complete()
+        analyses = self._analyse_positions(record, abandonment, report)
+        explorer = _ExplorerBetweenBuilds(self._explorer, self._engine, abandonment)
+        analysis = self._judge(record, analyses, explorer)
+        return AnalysedGame(analysis, self._variant_key(game, record, explorer))
+
+    def variant_key(self, game: Game, abandonment: Abandonment) -> str | None:
+        """The key of the variant of `game`, found without analysing it.
+
+        None for a game of no opening, and when the explorer cannot name its
+        positions. Raises `UnreadableGame`, `AnalysisAbandoned`, and `EngineError`
+        when the engine is closed. Blocks while a build holds deferrable analyses
+        back.
+        """
+        explorer = _ExplorerBetweenBuilds(self._explorer, self._engine, abandonment)
+        return self._variant_key(game, read_game(game.pgn), explorer)
+
+    def _analyse_positions(
+        self, record: GameRecord, abandonment: Abandonment, report: Report
+    ) -> list[Analysis]:
+        """One analysis for each position, from the initial one to the last."""
+        board = chess.Board()
+        total = len(record.moves) + 1
+        analyses = []
+        for move in [*(played.move for played in record.moves), None]:
+            analyses.append(
+                self._engine.analyse(board, self._depth, _LINES, abandonment, deferrable=True)
+            )
+            report(len(analyses), total)
+            if move is not None:
+                board.push(move)
+        return analyses
+
+    def _judge(
+        self, record: GameRecord, analyses: list[Analysis], explorer: _ExplorerBetweenBuilds
+    ) -> GameAnalysis:
+        book = OpeningBook(explorer, self._classification.book_min_games)
+        statuses = book.statuses([played.move for played in record.moves])
+        board = chess.Board()
+        moves = []
+        for index, (played, status) in enumerate(zip(record.moves, statuses, strict=True)):
+            judged = classify_move(
+                board,
+                played.move,
+                analyses[index],
+                analyses[index + 1],
+                self._classification,
+                book=status,
+                earlier=analyses[index - 1] if index else None,
+            )
+            moves.append(
+                AnalysedMove(
+                    uci=played.move.uci(),
+                    category=judged.category,
+                    loss=judged.loss,
+                    clock=played.clock,
+                )
+            )
+            board.push(played.move)
+        return GameAnalysis(
+            state="ready",
+            depth=self._depth,
+            moves=tuple(moves),
+            positions=tuple(_evaluation(analysis) for analysis in analyses),
+            book_unknown=BookStatus.UNKNOWN in statuses,
+        )
+
+    def _variant_key(
+        self, game: Game, record: GameRecord, explorer: _ExplorerBetweenBuilds
+    ) -> str | None:
+        opening = self._openings.get(game.opening_id)
+        if opening is None:
+            return None
+        moves = [played.move for played in record.moves]
+        try:
+            return game_variant_key(opening, moves, self._repertoire, explorer.statistics)
+        except ExplorerError as error:
+            _log.warning("Nie ustalono wariantu partii %s: %s", game.uuid, error)
+            return None
+
+
+def _evaluation(analysis: Analysis) -> PositionEvaluation:
+    # No line where the game ends by mate or stalemate.
+    if not analysis.lines:
+        return PositionEvaluation(cp=None, mate=None, best=None)
+    line = analysis.lines[0]
+    score = line.score.white()
+    return PositionEvaluation(cp=score.score(), mate=score.mate(), best=line.move.uci())

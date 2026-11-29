@@ -191,6 +191,11 @@ class ChessComConfig(_Section):
     idle_after_minutes: PositiveInt
 
 
+class GamesConfig(_Section):
+    # Of the engine's analysis of every position of a collected game.
+    analysis_depth: PositiveInt
+
+
 class Config(_Section):
     server: ServerConfig
     data_dir: LocalPath
@@ -203,6 +208,7 @@ class Config(_Section):
     openings: Annotated[list[Opening], Field(min_length=1)]
     assistant: AssistantConfig
     chess_com: ChessComConfig
+    games: GamesConfig
 
     @field_validator("catalog")
     @classmethod

@@ -20,6 +20,8 @@ from chess_analysis.chess_com import ChessCom
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
+from chess_analysis.game_analysis.analyser import GameAnalyser
+from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
 from chess_analysis.game_collection.events import GameFeed
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
@@ -74,7 +76,6 @@ def create_app(
     games.require_known_versions()
     game_feed = GameFeed()
     chess_com = ChessCom(config.chess_com, transport=chess_com_transport)
-    synchronization = Synchronization(config.chess_com, chess_com, games, game_feed)
     explorer = Explorer(
         config.explorer,
         config.data_dir,
@@ -85,6 +86,24 @@ def create_app(
     # A process of its own, so that no other analysis makes the shown position wait.
     live_analysis = LiveAnalysis(config.engine)
     repertoires = RepertoireStore(config.data_dir)
+    # On the background process and behind the builds, like every analysis of a game.
+    analyser = GameAnalyser(
+        engine,
+        explorer,
+        config.openings,
+        config.classification,
+        config.repertoire,
+        depth=config.games.analysis_depth,
+    )
+    game_analyses = AnalysisQueue(games, game_feed, analyser, config.openings)
+    synchronization = Synchronization(
+        config.chess_com,
+        chess_com,
+        games,
+        game_feed,
+        prepare=game_analyses.prepared,
+        on_new_games=game_analyses.wake,
+    )
     # The same engine and explorer as the other routes: one analysis and one request at a time.
     builds = BuildJobs(
         config.repertoire,
@@ -123,7 +142,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        # In its own thread, so that the start does not wait for chess.com.
+        # Each in a thread of its own, so that the start waits neither for the stored
+        # games nor for chess.com.
+        game_analyses.start()
         synchronization.start()
         try:
             yield
@@ -135,6 +156,8 @@ def create_app(
                 await describer.close()
             finally:
                 live_analysis.close()
+                # Before its engine and explorer, so that their end fails no game.
+                game_analyses.close()
                 engine.close()
                 explorer.close()
                 synchronization.close()
@@ -157,7 +180,11 @@ def create_app(
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)
     )
-    app.include_router(games_router(config.openings, games, synchronization, game_feed))
+    app.include_router(
+        games_router(
+            config.openings, games, synchronization, game_feed, game_analyses, repertoires
+        )
+    )
 
     app.include_router(
         catalog_router(

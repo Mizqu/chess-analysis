@@ -14,8 +14,8 @@ from fractions import Fraction
 
 import chess
 
-from chess_analysis.config import RepertoireConfig
-from chess_analysis.explorer import MoveStatistics, OpeningName, PositionStatistics
+from chess_analysis.config import Opening, RepertoireConfig
+from chess_analysis.explorer import OpeningName, PositionStatistics
 
 Statistics = Callable[[chess.Board], PositionStatistics]
 # The move that the repertoire plays for the user in a position.
@@ -88,6 +88,41 @@ def opening_family(start: chess.Board, statistics: Statistics, fallback: str) ->
         board.pop()
 
 
+def game_variant_key(
+    opening: Opening,
+    moves: Sequence[chess.Move],
+    settings: RepertoireConfig,
+    statistics: Statistics,
+) -> str:
+    """The key of the variant of a game of `opening`, named like a path of the tree.
+
+    `moves` are those of the game from the initial position, and begin with the
+    moves of the opening. The positions up to the split move name the game.
+    """
+    start = opening.position()
+    color = chess.WHITE if opening.color == "white" else chess.BLACK
+    family = opening_family(start, statistics, opening.name)
+    board = start.copy()
+    names = _Names()
+    first_reply = None
+    # False once no game continues from a position: nothing after it adds a name.
+    played_on = True
+    for move in moves[len(start.move_stack) :]:
+        if board.ply() >= 2 * settings.split_move:
+            break
+        if first_reply is None and board.turn != color:
+            first_reply = _numbered(board, board.san(move))
+        if played_on:
+            position = statistics(board)
+            names = names.then(position.opening)
+            played_on = bool(position.moves)
+            # A move that the explorer does not list has no name.
+            entry = next((m for m in position.moves if m.uci == move.uci()), None)
+            names = names.then(None if entry is None else entry.opening)
+        board.push(move)
+    return names.key(family, first_reply)
+
+
 def tree_paths(
     start: chess.Board,
     color: chess.Color,
@@ -135,7 +170,7 @@ def tree_paths(
         for entry in sorted(position.moves, key=lambda entry: entry.uci):
             move = chess.Move.from_uci(entry.uci)
             share = Fraction(entry.games, total)
-            reply = first_reply or _numbered(board, entry)
+            reply = first_reply or _numbered(board, entry.san)
             child = (*moves, move), probability * share, names.then(entry.opening), reply
             if entry.games >= settings.min_move_games and share >= Fraction(
                 str(settings.min_branch_share)
@@ -282,7 +317,7 @@ def _after(board: chess.Board, move: chess.Move) -> chess.Board:
     return child
 
 
-def _numbered(board: chess.Board, entry: MoveStatistics) -> str:
+def _numbered(board: chess.Board, san: str) -> str:
     """The move with its number, as in `2.Nf3` and `1...e5`."""
     dots = "." if board.turn == chess.WHITE else "..."
-    return f"{board.fullmove_number}{dots}{entry.san}"
+    return f"{board.fullmove_number}{dots}{san}"

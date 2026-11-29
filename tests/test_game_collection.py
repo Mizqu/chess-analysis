@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -268,3 +269,93 @@ def test_absent_known_and_broken_files_do_not_stop_the_start(store, tmp_path):
     store.require_known_versions()
 
     assert store.sync_state().months == {}
+
+
+def with_variant(key: str):
+    return lambda game: game.model_copy(update={"variant_key": key})
+
+
+def test_a_stored_game_can_be_changed_without_touching_the_others(store):
+    first, second = collected(archive_game(1), archive_game(2))
+    store.add([first, second])
+
+    changed = store.change(first, with_variant("A"))
+
+    assert changed == store.game(first.uuid)
+    assert changed.variant_key == "A"
+    assert store.game(second.uuid) == second
+
+
+def test_a_change_receives_the_game_as_stored_now(store):
+    [original] = collected(archive_game(1))
+    store.add([original])
+    store.change(original, with_variant("A"))
+
+    # The caller still holds the game as it was before that change.
+    store.change(
+        original, lambda game: game.model_copy(update={"opening_id": game.variant_key})
+    )
+
+    assert (store.game(original.uuid).opening_id, store.game(original.uuid).variant_key) == (
+        "A",
+        "A",
+    )
+
+
+def test_a_game_that_is_not_stored_cannot_be_changed(store, tmp_path):
+    [game] = collected(archive_game(1))
+
+    assert store.change(game, with_variant("A")) is None
+    assert not (tmp_path / "games").exists()
+
+
+def test_a_game_that_arrives_during_a_change_of_its_month_is_kept(store):
+    first, second = collected(archive_game(1), archive_game(2))
+    store.add([first])
+    changing = threading.Event()
+    release = threading.Event()
+
+    def slow(game):
+        changing.set()
+        assert release.wait(5)
+        return game.model_copy(update={"variant_key": "A"})
+
+    change = threading.Thread(target=store.change, args=(first, slow))
+    change.start()
+    assert changing.wait(5)
+    addition = threading.Thread(target=store.add, args=([second],))
+    addition.start()
+    # The addition waits for the change, which would otherwise write over it.
+    addition.join(0.2)
+    assert addition.is_alive()
+    release.set()
+    change.join(5)
+    addition.join(5)
+
+    assert sorted(numbered(store.games())) == [1, 2]
+    assert store.game(first.uuid).variant_key == "A"
+
+
+def test_every_game_can_be_changed_at_once(store):
+    store.add(
+        collected(
+            archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC)),
+            archive_game(2, ended=datetime(2026, 11, 5, tzinfo=UTC)),
+        )
+    )
+
+    store.change_all(with_variant("A"))
+
+    assert [game.variant_key for game in store.games()] == ["A", "A"]
+
+
+def test_a_change_of_every_game_leaves_a_file_that_cannot_be_read(store, tmp_path, caplog):
+    broken = tmp_path / "games" / "2026-11.json"
+    broken.parent.mkdir()
+    broken.write_text("half a fi", encoding="utf-8")
+    store.add(collected(archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC))))
+
+    store.change_all(with_variant("A"))
+
+    assert [game.variant_key for game in store.games()] == ["A"]
+    assert broken.read_text(encoding="utf-8") == "half a fi"

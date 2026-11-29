@@ -79,3 +79,7 @@ chess_com:
   poll_seconds: 20
   idle_poll_seconds: 300
   idle_after_minutes: 30
+
+games:
+  # Głębokość analizy każdej pozycji zebranej partii.
+  analysis_depth: 16

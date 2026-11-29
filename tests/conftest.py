@@ -94,6 +94,7 @@ def config_data(tmp_path: Path) -> dict:
             "idle_poll_seconds": 300,
             "idle_after_minutes": 30,
         },
+        "games": {"analysis_depth": 16},
     }
 
 

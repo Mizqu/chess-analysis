@@ -1,0 +1,334 @@
+"""Analyse the collected games in the background, one after another (specification 4.9).
+
+The games without a stored analysis are the queue, newest first; a game that the
+user asked to analyse again goes before them. A game that arrives gets its opening
+at once. One that is too short to analyse is stored as skipped.
+
+An analysis that fails is stored as failed and tried again after a restart. One
+whose result cannot be stored counts as failed until then. Stopping the queue
+leaves the game in analysis as it was.
+
+An analysed game whose variant the explorer could not name has it looked for once
+after the next start, while no game waits for its analysis.
+"""
+
+import logging
+import threading
+import traceback
+from collections.abc import Sequence
+
+from pydantic import BaseModel
+
+from chess_analysis.config import Opening
+from chess_analysis.engine import Abandonment, AnalysisAbandoned, EngineError
+from chess_analysis.game_analysis.analyser import AnalysedGame, GameAnalyser
+from chess_analysis.game_analysis.game_moves import UnreadableGame, read_game
+from chess_analysis.game_analysis.opening_assignment import assigned_opening
+from chess_analysis.game_collection.analyses import (
+    AnalysisState,
+    ErrorCounts,
+    GameAnalysis,
+)
+from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.games import Game, ListedGame
+from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.repertoire.storage import DataFileError
+
+_THREAD_NAME = "game-analysis"
+# How long a stop waits for a request to the explorer that is under way.
+_STOP_TIMEOUT_SECONDS = 5
+# The wait after the queue itself failed, so that it does not fail again at once.
+_RETRY_SECONDS = 30
+
+_log = logging.getLogger(__name__)
+
+
+class AnalysisProgress(BaseModel):
+    """The data of an `analysis_progress` event."""
+
+    uuid: str
+    analysis_state: AnalysisState
+    # Of the user's moves; null unless the state is "ready".
+    error_counts: ErrorCounts | None
+    # Null unless the state is "running".
+    analysed_positions: int | None = None
+    total_positions: int | None = None
+
+
+class AnalysisQueue:
+    """Safe to share between threads.
+
+    `start` begins the work and `close` ends it. Close the queue before its engine
+    and explorer.
+    """
+
+    def __init__(
+        self,
+        store: GameStore,
+        feed: GameFeed,
+        analyser: GameAnalyser,
+        openings: Sequence[Opening],
+    ) -> None:
+        self._store = store
+        self._feed = feed
+        self._analyser = analyser
+        self._openings = openings
+        # Analysed games of an opening that lacked the key of their variant at the start.
+        self._unnamed: list[Game] = []
+        # Ends the wait for a build before the search for such a key.
+        self._naming = Abandonment()
+        # Guards the three fields below, and the choice of the next game.
+        self._lock = threading.RLock()
+        # The game in analysis, with what ends its analysis.
+        self._running: tuple[str, Abandonment] | None = None
+        # The games that the user asked to analyse again, in the order of asking.
+        self._requested: list[str] = []
+        # Why the result of a game could not be stored.
+        self._unsaved: dict[str, str] = {}
+        self._wake = threading.Event()
+        self._stopping = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        # A daemon, so that a request without an answer does not keep the application open.
+        self._thread = threading.Thread(target=self._work, name=_THREAD_NAME, daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        self._stopping.set()
+        self._naming.abandon()
+        with self._lock:
+            if self._running is not None:
+                self._running[1].abandon()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(_STOP_TIMEOUT_SECONDS)
+
+    def wake(self) -> None:
+        """Look for games to analyse: new ones are in the store."""
+        self._wake.set()
+
+    def prepared(self, game: Game) -> Game:
+        """`game` with the opening that it belongs to now, and skipped when too short.
+
+        A game that moves to an opening loses its analysis, so that the next one
+        finds the key of its variant.
+        """
+        record = read_game(game.pgn)
+        changes: dict[str, object] = {}
+        opening_id = assigned_opening(
+            self._openings, game.color, [played.move for played in record.moves]
+        )
+        if opening_id != game.opening_id:
+            changes = {"opening_id": opening_id, "variant_key": None}
+            if opening_id is not None:
+                changes["analysis"] = None
+        if record.too_short_to_analyse:
+            changes["analysis"] = GameAnalysis(state="skipped")
+        return game.model_copy(update=changes)
+
+    def listed(self, game: Game) -> ListedGame:
+        """The entry of the list of a stored game, as far as its analysis is now."""
+        entry = game.summary()
+        if game.analysis is not None:
+            return entry
+        with self._lock:
+            if self._running is not None and self._running[0] == game.uuid:
+                return entry.model_copy(update={"analysis_state": "running"})
+            if game.uuid in self._unsaved:
+                return entry.model_copy(update={"analysis_state": "failed"})
+        return entry
+
+    def problem(self, uuid: str) -> str | None:
+        """Why the result of the game's analysis could not be stored, if it could not."""
+        with self._lock:
+            return self._unsaved.get(uuid)
+
+    def reanalyse(self, uuid: str) -> ListedGame | None:
+        """Analyse the game again, before the queued ones; None for an unknown game.
+
+        The stored analysis is removed. A game in analysis, and one too short to
+        analyse, stays as it is. Raises `DataFileError`.
+        """
+        game = self._store.game(uuid)
+        if game is None:
+            return None
+        with self._lock:
+            if self._running is not None and self._running[0] == uuid:
+                return self.listed(game)
+            changed = self._store.change(game, _without_result)
+            if changed is None:
+                return None
+            if changed.analysis is None:
+                self._unsaved.pop(uuid, None)
+                if uuid not in self._requested:
+                    self._requested.append(uuid)
+        self._publish(self.listed(changed))
+        self._wake.set()
+        return self.listed(changed)
+
+    def _work(self) -> None:
+        self._guarded(self._restore)
+        while not self._stopping.is_set():
+            # Cleared first, so that a game that arrives during the choice is not missed.
+            self._wake.clear()
+            if not (self._guarded(self._analyse_next) or self._guarded(self._name_next)):
+                self._wake.wait()
+
+    def _guarded(self, work) -> bool:
+        """Do `work`; a failure is logged and leaves the queue going."""
+        try:
+            return bool(work())
+        except Exception as error:
+            _log_failure("Kolejka analizy partii nie powiodła się", error)
+            self._stopping.wait(_RETRY_SECONDS)
+            return True
+
+    def _restore(self) -> None:
+        """Bring the stored games up to date and queue the failed ones again."""
+
+        def restored(game: Game) -> Game:
+            if game.analysis is not None and game.analysis.state == "failed":
+                game = game.model_copy(update={"analysis": None})
+            return self.prepared(game)
+
+        self._store.change_all(restored)
+        self._unnamed = [
+            game
+            for game in self._store.games()
+            if game.opening_id is not None
+            and game.variant_key is None
+            and game.analysis is not None
+            and game.analysis.state == "ready"
+        ]
+
+    def _analyse_next(self) -> bool:
+        """Analyse the next game of the queue; False when there is none."""
+        with self._lock:
+            if self._stopping.is_set() or (game := self._next_game()) is None:
+                return False
+            abandonment = Abandonment()
+            self._running = game.uuid, abandonment
+        stored = None
+        try:
+            stored = self._analyse(game, abandonment)
+        finally:
+            with self._lock:
+                self._running = None
+        if not self._stopping.is_set():
+            self._publish(self.listed(stored or game))
+        return True
+
+    def _name_next(self) -> bool:
+        """Look for the next missing variant key; False when none is left to look for."""
+        if self._stopping.is_set() or not self._unnamed:
+            return False
+        game = self._unnamed.pop(0)
+        try:
+            key = self._analyser.variant_key(game, self._naming)
+        except AnalysisAbandoned:
+            return False
+        except (UnreadableGame, EngineError) as error:
+            _log.warning("Nie ustalono wariantu partii %s: %s", game.uuid, error)
+            return True
+
+        def named(stored: Game) -> Game:
+            # An analysis that ran in the meantime has the newer key.
+            if stored.variant_key is not None or stored.opening_id != game.opening_id:
+                return stored
+            return stored.model_copy(update={"variant_key": key})
+
+        if key is not None:
+            try:
+                self._store.change(game, named)
+            except DataFileError as error:
+                _log.warning("%s", error)
+        return True
+
+    def _next_game(self) -> Game | None:
+        waiting = {
+            game.uuid: game
+            # Newest first.
+            for game in self._store.games()
+            if game.analysis is None and game.uuid not in self._unsaved
+        }
+        self._requested = [uuid for uuid in self._requested if uuid in waiting]
+        if self._requested:
+            return waiting[self._requested[0]]
+        return next(iter(waiting.values()), None)
+
+    def _analyse(self, game: Game, abandonment: Abandonment) -> Game | None:
+        """Analyse `game` and store the result; None when nothing was stored."""
+
+        def report(done: int, total: int) -> None:
+            self._publish(
+                self._running_entry(game), analysed_positions=done, total_positions=total
+            )
+
+        try:
+            report(0, len(read_game(game.pgn).moves) + 1)
+            result = self._analyser.analyse(game, abandonment, report)
+        except AnalysisAbandoned:
+            return None
+        except (UnreadableGame, EngineError) as error:
+            result = _failed(str(error))
+        except OSError as error:
+            result = _failed(f"Nie można zapisać danych aplikacji: {error}")
+        except Exception as error:
+            _log_failure(f"Analiza partii {game.uuid} nie powiodła się", error)
+            result = _failed(
+                f"Analiza nie powiodła się z powodu błędu programu ({type(error).__name__}). "
+                "Szczegóły są w logu."
+            )
+        # The engine fails when the application closes it, which is no failure of the game.
+        if self._stopping.is_set():
+            return None
+        if result.analysis.state == "failed":
+            _log.warning(
+                "Nie przeanalizowano partii %s: %s", game.uuid, result.analysis.problem
+            )
+
+        def completed(stored: Game) -> Game:
+            changes: dict[str, object] = {"analysis": result.analysis}
+            # A key that could not be found now does not remove the known one.
+            if result.variant_key is not None:
+                changes["variant_key"] = result.variant_key
+            return stored.model_copy(update=changes)
+
+        try:
+            return self._store.change(game, completed)
+        except DataFileError as error:
+            _log.warning("%s", error)
+            with self._lock:
+                self._unsaved[game.uuid] = str(error)
+            return None
+
+    def _running_entry(self, game: Game) -> ListedGame:
+        return game.summary().model_copy(update={"analysis_state": "running"})
+
+    def _publish(self, entry: ListedGame, **progress: int) -> None:
+        event = AnalysisProgress(
+            **entry.model_dump(include={"uuid", "analysis_state", "error_counts"}), **progress
+        )
+        self._feed.publish("analysis_progress", event.model_dump(mode="json"))
+
+
+def _without_result(game: Game) -> Game:
+    """`game` ready to be analysed again; a skipped game has no result to remove."""
+    if game.analysis is not None and game.analysis.state == "skipped":
+        return game
+    return game.model_copy(update={"analysis": None})
+
+
+def _failed(problem: str) -> AnalysedGame:
+    return AnalysedGame(GameAnalysis(state="failed", problem=problem))
+
+
+def _log_failure(what: str, error: Exception) -> None:
+    # Without the message, which could repeat the record of a game with its players.
+    _log.error(
+        "%s (%s)\n%s",
+        what,
+        type(error).__name__,
+        "".join(traceback.format_tb(error.__traceback__)),
+    )

@@ -32,6 +32,7 @@ openings openings.0.id openings.0.name openings.0.moves openings.0.color
 assistant assistant.model
 chess_com chess_com.username chess_com.user_agent chess_com.poll_seconds
 chess_com.idle_poll_seconds chess_com.idle_after_minutes
+games games.analysis_depth
 """.split()
 
 
@@ -90,6 +91,7 @@ def test_repository_configuration_is_valid(config_data, write_config):
         config.chess_com.idle_poll_seconds,
         config.chess_com.idle_after_minutes,
     ) == (20, 300, 30)
+    assert config.games.analysis_depth == 16
     assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
         ("Partia angielska", "white", AFTER_C4),
         ("Obrona Caro-Kann", "black", AFTER_E4_C6),
@@ -164,6 +166,9 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("chess_com.poll_seconds", "20"),
         ("chess_com.idle_poll_seconds", 2.5),
         ("chess_com.idle_after_minutes", -30),
+        ("games.analysis_depth", 0),
+        ("games.analysis_depth", 16.0),
+        ("games.analysis_depth", "16"),
     ],
 )
 def test_wrong_value_names_the_key(key, value, config_data, write_config):

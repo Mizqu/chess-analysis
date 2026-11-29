@@ -12,7 +12,8 @@ An analysis that nobody waits for any more can be abandoned: its search ends and
 its unfinished result is not stored.
 
 A deferrable analysis, one of many that nobody waits for in particular, lets every
-other one search first.
+other one search first. Whatever else yields in the same way, as the other work
+of a game's analysis does, waits with `wait_while_holding_back`.
 """
 
 import concurrent.futures
@@ -202,6 +203,14 @@ class _SearchTurns:
                 self._searching = False
                 self._changed.notify_all()
 
+    def wait_while_holding_back(self, check: Callable[[], None]) -> None:
+        """Return when no deferrable search is held back; `check` raises to give up."""
+        with self._changed:
+            check()
+            while self._holding_back:
+                self._changed.wait(_WAITING_CHECK_SECONDS)
+                check()
+
     @contextlib.contextmanager
     def holding_back_deferrable(self) -> Iterator[None]:
         with self._changed:
@@ -257,6 +266,19 @@ class Engine:
         deferrable one in between.
         """
         return self._turns.holding_back_deferrable()
+
+    def wait_while_holding_back(self, abandonment: Abandonment) -> None:
+        """Return once no block of `holding_back_deferrable` is open.
+
+        Raises `AnalysisAbandoned` when `abandonment` ends the wait, and
+        `EngineError` when the engine is closed.
+        """
+
+        def still_wanted() -> None:
+            abandonment.check()
+            self._process.require_open()
+
+        self._turns.wait_while_holding_back(still_wanted)
 
     def evaluate_moves(
         self, board: chess.Board, depth: int, moves: Iterable[chess.Move]
