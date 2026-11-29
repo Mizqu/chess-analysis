@@ -113,7 +113,6 @@ def test_the_list_describes_each_game_newest_first(filled, start):
         "color": "white",
         "result": "win",
         "opening_id": "english",
-        "variant_key": None,
     }
 
 

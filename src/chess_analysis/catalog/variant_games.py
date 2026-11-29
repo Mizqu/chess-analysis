@@ -22,11 +22,9 @@ class Record(BaseModel):
     losses: int
 
 
-def games_by_key[Played: GameSummary](
-    games: Iterable[Played], opening_id: str
-) -> dict[str, list[Played]]:
+def games_by_key(games: Iterable[Game], opening_id: str) -> dict[str, list[Game]]:
     """The games of the opening by their variant keys; a game without a key is left out."""
-    found: dict[str, list[Played]] = {}
+    found: dict[str, list[Game]] = {}
     for game in games:
         if game.opening_id == opening_id and game.variant_key is not None:
             found.setdefault(game.variant_key, []).append(game)

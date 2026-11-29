@@ -9,7 +9,7 @@ from chess_analysis.catalog.descriptions import Description, DescriptionView, vi
 from chess_analysis.catalog.position import catalog_line, catalog_position
 from chess_analysis.catalog.variant_games import Record, games_by_key, record
 from chess_analysis.config import CatalogConfig, Opening
-from chess_analysis.game_collection.games import GameSummary
+from chess_analysis.game_collection.games import Game
 from chess_analysis.notation import LineMove
 from chess_analysis.repertoire.model import Repertoire
 from chess_analysis.repertoire.variants import frequent_keys
@@ -54,7 +54,7 @@ class Catalog(_Record):
 def catalog_of(
     opening: Opening,
     repertoire: Repertoire,
-    games: Iterable[GameSummary],
+    games: Iterable[Game],
     descriptions: Mapping[str, Description],
     settings: CatalogConfig,
 ) -> Catalog:
