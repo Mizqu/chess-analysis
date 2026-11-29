@@ -36,6 +36,11 @@ repertoire:
   min_move_games: 100
   min_position_games: 50
 
+catalog:
+  # Pozycja katalogowa: po tym ruchu użytkownika w linii głównej wariantu.
+  # Między repertoire.min_move a repertoire.target_move.
+  position_move: 8
+
 classification:
   # Największa strata (0-1) ruchu dobrego, niedokładności i błędu.
   good_max_loss: 0.05

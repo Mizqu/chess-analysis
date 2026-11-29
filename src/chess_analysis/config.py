@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -116,6 +117,11 @@ class RepertoireConfig(_Section):
         return self
 
 
+class CatalogConfig(_Section):
+    # The number of the user's move after which a main line shows the catalog position.
+    position_move: PositiveInt
+
+
 class ClassificationConfig(_Section):
     good_max_loss: Share
     inaccuracy_max_loss: Share
@@ -163,9 +169,24 @@ class Config(_Section):
     engine: EngineConfig
     explorer: ExplorerConfig
     repertoire: RepertoireConfig
+    # After `repertoire`, whose line lengths bound it.
+    catalog: CatalogConfig
     classification: ClassificationConfig
     openings: Annotated[list[Opening], Field(min_length=1)]
     assistant: AssistantConfig
+
+    @field_validator("catalog")
+    @classmethod
+    def _catalog_position_lies_on_the_main_lines(
+        cls, catalog: CatalogConfig, info: ValidationInfo
+    ) -> CatalogConfig:
+        # Absent when it is not valid itself.
+        lines: RepertoireConfig | None = info.data.get("repertoire")
+        if lines and not lines.min_move <= catalog.position_move <= lines.target_move:
+            raise ValueError(
+                "position_move musi być między repertoire.min_move a repertoire.target_move"
+            )
+        return catalog
 
     @field_validator("openings")
     @classmethod

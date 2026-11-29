@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from chess_analysis.assistant import Assistant, ClientFactory
+from chess_analysis.catalog.descriptions import DescriptionStore
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
@@ -26,6 +27,7 @@ from chess_analysis.saved_lines import SavedLineStore
 from chess_analysis.settings import EngineSettings, SettingsStore
 from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
+from chess_analysis.web.catalog import catalog_router
 from chess_analysis.web.chat import chat_router
 from chess_analysis.web.explanations import explanations_router
 from chess_analysis.web.local_only import LocalOnlyMiddleware
@@ -57,6 +59,8 @@ def create_app(
     the client that talks to Claude Code. Raises `DataFileError` when a data file
     has a schema version that the application does not know.
     """
+    descriptions = DescriptionStore(config.data_dir)
+    descriptions.check_versions()
     explorer = Explorer(
         config.explorer,
         config.data_dir,
@@ -77,6 +81,14 @@ def create_app(
     explainer = Assistant(
         config, engine, explorer, create_client=claude_client, keep_conversation=False
     )
+    describer = Assistant(
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=False,
+        records_descriptions=True,
+    )
     progress = ProgressStore(config.data_dir)
     practice = PracticeSessions(repertoires, progress, chance=random.Random(), today=date.today)
     saved_lines = SavedLineStore(config.data_dir, now=lambda: datetime.now(UTC))
@@ -96,6 +108,7 @@ def create_app(
             try:
                 await chat.close()
                 await explainer.close()
+                await describer.close()
             finally:
                 engine.close()
                 explorer.close()
@@ -116,6 +129,10 @@ def create_app(
     app.include_router(chat_router(chat, config.openings, repertoires))
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)
+    )
+
+    app.include_router(
+        catalog_router(config.openings, repertoires, descriptions, describer, config.catalog)
     )
 
     @app.get("/")

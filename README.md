@@ -80,6 +80,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `repertoire.max_own_move_loss` | największa dopuszczalna strata własnego ruchu (0-1) |
 | `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
 | `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
+| `catalog.position_move` | numer ruchu użytkownika, po którym linia główna daje pozycję katalogową; od `repertoire.min_move` do `repertoire.target_move` |
 | `classification.good_max_loss`, `classification.inaccuracy_max_loss`, `classification.mistake_max_loss` | największa strata (0-1) ruchu dobrego, niedokładności i błędu; muszą być niemalejące |
 | `classification.material_loss_points` | najmniejsza utrata materiału (w pionach), przy której duża strata jest poważnym błędem |
 | `classification.miss_material_gain` | najmniejszy niewykorzystany zysk materiału (w pionach), który daje przeoczenie |
@@ -142,13 +143,30 @@ Strumień kończy się jednym zdarzeniem `done` albo `error`. Wartości `kind`: 
 
 Rozmowa trwa do `DELETE /api/chat` albo zatrzymania aplikacji i nie jest zapisywana; po błędzie samej sesji (m.in. wygasłe logowanie) następna wiadomość zaczyna nową. Pytania są obsługiwane po jednym. Zamknięcie strumienia przez przeglądarkę przerywa odpowiedź, a rozmowa trwa dalej.
 
-Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i wariant z linią główną i błędami przeciwnika), `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica): bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
+Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i wariant z linią główną i błędami przeciwnika), `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica), a przy [opisie katalogowym](#katalog-opisy-pozycji) dodatkowo `record_catalog_description`: bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
 
 ## Wyjaśnienia wariantów
 
 `POST /api/openings/{id}/variants/{variant_id}/explanation` z `{"regenerate": false}` odpowiada strumieniem zdarzeń czatu. Zapisane wyjaśnienie przychodzi od razu, bez pytania do Claude'a; gdy go nie ma albo przy `true`, Claude pisze nowe (sekcje: struktura pionów, rozstawienie figur, plan na dalszą grę, błędy przeciwnika) w osobnej rozmowie, niezależnej od czatu i `DELETE /api/chat`. Zapisywana jest tylko pełna odpowiedź, tuż przed zdarzeniem `done`: przerwany strumień, błąd i pusta odpowiedź zostawiają poprzednie wyjaśnienie. Nieudany zapis kończy strumień błędem `not_saved`. Nieznany albo niezbudowany debiut i nieznany wariant dają 404.
 
 Wyjaśnienia są zapisywane w `data_dir/explanations`, razem z linią główną, której dotyczą. Gdy przebudowa zmieni linię główną, stare wyjaśnienie nie jest pokazywane ani eksportowane. `GET /api/openings/{id}` podaje aktualne wyjaśnienie w polu `explanation` wariantu.
+
+## Katalog: opisy pozycji
+
+Pozycja katalogowa wariantu to pozycja linii głównej po ruchu użytkownika numer `catalog.position_move` (numer ruchu w partii), a w krótszej linii jej ostatnia pozycja. Opis katalogowy to motywy oraz silne i słabe figury obu kolorów w tej pozycji.
+
+| Żądanie | Działanie |
+|---|---|
+| `POST /api/catalog/{id}/variants/{variant_id}/description` z `{"regenerate": false}` | Claude pisze opis; odpowiedzią jest strumień zdarzeń czatu |
+| `PUT /api/catalog/{id}/variants/{variant_id}/description` z `{"motifs": [...], "pieces": [{"square": ..., "kind": ..., "note": ...}], "approved": false}` | zapis całej wersji użytkownika; odpowiada opisem: `motifs`, `pieces`, `state`, `outdated` |
+
+**Generowanie.** Każdy opis powstaje w osobnej rozmowie, w której Claude ma poza narzędziami czatu także `record_catalog_description` (`motifs`, `pieces`: `square`, `kind` = `strong` albo `weak`, `note`). Opis zapisuje wyłącznie to narzędzie, w całości; tekst odpowiedzi nie jest zapisywany. Narzędzie odrzuca puste listy i teksty, nieznane pola, nieistniejące lub powtórzone pole szachownicy i pole, na którym nic nie stoi, a Claude dostaje powód i może poprawić opis. Przerwany strumień niczego już nie zapisuje; opis zapisany przed przerwaniem lub błędem zostaje. Odpowiedź bez zapisanego opisu kończy się zdarzeniem `error` (`failed`, a `not_saved`, gdy poprawnego opisu nie dało się zapisać).
+
+Gdy wariant ma już opis, `false` nie pyta Claude'a: opis wygenerowany daje samo `done`, a zmieniony lub zatwierdzony 409. `true` zastępuje zapisany opis, także zmieniony i zatwierdzony (to potwierdzenie użytkownika). Zmiana zrobiona w trakcie generowania zostaje, a strumień kończy się błędem `not_saved`.
+
+**Zmiany użytkownika.** `state` to `generated` (od Claude'a), `edited` (zmieniony) albo `approved` (`approved: true`); zapis bez zmian i bez zatwierdzenia zostawia `generated`. Komentarz figury może być pusty, motyw nie. Błędne pole daje 422, a wariant bez opisu 404. Nieznany albo niezbudowany debiut i nieznany wariant dają 404 przy obu żądaniach.
+
+Opisy są zapisywane w `data_dir/catalog`, osobno dla każdego debiutu, razem z pozycją, której dotyczą. Gdy przebudowa zmieni pozycję katalogową, opis zostaje przy tamtej pozycji z `outdated: true` (figury są sprawdzane względem niej) aż do nowego generowania. Plik, którego nie można odczytać, nie jest nadpisywany (500), a plik z nieznaną `schema_version` zatrzymuje start aplikacji z jego nazwą.
 
 ## Zapisane linie
 
