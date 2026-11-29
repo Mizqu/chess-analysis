@@ -28,6 +28,7 @@ def serve(config_data, write_config):
         claude: ClaudeSubstitute | None = None,
         *,
         explorer_transport: httpx.BaseTransport | None = None,
+        chess_com_transport: httpx.BaseTransport | None = None,
     ) -> httpx.Client:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -37,6 +38,7 @@ def serve(config_data, write_config):
             load_config(write_config(config_data)),
             explorer_transport=explorer_transport,
             claude_client=claude,
+            chess_com_transport=chess_com_transport,
         )
         server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")

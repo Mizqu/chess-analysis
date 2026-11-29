@@ -90,6 +90,11 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `classification.book_min_games` | najmniejsza liczba partii mistrzów, przy której ruch jest książkowy |
 | `openings` | lista debiutów: `id` (małe litery, cyfry, myślniki), `name`, `moves` (ruchy w SAN od pozycji początkowej), `color` (`white` lub `black`) |
 | `assistant.model` | model Claude'a |
+| `chess_com.username` | nazwa konta chess.com, którego partie trafiają do zbioru (litery, cyfry, `_`, `-`) |
+| `chess_com.user_agent` | nagłówek `User-Agent` zapytań do chess.com (ASCII): nazwa narzędzia bez danych osobowych; możesz dopisać kontakt |
+| `chess_com.poll_seconds` | odstęp w sekundach między sprawdzeniami bieżącego miesiąca (liczba całkowita od 1) |
+| `chess_com.idle_poll_seconds` | dłuższy odstęp w sekundach, gdy od dawna nie ma nowej partii (liczba całkowita od 1) |
+| `chess_com.idle_after_minutes` | po ilu minutach bez nowej partii obowiązuje dłuższy odstęp (liczba całkowita od 1) |
 
 Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zmiennej środowiskowej `LICHESS_TOKEN` (token bez żadnych uprawnień, tworzony w ustawieniach konta Lichess). Bez tokenu aplikacja startuje i odpowiada z cache, a pytanie o nową pozycję kończy się komunikatem o tokenie.
 
@@ -163,6 +168,27 @@ Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i war
 `POST /api/openings/{id}/variants/{variant_id}/explanation` z `{"regenerate": false}` odpowiada strumieniem zdarzeń czatu. Zapisane wyjaśnienie przychodzi od razu, bez pytania do Claude'a; gdy go nie ma albo przy `true`, Claude pisze nowe (sekcje: struktura pionów, rozstawienie figur, plan na dalszą grę, błędy przeciwnika) w osobnej rozmowie, niezależnej od czatu i `DELETE /api/chat`. Zapisywana jest tylko pełna odpowiedź, tuż przed zdarzeniem `done`: przerwany strumień, błąd i pusta odpowiedź zostawiają poprzednie wyjaśnienie. Nieudany zapis kończy strumień błędem `not_saved`. Nieznany albo niezbudowany debiut i nieznany wariant dają 404.
 
 Wyjaśnienia są zapisywane w `data_dir/explanations`, razem z linią główną, której dotyczą. Gdy przebudowa zmieni linię główną, stare wyjaśnienie nie jest pokazywane ani eksportowane. `GET /api/openings/{id}` podaje aktualne wyjaśnienie w polu `explanation` wariantu.
+
+## Zbiór partii
+
+Aplikacja zbiera partie konta `chess_com.username` z publicznego API chess.com (archiwa miesięczne), bez logowania i bez tokenu. Specyfikacja: [docs/games-and-catalog-spec.md](docs/games-and-catalog-spec.md), rozdział 4.8.
+
+- Po starcie, dopóki aplikacja działa, sprawdzany jest bieżący miesiąc (UTC) co `chess_com.poll_seconds`; po `chess_com.idle_after_minutes` bez nowej partii co `chess_com.idle_poll_seconds`. Nowa partia albo `POST /api/games/sync` przywraca krótki odstęp. W pierwszej dobie miesiąca sprawdzany jest też poprzedni.
+- Sprawdzenie wysyła `If-None-Match`, więc niezmieniony miesiąc kosztuje odpowiedź 304. Zapytania idą po jednym; po statusie 429 przez 60 s nic nie jest wysyłane.
+- Do zbioru trafiają partie z `rules = chess` rozpoczęte od zwykłej pozycji; partie się nie powtarzają (klucz `uuid`) i nie znikają.
+- Wcześniejsze miesiące, także te z przerwy w działaniu aplikacji, dociąga `POST /api/games/months`.
+
+| Żądanie | Działanie |
+|---|---|
+| `GET /api/games` z opcjonalnymi `time_class` (`bullet`, `blitz`, `rapid`, `daily`), `color` (`white`, `black`), `result` (`win`, `draw`, `loss`), `opening_id` (id debiutu albo `none`) | `games` od najnowszej (bez PGN; `color` i `result` dotyczą użytkownika) i `sync`, stan synchronizacji; filtry się łączą, nieznana wartość daje 422 |
+| `GET /api/games/{uuid}` | partia z PGN; nieznana 404 |
+| `GET /api/games/events` | strumień SSE: od razu `sync_status`, potem `game_added` (partia jak na liście) i `sync_status` po każdym sprawdzeniu |
+| `POST /api/games/sync` | sprawdzenie od razu, w tle (202 ze stanem synchronizacji); w przerwie po 429 dopiero po niej |
+| `POST /api/games/months` z `{"year": 2026, "month": 10}` | pobranie całego miesiąca: `month`, `added` i `problem` (pominięte partie albo puste); 429 w limicie chess.com, 502, gdy chess.com nie odpowiada, odpowiada błędem lub w nieoczekiwanym kształcie albo nie zna użytkownika, 500, gdy nie można zapisać partii |
+
+Stan synchronizacji (`sync`, `sync_status`): `checked_at`, `outcome` (`new_games`, `unchanged`, `error`; puste przed pierwszym sprawdzeniem), `added`, `message` i `next_check_at`. Błędy chess.com i brak sieci nie przeszkadzają reszcie aplikacji.
+
+Partie są zapisywane w `data_dir/games`: plik `RRRR-MM.json` z partiami zakończonymi w tym miesiącu (UTC) i `sync.json` z ETag-ami i ostatnim wynikiem. Pliku z partiami, którego nie można odczytać, aplikacja nie nadpisuje. Przy pliku z nieznaną `schema_version` nie startuje i podaje jego ścieżkę. Po zmianie `chess_com.username` partie poprzedniego konta zostają w zbiorze.
 
 ## Katalog: opisy pozycji
 

@@ -54,6 +54,8 @@ python -m chess_analysis --config config.yaml
 
 Adres: `http://127.0.0.1:8765`
 
+Po starcie aplikacja pobiera partie konta `chess_com.username` z `api.chess.com` i sprawdza je dalej, dopóki działa (bez sekretu). Bez sieci startuje i działa na partiach z `data_dir/games`, a stan synchronizacji podaje błąd.
+
 Statystyki pozycji spoza cache explorera wymagają sieci i tokenu w zmiennej środowiskowej `LICHESS_TOKEN`, odczytywanej przy starcie. Bez nich aplikacja startuje i działa na danych z cache.
 
 Czat (`POST /api/chat`) i „Wyjaśnij plan” wymagają Claude Code zalogowanego na subskrypcję i sieci, a każde pytanie i każde nowe wyjaśnienie zużywa limit planu. Bez logowania aplikacja startuje, a oba zwracają zdarzenie `error`; zapisane wyjaśnienia są nadal widoczne.

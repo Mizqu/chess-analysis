@@ -2,8 +2,11 @@ import json
 from pathlib import Path
 
 import chess.engine
+import httpx
 import pytest
 import yaml
+
+from chess_analysis.chess_com import ChessCom
 
 EXPLORER_FIXTURES = Path(__file__).parent / "fixtures" / "explorer"
 
@@ -16,6 +19,20 @@ def explorer_fixture():
         return json.loads((EXPLORER_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
 
     return load
+
+
+@pytest.fixture(autouse=True)
+def no_real_chess_com(monkeypatch) -> None:
+    """An application that a test starts finds no chess.com, unless the test brings one."""
+    create = ChessCom.__init__
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("the tests need no network", request=request)
+
+    def create_cut_off(client: ChessCom, settings, *, transport=None, **options) -> None:
+        create(client, settings, transport=transport or httpx.MockTransport(refuse), **options)
+
+    monkeypatch.setattr(ChessCom, "__init__", create_cut_off)
 
 
 @pytest.fixture
@@ -70,6 +87,13 @@ def config_data(tmp_path: Path) -> dict:
             {"id": "caro-kann", "name": "Obrona Caro-Kann", "moves": ["e4", "c6"], "color": "black"},
         ],
         "assistant": {"model": "claude-sonnet-5-5"},
+        "chess_com": {
+            "username": "Test-Player",
+            "user_agent": "chess-study-client",
+            "poll_seconds": 20,
+            "idle_poll_seconds": 300,
+            "idle_after_minutes": 30,
+        },
     }
 
 
