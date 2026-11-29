@@ -73,7 +73,6 @@ def create_app(
     does not know.
     """
     descriptions = DescriptionStore(config.data_dir)
-    descriptions.check_versions()
     games = GameStore(config.data_dir)
     games.require_known_versions()
     game_feed = GameFeed()
