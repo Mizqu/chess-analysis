@@ -87,10 +87,6 @@ export function createPracticeView(section, {study, savedLines, onProgress}) {
             // The lines of the opening may hold the moves that are being practised.
             concealed: !session.finished,
         })
-        // The end of the exercise ends a recording, with the last moves in it.
-        if (session.finished) {
-            savedLines.end()
-        }
     }
 
     async function ask(url, body) {
@@ -118,6 +114,10 @@ export function createPracticeView(section, {study, savedLines, onProgress}) {
         failure = refusal
         session = answer ?? session
         render()
+        // The end of the exercise ends a recording, with the last moves in it.
+        if (answer?.finished) {
+            savedLines.end()
+        }
         // Takes a wrong move back: the position of the session did not change.
         board.restore()
     }
