@@ -17,6 +17,7 @@ from chess_analysis.assistant import Assistant, ClientFactory
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
+from chess_analysis.live_analysis import LiveAnalysis
 from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
@@ -59,6 +60,8 @@ def create_app(
         transport=explorer_transport,
     )
     engine = Engine(config.engine, config.data_dir)
+    # A process of its own, so that no other analysis makes the shown position wait.
+    live_analysis = LiveAnalysis(config.engine)
     repertoires = RepertoireStore(config.data_dir)
     # The same engine and explorer as the other routes: one analysis and one request at a time.
     builds = BuildJobs(
@@ -85,6 +88,7 @@ def create_app(
                 await chat.close()
                 await explainer.close()
             finally:
+                live_analysis.close()
                 engine.close()
                 explorer.close()
 
@@ -98,7 +102,7 @@ def create_app(
     app.include_router(pgn_router(config.openings, repertoires, explanations))
     app.include_router(practice_router(config.openings, repertoires, practice))
     app.include_router(positions_router(explorer))
-    app.include_router(analysis_router(engine, config.engine))
+    app.include_router(analysis_router(live_analysis, config.engine))
     app.include_router(chat_router(chat, config.openings, repertoires))
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)
