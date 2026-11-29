@@ -1,16 +1,19 @@
 // The section of games: the synchronisation and the list with its filters, kept up
-// to date while the section shows.
+// to date while they show, and the review of the game that the address names.
 
 import {requestJson} from "./api.js"
 import {followGames} from "./game_events.js"
 import {createGameList, withProgress} from "./game_list.js"
+import {createGameReview} from "./game_review.js"
 import {createSynchronizationPanel} from "./synchronization_panel.js"
 
 // New games can come many at a time; the list is loaded for them at most this often.
 const RELOAD_GAP_MILLISECONDS = 1000
 
-export function createGamesView(section) {
-    const part = (selector) => section.querySelector(selector)
+// `shared` is what the review shares with the other boards, see game_review.js.
+export function createGamesView(section, shared) {
+    const listPage = section.querySelector("[data-game-list]")
+    const part = (selector) => listPage.querySelector(selector)
     const filters = part("#game-filters")
     const count = part("[data-count]")
     const note = part("[data-note]")
@@ -36,8 +39,12 @@ export function createGamesView(section) {
     const progressSince = new Map()
     let timer = null
     let loadedAt = -RELOAD_GAP_MILLISECONDS
-    // Stops following the events; null while the section does not show.
+    // Stops following the events; null while the list does not show.
     let stopFollowing = null
+    const review = createGameReview(section.querySelector("[data-game-review]"), {
+        ...shared,
+        openingName: (id) => openingNames.get(id) ?? id,
+    })
 
     // The chosen filters as the query of the list.
     function chosenFilters() {
@@ -155,6 +162,7 @@ export function createGamesView(section) {
             select.add(new Option(name, id), last)
         }
         draw()
+        review.render()
     }
 
     function follow() {
@@ -187,15 +195,33 @@ export function createGamesView(section) {
     draw()
 
     return {
-        // The events are followed only while the section is on the screen.
-        show(visible) {
-            if (visible && stopFollowing === null) {
+        // `visible` is whether the section shows, and `uuid` names the game that the
+        // address asks to review, or is null for the list. The events of the list are
+        // followed only while it is on the screen.
+        show(visible, uuid) {
+            const reviewed = visible ? uuid : null
+            const listing = visible && reviewed === null
+            if (visible) {
+                listPage.hidden = !listing
+                // The review names the opening of its game too.
+                loadOpenings()
+            }
+            if (listing && stopFollowing === null) {
                 follow()
-            } else if (!visible && stopFollowing !== null) {
+            } else if (!listing && stopFollowing !== null) {
                 stopFollowing()
                 stopFollowing = null
                 cancelLoading()
             }
+            if (reviewed === null) {
+                review.close()
+            } else {
+                review.open(reviewed)
+            }
         },
+
+        // Moves through the reviewed game as the control `name` does, "back" or
+        // "forward". Returns false while no game is on the screen.
+        step: (name) => review.step(name),
     }
 }

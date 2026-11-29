@@ -6,8 +6,9 @@ import {formatDate, formatLine, formatMoveCount} from "./formatting.js"
 import {button, element} from "./rendering.js"
 
 // Fills `section`. `onOpen(line)` shows a saved line on a board: `path`, `fen`,
-// `moves` and `name` as the server gives them.
-export function createSavedLines(section, {store, onOpen}) {
+// `moves` and `name` as the server gives them. `keeping` names the controls of the
+// board that end a recording and keep its moves, see checkpoint.js.
+export function createSavedLines(section, {store, onOpen, keeping = ["Początek"]}) {
     const recorder = element("div", "checkpoint")
     const summary = element("summary", "",
         "Pokaż zapisane linie (mogą zdradzić ruchy ćwiczenia)")
@@ -15,7 +16,7 @@ export function createSavedLines(section, {store, onOpen}) {
     const list = element("ul", "saved-line-list")
     const disclosure = element("details", "saved-line-disclosure", summary, note, list)
     section.append(recorder, disclosure)
-    const checkpoint = createCheckpoint(recorder, {store})
+    const checkpoint = createCheckpoint(recorder, {store, keeping})
     // The context whose lines are listed.
     let context = null
     let concealed = null

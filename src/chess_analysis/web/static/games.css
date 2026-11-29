@@ -86,23 +86,38 @@
     background: var(--ivory-stripe);
 }
 
-.game-table .badge {
+[data-section="games"] .badge {
     margin-left: 0;
 }
 
-.game-table .badge.won {
+[data-section="games"] .badge.won {
     background: var(--badge-positive-background);
     color: var(--badge-positive-text);
 }
 
-.game-table .badge.drawn {
+[data-section="games"] .badge.drawn {
     background: var(--ivory-shade);
     color: var(--ink);
 }
 
-.game-table .badge.lost {
+[data-section="games"] .badge.lost {
     background: var(--ivory-shade);
     color: var(--text-error);
+}
+
+/* A row opens the review of its game. */
+.game-table tbody tr {
+    cursor: pointer;
+}
+
+.game-table tbody tr:hover {
+    background: var(--brass-wash);
+}
+
+.game-link,
+.review-link {
+    color: inherit;
+    font-weight: 650;
 }
 
 .game-date {
@@ -136,4 +151,75 @@
 
 .side-mark.black {
     background: var(--result-black);
+}
+
+/* ---------- Review of a game ---------- */
+
+.back-to-games {
+    color: var(--heading);
+    font-weight: 550;
+}
+
+.review-card {
+    flex: none;
+    overflow-wrap: anywhere;
+}
+
+.review-player {
+    margin: 0.15rem 0;
+}
+
+[data-record] > h2 {
+    margin: 0;
+    padding: 10px 14px 8px;
+    border-bottom: 1px solid var(--ivory-line);
+}
+
+/* Beside the heading, in words of ordinary size. */
+[data-record] > h2 .muted {
+    margin-left: 0.5rem;
+    font-weight: 450;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+/* The user's moves stand out from the opponent's. */
+.game-moves button.own:not([aria-current]) {
+    background: var(--brass-tint);
+    font-weight: 700;
+}
+
+.game-moves button.own:not([aria-current]):hover {
+    border-color: var(--brass-dark);
+}
+
+/* The move that leaves the repertoire, told apart also without its colour. */
+.game-moves button.departure {
+    border: 2px dashed var(--notice-line);
+}
+
+.game-moves button.departure::before {
+    margin-right: 4px;
+    content: "⤷";
+}
+
+/* Moves played on the board beside the game, under the row where they leave it. */
+.game-moves .moves li.variation {
+    display: block;
+    margin: 3px 0 5px 1.6rem;
+    padding: 2px 6px 4px;
+    border-left: 3px solid var(--notice-line);
+    border-radius: 0 5px 5px 0;
+    background: var(--notice-background);
+}
+
+/* The board of a game that is not loaded yet. */
+[data-game-review] .board-row.awaiting {
+    visibility: hidden;
+}
+
+/* Under the controls: whether the board follows the game. */
+[data-position].off-game {
+    border-color: var(--brass);
+    font-weight: 650;
 }

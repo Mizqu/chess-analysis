@@ -52,8 +52,6 @@ const shownPaths = new Map()
 const section = (id) => document.getElementById(id)
 const statusLine = section("status")
 const sections = createSections(document)
-const games = createGamesView(document.querySelector('[data-section="games"]'))
-sections.follow((name) => games.show(name === "games"))
 // What is listed beside the board: the moves, the mistakes or the statistics.
 const record = createTabs(section("record"))
 const positions = createPositions(render)
@@ -83,7 +81,10 @@ const renderVariants = createVariantList(section("variants"), {
 })
 const lineStore = createSavedLineStore()
 const savedLines = createSavedLines(section("saved-lines"),
-    {store: lineStore, onOpen: showSavedLine})
+    {store: lineStore, onOpen: showSavedLine, keeping: ["Początek", "Wróć do wariantu"]})
+const games = createGamesView(document.querySelector('[data-section="games"]'),
+    {settings: engineSettings, categories, lineStore})
+sections.follow((name, detail) => games.show(name === "games", detail))
 const catalog = createCatalogView(document.querySelector('[data-section="catalog"]'), {
     settings: engineSettings,
     categories,
@@ -445,13 +446,14 @@ document.addEventListener("keydown", (event) => {
     if (name === undefined || modified || inField) {
         return
     }
-    if (sections.shown() === "catalog") {
-        if (catalog.step(name)) {
+    // The moves belong to the board of the shown section.
+    const views = {games, catalog}
+    if (sections.shown() in views) {
+        if (views[sections.shown()].step(name)) {
             event.preventDefault()
         }
         return
     }
-    // The moves belong to the boards of this section.
     if (sections.shown() !== "repertoire") {
         return
     }

@@ -1192,8 +1192,8 @@ button.san {
     flex: none;
     grid-template-columns: repeat(3, max-content);
     justify-content: space-between;
-    gap: 7px 10px;
-    padding: 10px 14px 12px;
+    gap: 7px 6px;
+    padding: 10px 8px 12px;
     border-top: 1px solid var(--ivory-line);
     font-size: 12px;
 }

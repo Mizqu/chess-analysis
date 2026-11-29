@@ -65,6 +65,10 @@ export function createBoard(container, {legalMoves, onMove}) {
             while (pending !== null) {
                 const {orientation, fen} = pending
                 pending = null
+                // A board that has just come back on the screen draws itself again for
+                // its size a moment later, which would cut into the move being drawn;
+                // it does so now instead.
+                board.view.handleResize()
                 if (board.getOrientation() !== ORIENTATIONS[orientation]) {
                     await board.setOrientation(ORIENTATIONS[orientation])
                 }
