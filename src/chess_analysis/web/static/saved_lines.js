@@ -2,7 +2,7 @@
 // which can be opened, renamed, annotated, starred and deleted.
 
 import {createCheckpoint} from "./checkpoint.js"
-import {formatDate, formatLine, formatMoveCount} from "./formatting.js"
+import {formatLine, formatLocalDate, formatMoveCount} from "./formatting.js"
 import {button, element} from "./rendering.js"
 
 // Fills `section`. `onOpen(line)` shows a saved line on a board: `path`, `fen`,
@@ -218,7 +218,7 @@ function createEntry(id, {store, onOpen}) {
             moves.hidden = moves.textContent === line.name
             const from = line.context.game_id === undefined ? "" : " · z partii"
             details.textContent = `${formatMoveCount(line.moves.length)} · `
-                + `${formatDate(line.created_at)}${from}`
+                + `${formatLocalDate(line.created_at)}${from}`
             note.textContent = line.note
             note.hidden = line.note === ""
         },

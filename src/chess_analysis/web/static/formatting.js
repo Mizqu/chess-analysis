@@ -16,6 +16,8 @@ const SHORT_PAWNS = new Intl.NumberFormat("pl-PL", {
 })
 // A date without a time is read as midnight UTC, so it is written in UTC too.
 const DATE = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium", timeZone: "UTC"})
+// The calendar date of an instant where the user is.
+const LOCAL_DATE = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium"})
 
 // "1 ruch", "3 ruchy", "5 ruchów".
 const PLURALS = new Intl.PluralRules("pl-PL")
@@ -43,6 +45,11 @@ export function formatCount(count) {
 // A date written as "2026-11-28".
 export function formatDate(date) {
     return DATE.format(new Date(date))
+}
+
+// The local date of a time written as "2026-11-28T23:30:00Z".
+export function formatLocalDate(timestamp) {
+    return LOCAL_DATE.format(new Date(timestamp))
 }
 
 // An evaluation from White's point of view: pawns, or the moves to mate.
