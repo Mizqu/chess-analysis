@@ -53,6 +53,8 @@ def configured(config_data, write_config, monkeypatch):
     monkeypatch.setenv("LICHESS_TOKEN", "not-a-real-token")
     config_data["explorer"]["request_interval_seconds"] = 0.001
     config_data["repertoire"] = dict(SETTINGS)
+    # Within these short main lines.
+    config_data["catalog"]["position_move"] = SETTINGS["target_move"]
     return config_data
 
 

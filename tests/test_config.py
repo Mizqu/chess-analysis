@@ -22,6 +22,7 @@ repertoire.target_move repertoire.min_branch_share repertoire.min_path_share
 repertoire.min_own_move_share
 repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mistake_loss
 repertoire.min_move_games repertoire.min_position_games
+catalog catalog.position_move
 openings openings.0.id openings.0.name openings.0.moves openings.0.color
 assistant assistant.model
 """.split()
@@ -102,6 +103,9 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("repertoire.min_path_share", -0.01),
         ("repertoire.max_own_move_loss", "0.03"),
         ("repertoire.min_move_games", None),
+        ("catalog.position_move", 8.0),
+        ("catalog.position_move", "8"),
+        ("catalog.position_move", 0),
         ("openings", []),
         ("openings.0.id", "Partia angielska"),
         ("openings.0.name", ""),
@@ -158,6 +162,27 @@ def test_minimum_line_longer_than_target_is_rejected(config_data, write_config):
 
     assert "  repertoire: " in message
     assert "min_move" in message
+
+
+@pytest.mark.parametrize("move", [6, 10], ids=["min_move", "target_move"])
+def test_the_catalog_position_may_be_at_either_end_of_the_main_lines(
+    move, config_data, write_config
+):
+    config_data["catalog"]["position_move"] = move
+
+    assert load_config(write_config(config_data)).catalog.position_move == move
+
+
+@pytest.mark.parametrize("move", [5, 11], ids=["before min_move", "after target_move"])
+def test_a_catalog_position_outside_the_main_lines_is_rejected(
+    move, config_data, write_config
+):
+    config_data["catalog"]["position_move"] = move
+
+    message = rejection(write_config(config_data))
+
+    assert "  catalog: " in message
+    assert "position_move" in message
 
 
 def test_missing_engine_file_is_reported_with_its_path(tmp_path, config_data, write_config):

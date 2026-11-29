@@ -54,6 +54,7 @@ def config_data(tmp_path: Path) -> dict:
             "min_move_games": 100,
             "min_position_games": 50,
         },
+        "catalog": {"position_move": 8},
         "openings": [
             {"id": "english", "name": "Partia angielska", "moves": ["c4"], "color": "white"},
             {"id": "caro-kann", "name": "Obrona Caro-Kann", "moves": ["e4", "c6"], "color": "black"},
