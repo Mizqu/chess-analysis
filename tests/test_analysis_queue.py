@@ -1,0 +1,503 @@
+"""The queue of the analysis of games (games specification 4.9), on a substitute engine process."""
+
+import threading
+import time
+from datetime import UTC, datetime
+
+import pytest
+from analysis_fakes import BothDatabases
+from chess_com_substitute import USERNAME, archive_game
+from engine_substitute import processes  # noqa: F401  (the fixture)
+from served_app import wait_for
+
+from chess_analysis.config import load_config
+from chess_analysis.engine import Engine
+from chess_analysis.game_analysis.analyser import GameAnalyser
+from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
+from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.repertoire.storage import DataFileError
+
+# Long enough for the queue to start a search if it were going to.
+QUIET_SECONDS = 0.3
+# Two moves: three positions to analyse.
+POSITIONS = 3
+# Those of them that no earlier game has: every game starts from the initial position.
+NEW_POSITIONS = POSITIONS - 1
+
+
+def pgn(number: int) -> str:
+    """Two moves after which no other of these games reaches the same position."""
+    first = ["a3", "a4", "b3", "b4", "c3", "c4", "d3", "d4", "e3", "e4"]
+    reply = ["a6", "a5", "b6", "b5", "c6", "c5", "d6", "d5", "e6", "e5"]
+    return f"1. {first[number % 10]} {reply[(number // 10 + number) % 10]} *"
+
+
+def collected(number: int, *, day: int | None = None, moves: str | None = None, **facts):
+    """A game of November; a game of a later `day` is newer."""
+    entry = archive_game(number, ended=datetime(2026, 11, day or number, tzinfo=UTC), **facts)
+    entry["pgn"] = moves or pgn(number)
+    [game] = select_games([entry], USERNAME).games
+    return game
+
+
+class Application:
+    """A queue with its engine, explorer and store, as one run of the application."""
+
+    def __init__(self, config, processes) -> None:
+        self.processes = processes
+        self.store = GameStore(config.data_dir)
+        self.feed = GameFeed()
+        self.events = self.feed.subscribe()
+        self.engine = Engine(config.engine, config.data_dir)
+        self.explorer = BothDatabases()
+        analyser = GameAnalyser(
+            self.engine,
+            self.explorer,
+            config.openings,
+            config.classification,
+            config.repertoire,
+            depth=config.games.analysis_depth,
+        )
+        self.queue = AnalysisQueue(self.store, self.feed, analyser, config.openings)
+        self.published: list[dict] = []
+
+    def add(self, *games) -> None:
+        self.store.add(self.queue.prepared(game) for game in games)
+        self.queue.wake()
+
+    def answer(self, count: int = 1) -> list:
+        """Answer the next `count` searches with the first legal move; return their positions."""
+        searched = []
+        for _ in range(count):
+            search = self.processes.next_search()
+            answer(search)
+            searched.append(search.board.epd())
+        return searched
+
+    def state(self, number: int) -> str:
+        return self.queue.listed(self.game(number)).analysis_state
+
+    def game(self, number: int):
+        return self.store.game(archive_game(number)["uuid"])
+
+    def progress(self) -> list[dict]:
+        """Every progress event published so far."""
+        self.published += [
+            data for name, data in self.events.take() if name == "analysis_progress"
+        ]
+        return self.published
+
+    def started(self) -> list[int]:
+        """The numbers of the games in the order in which their analysis began."""
+        return [
+            int(event["uuid"].rsplit("-", 1)[1])
+            for event in self.progress()
+            if event["analysis_state"] == "running" and event["analysed_positions"] == 0
+        ]
+
+    def close(self) -> None:
+        self.queue.close()
+        self.engine.close()
+
+
+def answer(search) -> None:
+    move = min(search.board.legal_moves, key=lambda move: move.uci())
+    search.report(search.limit.depth, (move.uci(), 0))
+    search.end()
+
+
+@pytest.fixture
+def run(config_data, write_config, processes):  # noqa: F811
+    applications: list[Application] = []
+
+    def run() -> Application:
+        applications.append(Application(load_config(write_config(config_data)), processes))
+        return applications[-1]
+
+    yield run
+    for application in applications:
+        application.close()
+
+
+@pytest.fixture
+def application(run) -> Application:
+    return run()
+
+
+def test_the_newest_game_is_analysed_first(application):
+    application.add(collected(2), collected(3), collected(1))
+    application.queue.start()
+
+    application.answer(POSITIONS + 2 * NEW_POSITIONS)
+
+    wait_for(lambda: application.state(1) == "ready")
+    assert application.started() == [3, 2, 1]
+
+
+def test_a_game_that_arrives_later_is_analysed_next(application):
+    application.queue.start()
+    application.add(collected(1))
+    application.answer()
+    # While the first game is analysed, an older and a newer one arrive.
+    application.add(collected(5), collected(6))
+
+    application.answer(NEW_POSITIONS + 2 * NEW_POSITIONS)
+
+    wait_for(lambda: application.state(5) == "ready")
+    assert application.started() == [1, 6, 5]
+
+
+def test_the_state_and_the_progress_of_the_game_in_analysis_are_published(application):
+    application.add(collected(1), collected(2))
+    application.queue.start()
+
+    search = application.processes.next_search()
+    assert (application.state(2), application.state(1)) == ("running", "queued")
+    answer(search)
+    application.answer(NEW_POSITIONS + NEW_POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+
+    uuid = application.game(2).uuid
+    assert [
+        (event["analysis_state"], event["analysed_positions"], event["total_positions"])
+        for event in application.progress()
+        if event["uuid"] == uuid
+    ] == [
+        ("running", 0, 3),
+        ("running", 1, 3),
+        ("running", 2, 3),
+        ("running", 3, 3),
+        ("ready", None, None),
+    ]
+    assert application.progress()[-1]["error_counts"] == {
+        "miss": 0,
+        "mistake": 0,
+        "blunder": 0,
+    }
+
+
+def test_the_result_is_stored_with_the_game(application, run):
+    application.add(collected(1, moves="1. c4 e5 *"))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    application.close()
+
+    stored = run().game(1)
+
+    assert stored.opening_id == "english"
+    assert stored.variant_key == "Partia angielska 1...e5"
+    assert [move.uci for move in stored.analysis.moves] == ["c2c4", "e7e5"]
+    assert len(stored.analysis.positions) == POSITIONS
+    assert stored.pgn == "1. c4 e5 *"
+
+
+def test_a_build_holds_the_analysis_back(application):
+    application.add(collected(1))
+    with application.engine.holding_back_deferrable():
+        application.queue.start()
+        time.sleep(QUIET_SECONDS)
+        assert application.processes.searches.empty()
+        assert application.state(1) == "running"
+
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+
+
+def test_a_build_that_starts_during_a_game_stops_it_before_its_next_position(application):
+    application.add(collected(1))
+    application.queue.start()
+    first = application.processes.next_search()
+
+    with application.engine.holding_back_deferrable():
+        answer(first)
+        time.sleep(QUIET_SECONDS)
+        assert application.processes.searches.empty()
+    application.answer(POSITIONS - 1)
+
+    wait_for(lambda: application.state(1) == "ready")
+
+
+def test_during_a_build_the_explorer_is_not_asked_about_cached_positions_either(
+    application, run
+):
+    application.add(collected(1, moves="1. c4 e5 *"))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    application.close()
+    # The engine's results are on disk, so only the explorer is left to wait for.
+    restarted = run()
+    restarted.queue.reanalyse(restarted.game(1).uuid)
+
+    with restarted.engine.holding_back_deferrable():
+        restarted.queue.start()
+        time.sleep(QUIET_SECONDS)
+        assert restarted.explorer.requests == restarted.explorer.masters.requests == []
+
+    wait_for(lambda: restarted.state(1) == "ready")
+    assert restarted.explorer.requests
+
+
+def test_stopping_during_a_search_leaves_the_game_queued(application, run):
+    application.add(collected(1))
+    application.queue.start()
+    search = application.processes.next_search()
+
+    application.queue.close()
+
+    assert search.stopped.is_set()
+    assert application.game(1).analysis is None
+    application.engine.close()
+    again = run()
+    again.queue.start()
+    again.answer(POSITIONS)
+    wait_for(lambda: again.state(1) == "ready")
+
+
+def test_stopping_during_the_wait_for_a_build_ends_the_queue(application):
+    application.add(collected(1))
+    with application.engine.holding_back_deferrable():
+        application.queue.start()
+        time.sleep(QUIET_SECONDS)
+
+        started = time.monotonic()
+        application.queue.close()
+
+    assert time.monotonic() - started < 2
+    assert application.game(1).analysis is None
+    assert not [t for t in threading.enumerate() if t.name == "game-analysis"]
+
+
+def test_a_failed_analysis_is_stored_and_the_next_game_goes_on(application):
+    application.add(collected(1), collected(2))
+    application.queue.start()
+
+    application.processes.next_search().fail()
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.state(1) == "ready")
+    failed = application.game(2)
+    assert failed.analysis.state == "failed"
+    assert "Silnik" in failed.analysis.problem
+    assert application.state(2) == "failed"
+    assert application.processes.searches.empty()
+
+
+def test_a_failed_analysis_is_tried_again_after_a_restart(application, run):
+    application.add(collected(1))
+    application.queue.start()
+    application.processes.next_search().fail()
+    wait_for(lambda: application.state(1) == "failed")
+    application.close()
+
+    again = run()
+    again.queue.start()
+    again.answer(POSITIONS)
+
+    wait_for(lambda: again.state(1) == "ready")
+
+
+def test_an_unreadable_record_fails(application):
+    application.add(collected(1, moves="1. e4 e5 2. Ke3 *"))
+    application.queue.start()
+
+    wait_for(lambda: application.state(1) == "failed")
+    assert "zapisu partii" in application.game(1).analysis.problem
+
+
+def test_an_unexpected_error_fails_the_game_without_naming_the_players(
+    application, monkeypatch, caplog
+):
+    # Joined here, so that the lines of a traceback do not hold it.
+    secret = "-".join(["somebody", "else"])
+
+    def broken(board):
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr(application.explorer, "master_statistics", broken)
+    application.add(collected(1))
+    application.queue.start()
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.state(1) == "failed")
+    assert "RuntimeError" in application.game(1).analysis.problem
+    assert secret not in caplog.text
+
+
+def test_a_result_that_cannot_be_stored_fails_the_game_until_a_restart(
+    application, monkeypatch
+):
+    def refuse(game, change):
+        raise DataFileError("Nie można zapisać pliku.")
+
+    application.add(collected(1), collected(2))
+    monkeypatch.setattr(application.store, "change", refuse)
+    application.queue.start()
+
+    application.answer(POSITIONS + NEW_POSITIONS)
+
+    wait_for(lambda: application.state(1) == "failed")
+    assert application.state(2) == "failed"
+    assert application.queue.problem(application.game(2).uuid) == "Nie można zapisać pliku."
+    time.sleep(QUIET_SECONDS)
+    # Neither is tried again and again.
+    assert application.started() == [2, 1]
+
+
+@pytest.mark.parametrize("moves", ["*", "1. c4 *"])
+def test_a_game_of_at_most_one_move_is_skipped_as_it_arrives(application, moves):
+    application.add(collected(1, moves=moves))
+
+    assert application.game(1).analysis.state == "skipped"
+    assert application.state(1) == "skipped"
+
+
+def test_a_game_gets_its_opening_as_it_arrives(application):
+    application.add(
+        collected(1, moves="1. c4 e5 *"),
+        collected(2, moves="1. e4 c6 *", color="black"),
+        collected(3, moves="1. e4 e5 *"),
+    )
+
+    assert [application.game(number).opening_id for number in (1, 2, 3)] == [
+        "english",
+        "caro-kann",
+        None,
+    ]
+    assert [application.state(number) for number in (1, 2, 3)] == ["queued"] * 3
+
+
+def test_a_start_gives_stored_games_their_opening(application):
+    # As stored before the games were analysed.
+    application.store.add([collected(1, moves="1. c4 e5 *")])
+    assert application.game(1).opening_id is None
+
+    application.queue.start()
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.state(1) == "ready")
+    assert application.game(1).opening_id == "english"
+
+
+def test_a_new_opening_in_the_configuration_gets_its_games_analysed_again(
+    application, run, config_data
+):
+    application.add(collected(1, moves="1. d4 d5 2. Bf4 *"))
+    application.queue.start()
+    application.answer(4)
+    wait_for(lambda: application.state(1) == "ready")
+    assert (application.game(1).opening_id, application.game(1).variant_key) == (None, None)
+    application.close()
+    config_data["openings"].append(
+        {"id": "london", "name": "System londyński", "moves": ["d4", "d5", "Bf4"], "color": "white"}
+    )
+
+    again = run()
+    again.queue.start()
+
+    wait_for(lambda: again.game(1).variant_key is not None)
+    assert again.game(1).opening_id == "london"
+    assert again.state(1) == "ready"
+    # Every position comes from the engine's cache.
+    assert again.processes.searches.empty()
+
+
+def test_an_opening_removed_from_the_configuration_leaves_the_analysis(
+    application, run, config_data
+):
+    application.add(collected(1, moves="1. c4 e5 *"))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    application.close()
+    del config_data["openings"][0]
+
+    again = run()
+    again.queue.start()
+
+    wait_for(lambda: again.game(1).opening_id is None)
+    assert again.game(1).variant_key is None
+    assert again.game(1).analysis.state == "ready"
+
+
+def test_a_new_analysis_repeats_the_judgement_without_the_engine(application):
+    application.explorer.offline = True
+    application.add(collected(1, moves="1. c4 e5 *"))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    assert application.game(1).analysis.book_unknown
+    application.explorer.offline = False
+    application.explorer.masters.add("", c4=100)
+
+    listed = application.queue.reanalyse(application.game(1).uuid)
+
+    assert listed.analysis_state in ("queued", "running", "ready")
+    wait_for(
+        lambda: application.state(1) == "ready" and not application.game(1).analysis.book_unknown
+    )
+    assert application.game(1).analysis.moves[0].category == "book"
+    assert application.game(1).variant_key == "Partia angielska 1...e5"
+    assert application.processes.searches.empty()
+
+
+def test_a_new_analysis_without_the_explorer_keeps_the_known_variant(application):
+    application.add(collected(1, moves="1. c4 e5 *"))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    application.explorer.offline = True
+
+    application.queue.reanalyse(application.game(1).uuid)
+
+    wait_for(
+        lambda: application.state(1) == "ready" and application.game(1).analysis.book_unknown
+    )
+    assert application.game(1).variant_key == "Partia angielska 1...e5"
+
+
+def test_a_requested_analysis_goes_before_the_queued_games(application):
+    application.add(collected(1))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    with application.engine.holding_back_deferrable():
+        application.add(collected(5), collected(6))
+        wait_for(lambda: application.state(6) == "running")
+        listed = application.queue.reanalyse(application.game(1).uuid)
+        assert listed.analysis_state == "queued"
+        assert application.progress()[-1]["analysis_state"] == "queued"
+
+    # Game 6 goes on, then the requested one, whose positions are cached, then game 5.
+    application.answer(2 * NEW_POSITIONS)
+
+    wait_for(lambda: application.state(5) == "ready")
+    assert application.started() == [1, 6, 1, 5]
+
+
+def test_asking_again_for_the_game_in_analysis_changes_nothing(application):
+    application.add(collected(1))
+    application.queue.start()
+    search = application.processes.next_search()
+
+    listed = application.queue.reanalyse(application.game(1).uuid)
+
+    assert listed.analysis_state == "running"
+    answer(search)
+    application.answer(POSITIONS - 1)
+    wait_for(lambda: application.state(1) == "ready")
+    time.sleep(QUIET_SECONDS)
+    assert application.started() == [1]
+
+
+def test_a_skipped_game_stays_skipped_when_asked_again(application):
+    application.add(collected(1, moves="1. c4 *"))
+
+    assert application.queue.reanalyse(application.game(1).uuid).analysis_state == "skipped"
+
+
+def test_there_is_no_new_analysis_of_an_unknown_game(application):
+    assert application.queue.reanalyse("unknown") is None
