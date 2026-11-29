@@ -77,3 +77,64 @@
     --category-colour: var(--category-miss);
     --category-symbol: url("icons/crossed-eye.svg");
 }
+
+/* A move judged without knowing whether it is a book move. */
+.move-category.without-theory {
+    outline: 2px dashed var(--ink);
+    outline-offset: 1.5px;
+}
+
+/* On a move button, after the move. */
+[data-marked-move] > .move-category {
+    width: 1.05rem;
+    height: 1.05rem;
+    margin-left: 6px;
+    font-size: 0.6rem;
+    vertical-align: middle;
+}
+
+[data-marked-move] > .move-category::before {
+    font-style: normal;
+}
+
+[data-marked-move] > .move-category.book::before,
+[data-marked-move] > .move-category.best::before,
+[data-marked-move] > .move-category.good::before,
+[data-marked-move] > .move-category.miss::before {
+    width: 0.68rem;
+    height: 0.68rem;
+}
+
+/* On the board, over the top right corner of the square in its column and row,
+   counted from 0 at the left and at the top. A click goes through to the square. */
+.square-badge {
+    /* Set on the element by board.js. */
+    --column: 0;
+    --row: 0;
+    position: absolute;
+    z-index: 1;
+    top: calc(var(--row) * 12.5%);
+    left: calc((var(--column) + 1) * 12.5%);
+    display: flex;
+    pointer-events: none;
+    transform: translate(-70%, -30%);
+}
+
+.square-badge[hidden] {
+    display: none;
+}
+
+.square-badge > .move-category {
+    width: 1.6rem;
+    height: 1.6rem;
+    box-shadow: 0 0 0 1.5px var(--category-ring), var(--shadow-card);
+    font-size: 0.85rem;
+}
+
+.square-badge > .move-category.book::before,
+.square-badge > .move-category.best::before,
+.square-badge > .move-category.good::before,
+.square-badge > .move-category.miss::before {
+    width: 1rem;
+    height: 1rem;
+}

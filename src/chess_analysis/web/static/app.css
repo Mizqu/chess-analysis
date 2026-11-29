@@ -543,6 +543,7 @@ main,
 }
 
 .board {
+    position: relative;
     width: var(--board-size);
     height: var(--board-size);
     box-shadow: var(--shadow-board);
@@ -980,6 +981,16 @@ button.variant {
     border-color: var(--brass-dark);
     background: var(--brass);
     color: var(--ink);
+}
+
+.legend-disclosure summary {
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.legend-disclosure .legend {
+    margin: 6px 0 8px;
+    padding: 8px 4px 0;
 }
 
 /* ---------- Moves, mistakes and statistics ---------- */

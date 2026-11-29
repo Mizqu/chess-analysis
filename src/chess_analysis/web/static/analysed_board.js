@@ -1,5 +1,5 @@
 // A chessboard with the evaluation bar on its left and the analysis panel of the
-// shown position.
+// shown position, and the category of the move that led there on its target square.
 //
 // The live analysis follows the shown position, and only while the board is on the
 // screen: a board that a section or a view takes off it stops the engine.
@@ -8,11 +8,14 @@ import {createAnalysisPanel} from "./analysis_panel.js"
 import {createBoard} from "./board.js"
 import {createEvaluationBar} from "./evaluation_bar.js"
 import {createLiveStream} from "./live_stream.js"
+import {categoryBadge, describeCategory} from "./move_categories.js"
 
 // `row` holds the places of the bar (`.evaluation-slot`) and of the board (`.board`),
-// `panel` is the section of the analysis panel, and `settings` are those of
-// engine_settings.js. `legalMoves` and `onMove` are as in board.js.
-export function createAnalysedBoard({row, panel, settings, legalMoves, onMove}) {
+// `panel` is the section of the analysis panel, `settings` are those of
+// engine_settings.js and `categories` is a memory of move_categories.js, which learns
+// from the analysis. `legalMoves` and `onMove` are as in board.js.
+export function createAnalysedBoard(
+    {row, panel, settings, categories, legalMoves, onMove}) {
     const board = createBoard(row.querySelector(".board"), {legalMoves, onMove})
     const bar = createEvaluationBar(row.querySelector(".evaluation-slot"))
     const analysisPanel = createAnalysisPanel(panel, settings)
@@ -49,6 +52,21 @@ export function createAnalysedBoard({row, panel, settings, legalMoves, onMove}) 
         analysisPanel.show(shown)
     }
 
+    // The category of the move that leads to the shown position, once it is known.
+    function drawCategory() {
+        const move = path?.moves.at(-1)
+        const known = move === undefined ? null : categories.of(path)
+        if (known === null) {
+            board.badge(null)
+            return
+        }
+        const target = move.slice(2, 4)
+        const badge = categoryBadge(known)
+        badge.setAttribute("role", "img")
+        badge.setAttribute("aria-label", `Ruch na ${target}: ${describeCategory(known)}`)
+        board.badge(target, badge)
+    }
+
     function update() {
         const {values, live} = settings.current()
         const onScreen = row.getClientRects().length > 0
@@ -58,11 +76,15 @@ export function createAnalysedBoard({row, panel, settings, legalMoves, onMove}) 
             // What was analysed last may be about another position by the next time.
             streamed = null
         }
-        stream.follow(url)
+        // The stream's categories stay with the path that it was opened for.
+        const followed = path
+        stream.follow(url, (classification) => categories.remember(followed, classification))
         draw()
+        drawCategory()
     }
 
     settings.subscribe(update)
+    categories.subscribe(drawCategory)
     // Also tells when the board leaves the screen and when it comes back.
     new ResizeObserver(update).observe(row)
 

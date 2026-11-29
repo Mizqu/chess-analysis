@@ -136,15 +136,6 @@
                                 <div data-content></div>
                             </section>
                         </div>
-                        <ul class="legend" aria-label="Kategorie ruchów">
-                            <li><span class="move-category book" aria-hidden="true"></span>książkowy</li>
-                            <li><span class="move-category best" aria-hidden="true"></span>najlepszy</li>
-                            <li><span class="move-category good" aria-hidden="true"></span>dobry</li>
-                            <li><span class="move-category inaccuracy" aria-hidden="true"></span>niedokładność</li>
-                            <li><span class="move-category mistake" aria-hidden="true"></span>błąd</li>
-                            <li><span class="move-category blunder" aria-hidden="true"></span>poważny błąd</li>
-                            <li><span class="move-category miss" aria-hidden="true"></span>przeoczenie</li>
-                        </ul>
                     </div>
                 </div>
             </div>
@@ -177,6 +168,9 @@
                         <p data-variant></p>
                         <p data-status role="status"></p>
                         <p data-moves></p>
+                        <details class="legend-disclosure" data-legend hidden>
+                            <summary>Kategorie ruchów</summary>
+                        </details>
                         <div class="actions">
                             <button type="button" data-repeat>Ten wariant od nowa</button>
                             <button type="button" data-draw>Losowy wariant</button>
@@ -298,6 +292,19 @@
             <span class="muted" data-analysis-status role="status"></span>
         </p>
         <ol class="analysis-lines" data-analysis-lines title="Oceny z punktu widzenia białych"></ol>
+    </template>
+    <!-- The legend of the move categories, see move_categories.js. -->
+    <template id="category-legend">
+        <ul class="legend" aria-label="Kategorie ruchów">
+            <li><span class="move-category book" aria-hidden="true"></span>książkowy</li>
+            <li><span class="move-category best" aria-hidden="true"></span>najlepszy</li>
+            <li><span class="move-category good" aria-hidden="true"></span>dobry</li>
+            <li><span class="move-category inaccuracy" aria-hidden="true"></span>niedokładność</li>
+            <li><span class="move-category mistake" aria-hidden="true"></span>błąd</li>
+            <li><span class="move-category blunder" aria-hidden="true"></span>poważny błąd</li>
+            <li><span class="move-category miss" aria-hidden="true"></span>przeoczenie</li>
+            <li><span class="move-category without-theory" aria-hidden="true"></span>bez danych o teorii</li>
+        </ul>
     </template>
     <script type="module" src="/static/app.js"></script>
 </body>

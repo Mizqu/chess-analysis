@@ -9,6 +9,7 @@ import {createEngineSettings} from "./engine_settings.js"
 import {createExplanationPanel} from "./explanation_panel.js"
 import {positionKey} from "./formatting.js"
 import {createMistakeList} from "./mistake_list.js"
+import {categoryLegend, createCategoryMemory} from "./move_categories.js"
 import {createGamesView} from "./games_view.js"
 import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
@@ -57,10 +58,13 @@ const record = createTabs(section("record"))
 const positions = createPositions(render)
 // Shared by the analysis panels of every board.
 const engineSettings = createEngineSettings()
+// The categories of the moves, shared by every board and move list.
+const categories = createCategoryMemory()
 const board = createAnalysedBoard({
     row: section("study").querySelector(".board-row"),
     panel: section("analysis"),
     settings: engineSettings,
+    categories,
     legalMoves: () => positions.get(shownFen()).legalMoves,
     onMove: playMove,
 })
@@ -83,6 +87,7 @@ const savedLines = createSavedLines(section("saved-lines"),
 const practice = createPracticeView(section("practice"), {
     study: section("study"),
     settings: engineSettings,
+    categories,
     savedLines: createSavedLines(section("practice").querySelector("[data-saved-lines]"), {
         store: lineStore,
         // The line is stepped through on the board of the study page.
@@ -101,7 +106,9 @@ const renderChoices = createChoiceList(section("choices"), {
     onShow: showChoice,
     onRestore: (fen) => saveChoice(fen, null),
 })
+section("record").append(categoryLegend())
 const renderMoves = createMoveList(section("moves"), {
+    categories,
     onGoTo: (index) => navigate(navigation.goTo(state.place, index)),
     onExplored: (count) => navigate(
         {...state.place, explored: state.place.explored.slice(0, count)}),

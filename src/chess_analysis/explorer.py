@@ -214,6 +214,10 @@ class Explorer:
         """The player games stored for the position, without asking the explorer."""
         return self._stored(self._players, board)
 
+    def cached_master_statistics(self, board: chess.Board) -> PositionStatistics | None:
+        """The master games stored for the position, without asking the explorer."""
+        return self._stored(self._masters, board)
+
     def statistics(self, board: chess.Board, *, refresh: bool = False) -> PositionStatistics:
         """The player games of the position, from the cache or else from the explorer.
 

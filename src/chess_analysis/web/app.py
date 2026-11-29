@@ -26,6 +26,8 @@ from chess_analysis.game_collection.events import GameFeed
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.live_analysis import LiveAnalysis
+from chess_analysis.live_classification import LiveClassification
+from chess_analysis.opening_book import OpeningBook
 from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
@@ -85,6 +87,9 @@ def create_app(
     engine = Engine(config.engine, config.data_dir)
     # A process of its own, so that no other analysis makes the shown position wait.
     live_analysis = LiveAnalysis(config.engine)
+    live_classification = LiveClassification(
+        OpeningBook(explorer, config.classification.book_min_games), config.classification
+    )
     repertoires = RepertoireStore(config.data_dir)
     # On the background process and behind the builds, like every analysis of a game.
     analyser = GameAnalyser(
@@ -156,6 +161,7 @@ def create_app(
                 await describer.close()
             finally:
                 live_analysis.close()
+                live_classification.close()
                 # Before its engine and explorer, so that their end fails no game.
                 game_analyses.close()
                 engine.close()
@@ -175,7 +181,9 @@ def create_app(
     app.include_router(positions_router(explorer))
     app.include_router(saved_lines_router(config.openings, repertoires, saved_lines))
     app.include_router(settings_router(settings))
-    app.include_router(analysis_router(live_analysis, config.engine))
+    app.include_router(
+        analysis_router(live_analysis, live_classification, config.engine)
+    )
     app.include_router(chat_router(chat, config.openings, repertoires))
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)
