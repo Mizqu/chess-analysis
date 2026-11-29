@@ -12,7 +12,7 @@ from served_app import events_of, serve, wait_for  # noqa: F401 (`serve` is a fi
 
 from chess_analysis.__main__ import main
 from chess_analysis.config import load_config
-from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.web.app import create_app
 
@@ -62,7 +62,7 @@ def start(config_data, write_config, substitute):
 
 @pytest.fixture
 def filled(store) -> None:
-    """A collection of five games that differ in what the list filters by."""
+    """A collection of five analysed games that differ in what the list filters by."""
     entries = [
         old_game(1, time_class="blitz", color="white", result="win"),
         old_game(2, time_class="blitz", color="black", result="loss"),
@@ -70,12 +70,22 @@ def filled(store) -> None:
         old_game(4, time_class="bullet", color="black", result="win"),
         old_game(5, time_class="daily", color="white", result="loss"),
     ]
-    openings = {1: "english", 2: "caro-kann", 3: "english"}
-    games = select_games(entries, USERNAME).games
-    store.add(
-        game.model_copy(update={"opening_id": openings.get(number)})
-        for number, game in enumerate(games, start=1)
-    )
+    # The first moves give a game its opening; the other games belong to none.
+    openings = {1: ("english", "1. c4 e5 *"), 2: ("caro-kann", "1. e4 c6 *")}
+    openings[3] = openings[1]
+    # Every record has two moves.
+    analysed = {
+        "state": "ready",
+        "depth": 16,
+        "moves": [{"uci": "e2e4", "category": "good", "loss": 0, "clock": None}] * 2,
+        "positions": [{"cp": 0, "mate": None, "best": None}] * 3,
+    }
+    games = []
+    for number, game in enumerate(select_games(entries, USERNAME).games, start=1):
+        opening_id, pgn = openings.get(number, (None, game.pgn))
+        stored = game.model_dump() | {"opening_id": opening_id, "pgn": pgn, "analysis": analysed}
+        games.append(Game.model_validate(stored))
+    store.add(games)
 
 
 def listed(client: TestClient, **filters) -> list[str]:
@@ -113,6 +123,8 @@ def test_the_list_describes_each_game_newest_first(filled, start):
         "color": "white",
         "result": "win",
         "opening_id": "english",
+        "analysis_state": "ready",
+        "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
     }
 
 
@@ -157,7 +169,8 @@ def test_one_game_comes_with_its_moves(filled, start):
     response = start().get(f"/api/games/{uuids(3)[0]}")
 
     assert response.status_code == 200
-    assert response.json()["pgn"] == "1. e4 e5 *"
+    assert response.json()["pgn"] == "1. c4 e5 *"
+    assert [move["san"] for move in response.json()["moves"]] == ["c4", "e5"]
     assert response.json()["opening_id"] == "english"
 
 

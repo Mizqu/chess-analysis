@@ -23,7 +23,7 @@ from chess_analysis.chess_com import (
 )
 from chess_analysis.config import ChessComConfig
 from chess_analysis.game_collection.events import GameFeed
-from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.schedule import PollingSchedule
 from chess_analysis.game_collection.storage import (
     GameStore,
@@ -70,7 +70,9 @@ class Synchronization:
     """Safe to share between threads.
 
     `clock` measures the intervals between checks and `now` tells the date.
-    `start` begins the periodic checks and `close` ends them.
+    `prepare` completes each game before it is stored, and `on_new_games` is
+    called after a check or fetch that stored some. `start` begins the periodic
+    checks and `close` ends them.
     """
 
     def __init__(
@@ -82,7 +84,11 @@ class Synchronization:
         *,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = _utc_now,
+        prepare: Callable[[Game], Game] = lambda game: game,
+        on_new_games: Callable[[], None] = lambda: None,
     ) -> None:
+        self._prepare = prepare
+        self._on_new_games = on_new_games
         self._username = settings.username
         self._client = client
         self._store = store
@@ -143,11 +149,12 @@ class Synchronization:
             with self._guard:
                 self._schedule.begin_check()
             try:
-                self._check_months()
+                added = self._check_months()
             finally:
                 with self._guard:
                     self._schedule.end_check()
         self._publish_status()
+        self._announce(added)
 
     def fetch_month(self, month: Month) -> MonthImport:
         """Add the games of the month. Raises `ChessComError` or `DataFileError`."""
@@ -164,9 +171,10 @@ class Synchronization:
                     # A game of an older month has not just been played.
                     new_games_arrived=imported.added > 0 and month == Month.of(self._now()),
                 )
-                return imported
         finally:
             self._publish_status()
+        self._announce(imported.added)
+        return imported
 
     def _keep_checking(self) -> None:
         while not self._stopping.is_set():
@@ -184,7 +192,8 @@ class Synchronization:
                     "".join(traceback.format_tb(error.__traceback__)),
                 )
 
-    def _check_months(self) -> None:
+    def _check_months(self) -> int:
+        """Import what is new in the watched months and return the number of new games."""
         today = self._now()
         months = [Month.of(today)]
         if today.day == 1:
@@ -193,7 +202,7 @@ class Synchronization:
         problems = []
         for month in months:
             if self._stopping.is_set():
-                return
+                return added
             try:
                 imported = self._import(month, only_changes=True)
             except (ChessComError, DataFileError) as error:
@@ -203,6 +212,7 @@ class Synchronization:
                 if imported.problem is not None:
                     problems.append(imported.problem)
         self._conclude(added, problems, new_games_arrived=added > 0)
+        return added
 
     def _import(self, month: Month, *, only_changes: bool) -> MonthImport:
         """Bring the month into the collection; `only_changes` skips a known content."""
@@ -218,7 +228,7 @@ class Synchronization:
             self._remember(month, record.etag, record.problem)
             return MonthImport(month=str(month), added=0, problem=record.problem)
         selected = select_games(archive.games, self._username)
-        added = self._store.add(selected.games)
+        added = self._store.add(self._prepare(game) for game in selected.games)
         problem = None
         if selected.unreadable:
             problem = (
@@ -276,6 +286,11 @@ class Synchronization:
             self._store.save_sync_state(state)
         except DataFileError as error:
             _log.warning("%s", error)
+
+    def _announce(self, added: int) -> None:
+        # After the events of the import, so that no news of a game goes before them.
+        if added:
+            self._on_new_games()
 
     def _publish_status(self) -> None:
         self._feed.publish("sync_status", self.status().model_dump(mode="json"))
