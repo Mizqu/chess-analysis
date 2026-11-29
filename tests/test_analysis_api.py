@@ -319,7 +319,9 @@ def test_a_reader_who_leaves_stops_the_search(client, processes):
     with live(client, depth=0) as response:
         search = processes.next_search()
         report(search, 3)
-        next(events(response))
+        # Kept: a reader of the lines that is dropped closes the connection.
+        stream = events(response)
+        next(stream)
         assert not search.stopped.is_set()
 
     assert search.stopped.wait(5)
