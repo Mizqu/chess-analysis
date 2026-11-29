@@ -1,0 +1,187 @@
+// A catalog position on a board of its own, with the live analysis and the checkpoint:
+// the user walks the main line of the variant, tries moves from it and reads the
+// description of the position beside the board.
+
+import {createAnalysedBoard} from "./analysed_board.js"
+import {descriptionMarks, descriptionParts} from "./catalog_description.js"
+import {INITIAL_FEN, formatLine, samePosition} from "./formatting.js"
+import {categoryLegend} from "./move_categories.js"
+import {createMoveList} from "./move_list.js"
+import * as navigation from "./navigation.js"
+import {createPieceMarks} from "./piece_marks.js"
+import {createPositions} from "./positions.js"
+import {createSavedLines} from "./saved_lines.js"
+
+// Fills the `root` of the view. `settings` are those of engine_settings.js,
+// `categories` is a memory of move_categories.js, `lineStore` the store of the saved
+// lines, and `onClose()` is asked to leave the view.
+export function createCatalogBoard(root, {settings, categories, lineStore, onClose}) {
+    const part = (name) => root.querySelector(`[data-${name}]`)
+    const title = part("title")
+    const line = part("line")
+    const problem = part("problem")
+    const description = part("description")
+    // Made when the view is first shown: a hidden board has no size.
+    let board = null
+    let marks = null
+    // `{opening, repertoire, variant, catalogIndex, place}`: the variant as the
+    // catalog gives it, the place of its position on the main line of the repertoire
+    // and the place of the board, see navigation.js. Null while the view is closed.
+    let shown = null
+    const positions = createPositions(render, {askExplorer: false})
+    const savedLines = createSavedLines(part("saved-lines"), {
+        store: lineStore,
+        onOpen: (saved) => replace(navigation.savedLinePlace(shown.place, saved)),
+    })
+    const renderMoves = createMoveList(part("moves"), {
+        categories,
+        onGoTo: (index) => navigate(navigation.goTo(shown.place, index)),
+        onExplored: (count) => navigate(
+            {...shown.place, explored: shown.place.explored.slice(0, count)}),
+    })
+    part("record").append(categoryLegend())
+
+    function mainLinePlace(index) {
+        const built = navigation.findVariant(shown.repertoire, shown.variant.id)
+        return navigation.variantPlace(shown.repertoire, built, index)
+    }
+
+    // As on the study page: a control with `endsRecording(place)` true takes no move
+    // back, though it may leave moves of a recorded line, which the line keeps.
+    const controls = {
+        first: {
+            enabled: (place) => place.index > 0 || place.explored.length > 0,
+            go: (place) => navigation.goTo(place, 0),
+            endsRecording: () => true,
+        },
+        back: {enabled: navigation.canStepBack, go: navigation.stepBack},
+        forward: {enabled: navigation.canStepForward, go: navigation.stepForward},
+        position: {
+            enabled: (place) => navigation.isOffVariant(place)
+                || place.index !== shown.catalogIndex,
+            go: () => mainLinePlace(shown.catalogIndex),
+            // From earlier on the main line the moves to the position are played.
+            endsRecording: (place) => navigation.isOffVariant(place)
+                || place.index > shown.catalogIndex,
+        },
+        return: {
+            enabled: navigation.isOffVariant,
+            go: (place) => navigation.returnToVariant(shown.repertoire, place),
+            endsRecording: () => true,
+        },
+    }
+
+    function render() {
+        if (shown === null) {
+            return
+        }
+        const {opening, repertoire, variant, place} = shown
+        const {fen} = navigation.currentPosition(place)
+        board.show(opening.color, fen, navigation.pathOf(place))
+        positions.show(fen)
+        const {legalMoves, failure} = positions.get(fen)
+        problem.hidden = failure === null
+        problem.textContent = failure === null
+            ? "" : `Nie udało się wczytać ruchów tej pozycji: ${failure}`
+        for (const [name, control] of Object.entries(controls)) {
+            root.querySelector(`[data-step="${name}"]`).disabled = !control.enabled(place)
+        }
+        renderMoves(repertoire, place, opening.fen)
+        savedLines.show({
+            context: {opening_id: opening.id},
+            subject: `catalog/${opening.id}/${variant.id}`,
+            path: navigation.boardPath(place),
+            canMove: legalMoves.length > 0,
+        })
+        marks.show(opening.color, samePosition(fen, variant.fen)
+            ? descriptionMarks(variant.fen, variant.description) : [])
+    }
+
+    // Scrolls the move list, and nothing else, so that the shown move is in sight.
+    function revealCurrentMove() {
+        const list = part("moves")
+        const current = list.querySelector('[aria-current="step"]')
+        if (current !== null) {
+            const area = list.getBoundingClientRect()
+            const move = current.getBoundingClientRect()
+            list.scrollTop += Math.max(0, move.bottom - area.bottom)
+                + Math.min(0, move.top - area.top)
+        }
+    }
+
+    function navigate(place) {
+        shown.place = place
+        render()
+        revealCurrentMove()
+    }
+
+    // Shows a place without taking moves back: a recording ends and keeps its moves.
+    function replace(place) {
+        savedLines.end()
+        navigate(place)
+    }
+
+    function use(control) {
+        const show = control.endsRecording?.(shown.place) ? replace : navigate
+        show(control.go(shown.place))
+    }
+
+    for (const [name, control] of Object.entries(controls)) {
+        root.querySelector(`[data-step="${name}"]`)
+            .addEventListener("click", () => use(control))
+    }
+    part("close").addEventListener("click", onClose)
+
+    return {
+        // Shows the catalog position of `variant`, a variant of the catalog of
+        // `opening`, whose repertoire is `repertoire`. Throws when the repertoire no
+        // longer leads to that position. The view must be on the screen.
+        open({opening, repertoire, variant}) {
+            const built = navigation.findVariant(repertoire, variant.id)
+            const catalogIndex = variant.moves.length - repertoire.opening_moves.length
+            const place = built === null
+                ? null : navigation.variantPlace(repertoire, built, catalogIndex)
+            if (place === null
+                || !samePosition(navigation.currentPosition(place).fen, variant.fen)) {
+                throw new Error("Repertuar zmienił się od wczytania katalogu.")
+            }
+            board ??= createAnalysedBoard({
+                row: root.querySelector(".board-row"),
+                panel: part("analysis"),
+                settings,
+                categories,
+                legalMoves: () => (shown === null ? [] : positions.get(
+                    navigation.currentPosition(shown.place).fen).legalMoves),
+                onMove: (move) => navigate(navigation.play(shown.place, move)),
+            })
+            // Over the board, which is in its container by now.
+            marks ??= createPieceMarks(root.querySelector(".board"), {passive: true})
+            shown = {opening, repertoire, variant, catalogIndex, place}
+            title.textContent = variant.name
+            line.textContent = `${opening.name} · `
+                + formatLine(INITIAL_FEN, variant.moves.map((move) => move.san))
+            description.replaceChildren(
+                ...descriptionParts(variant.fen, variant.description))
+            // Which lines of games the opening shows follows from its repertoire.
+            savedLines.refresh()
+            render()
+            revealCurrentMove()
+        },
+
+        close() {
+            savedLines.end()
+            shown = null
+            board?.conceal()
+        },
+
+        // Moves along the line as the control `name` does, "back" or "forward".
+        step(name) {
+            const control = controls[name]
+            if (shown !== null && control.enabled(shown.place)) {
+                use(control)
+            }
+        },
+
+        isOpen: () => shown !== null,
+    }
+}

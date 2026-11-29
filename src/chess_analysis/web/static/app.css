@@ -353,8 +353,7 @@ progress {
 
 main,
 [data-section="repertoire"],
-.layout,
-.empty-section {
+.layout {
     height: calc(100vh - var(--topbar-height));
     min-height: 640px;
 }
@@ -412,11 +411,6 @@ main,
     box-shadow: var(--shadow-stage);
     overflow: auto;
     scrollbar-gutter: stable both-edges;
-}
-
-.empty-section {
-    padding: 28px 32px;
-    box-shadow: var(--shadow-stage);
 }
 
 .card {

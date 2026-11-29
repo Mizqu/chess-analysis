@@ -1,4 +1,5 @@
-// The chessboard: shows a position from one side and reports the moves played on it.
+// The chessboard: shows a position from one side and reports the moves played on it,
+// or only shows it.
 
 import {COLOR, FEN, INPUT_EVENT_TYPE, Chessboard} from "./vendor/cm-chessboard/src/Chessboard.js"
 import {Markers} from "./vendor/cm-chessboard/src/extensions/markers/Markers.js"
@@ -9,19 +10,38 @@ import {
 import {element} from "./rendering.js"
 
 const ORIENTATIONS = {white: COLOR.white, black: COLOR.black}
+const ASSETS = "/static/vendor/cm-chessboard/assets/"
+// theme.css and app.css give the squares of this style their wood.
+const STYLE_CLASS = "wood-grain"
 // Short enough for the whole move, drawn to its end, to take less than 200 ms.
 const ANIMATION_MILLISECONDS = 100
 // A highlighted square; app.css gives it its colour.
 const HIGHLIGHT = {class: "marker-highlight", slice: "markerSquare"}
+
+// A board that only shows a position: no moves are played on it.
+export function createDiagram(container, orientation, fen) {
+    const board = new Chessboard(container, {
+        position: fen,
+        orientation: ORIENTATIONS[orientation],
+        assetsUrl: ASSETS,
+        style: {cssClass: STYLE_CLASS},
+    })
+
+    return {
+        // The side at the bottom stays.
+        show(shownFen) {
+            board.setPosition(shownFen)
+        },
+    }
+}
 
 // `legalMoves` gives the legal moves of the shown position, objects with a `uci`, and
 // `onMove` receives the one that the user plays.
 export function createBoard(container, {legalMoves, onMove}) {
     const board = new Chessboard(container, {
         position: FEN.start,
-        assetsUrl: "/static/vendor/cm-chessboard/assets/",
-        // theme.css and app.css give the squares of this style their wood.
-        style: {cssClass: "wood-grain", animationDuration: ANIMATION_MILLISECONDS},
+        assetsUrl: ASSETS,
+        style: {cssClass: STYLE_CLASS, animationDuration: ANIMATION_MILLISECONDS},
         // No markers of the library's own during a move: only `highlight` marks squares.
         extensions: [{class: PromotionDialog}, {class: Markers, props: {autoMarkers: null}}],
     })

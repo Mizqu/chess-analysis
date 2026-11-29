@@ -25,6 +25,13 @@ export function formatMoveCount(count) {
     return `${formatCount(count)} ${MOVE_FORMS[PLURALS.select(count)]}`
 }
 
+// "1 partia", "3 partie", "5 partii".
+const GAME_FORMS = {one: "partia", few: "partie", many: "partii"}
+
+export function formatGameCount(count) {
+    return `${formatCount(count)} ${GAME_FORMS[PLURALS.select(count)]}`
+}
+
 export function formatShare(share) {
     return PERCENT.format(share)
 }
