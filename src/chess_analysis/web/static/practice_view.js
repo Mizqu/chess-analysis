@@ -227,7 +227,13 @@ export function createPracticeView(section, {study, settings, savedLines, onProg
         () => start(asked.openingId, session?.variant_id ?? asked.variantId))
     draw.addEventListener("click", () => start(asked.openingId, null))
     for (const control of walk.querySelectorAll("[data-step]")) {
-        control.addEventListener("click", () => goTo(movesAfter(control.dataset.step)))
+        control.addEventListener("click", () => {
+            // Going to the start takes no move back: a recording keeps its moves.
+            if (control.dataset.step === "first") {
+                savedLines.end()
+            }
+            goTo(movesAfter(control.dataset.step))
+        })
     }
     part("close").addEventListener("click", close)
 

@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -116,7 +116,9 @@ Ruchy obu stron są klasyfikowane.
 
 - Przycisk **Checkpoint** przy każdej szachownicy, także w treningu, zaczyna nagrywanie od wyświetlanej pozycji. Widać, że nagrywanie trwa i ile ruchów ma linia.
 - Nagrywany jest każdy następny ruch na szachownicy. W treningu nagrywane są ruchy przyjęte przez ćwiczenie (poprawne ruchy użytkownika i odpowiedzi aplikacji).
-- Nagrywanie kończy się: matem, patem albo remisem z zasad; cofnięciem ruchu (przycisk "Wstecz", strzałka, kliknięcie wcześniejszego ruchu, "Wróć do wariantu"); przyciskiem **Zakończ**; końcem ćwiczenia; zmianą wariantu, partii lub sekcji. Linia zawiera ruchy do chwili zakończenia; cofnięty ruch do niej nie wchodzi.
+- Nagrywanie kończy się: matem, patem albo remisem z zasad; cofnięciem ruchu (przycisk "Wstecz", strzałka w lewo, kliknięcie wcześniejszego ruchu na liście); przejściem bez cofania (niżej); przyciskiem **Zakończ**; końcem ćwiczenia; zmianą wariantu, partii lub sekcji.
+- Linia zawiera ruchy do chwili zakończenia. Ruchy usuwa z niej tylko cofnięcie: cofnięty ruch do niej nie wchodzi, a linia, w której cofnięto wszystkie ruchy, znika.
+- Przejście bez cofania kończy nagrywanie i zachowuje linię, także gdy szachownica opuszcza przy nim nagrane ruchy: przyciski "Początek", "Wróć do wariantu" i "Wróć do partii"; "Pozycja docelowa" użyta spoza wariantu (działa jak "Wróć do wariantu"); kliknięcie na liście ruchu, który prowadzi inną drogą niż nagrywana. "Pozycja docelowa" użyta na linii głównej gra jej ruchy, więc są nagrywane.
 - Linia zapisuje się na serwerze po każdym nagranym ruchu, bez potwierdzania. Linia bez ruchów nie jest zapisywana.
 - Zapisana linia ma: ścieżkę do pozycji checkpointu, ruchy, nazwę (domyślnie SAN pierwszych ruchów z numerami, np. "8.Bd3 Bxd3 9.Qxd3…"), notatkę, gwiazdkę, kontekst (debiut albo partia) i datę.
 - Panel **Zapisane linie** pokazuje linie bieżącego kontekstu: gwiazdkowane na górze, potem od najnowszej. Nazwę i notatkę można zmienić, gwiazdkę przełączyć, linię usunąć. Kliknięcie ustawia szachownicę na pozycji checkpointu z linią do przechodzenia ruch po ruchu (z analizą na żywo).
