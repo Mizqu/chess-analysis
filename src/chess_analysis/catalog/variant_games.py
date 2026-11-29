@@ -7,8 +7,8 @@ from collections.abc import Iterable
 
 from pydantic import BaseModel, ConfigDict
 
+from chess_analysis.game_analysis.game_moves import read_game
 from chess_analysis.game_collection.games import Game, GameSummary
-from chess_analysis.game_collection.moves import main_line_moves
 from chess_analysis.repertoire.variants import PlayedGame
 
 
@@ -43,7 +43,7 @@ def record(games: Iterable[GameSummary]) -> Record:
 def played_games(games: Iterable[Game], opening_id: str) -> list[PlayedGame]:
     """The games of the opening as a build of its repertoire reads them."""
     return [
-        PlayedGame(key, main_line_moves(game.pgn))
+        PlayedGame(key, tuple(played.move for played in read_game(game.pgn).moves))
         for key, found in games_by_key(games, opening_id).items()
         for game in found
     ]
