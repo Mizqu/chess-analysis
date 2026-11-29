@@ -7,6 +7,7 @@ responses captured from it, and a test describes the other positions it needs.
 import chess
 import httpx
 import pytest
+from masters_substitute import Masters
 
 from chess_analysis.config import load_config
 from chess_analysis.explorer import Explorer
@@ -29,48 +30,6 @@ def epd_after(line: str) -> str:
     for san in line.split():
         board.push_san(san)
     return board.epd()
-
-
-class Masters:
-    """The masters database: described positions; every other one has no games."""
-
-    def __init__(self) -> None:
-        self.bodies: dict[str, dict] = {}
-        # The position of every request, in order.
-        self.requests: list[str] = []
-        # Returned or raised instead of the answer for a position.
-        self.failures: dict[str, httpx.Response | Exception] = {}
-
-    def add(self, line: str, **moves: int) -> None:
-        """Describe the moves played after `line` and the number of games of each."""
-        board = chess.Board()
-        for san in line.split():
-            board.push_san(san)
-        counts = {"white": 0, "black": 0, "opening": None}
-        described = [
-            {**counts, "uci": board.parse_san(san).uci(), "draws": games}
-            for san, games in moves.items()
-        ]
-        total = sum(moves.values())
-        self.bodies[board.epd()] = {**counts, "draws": total, "moves": described}
-
-    def follow(self, line: str) -> None:
-        """Make every move of `line` one that the database knows well."""
-        played: list[str] = []
-        for san in line.split():
-            self.add(" ".join(played), **{san: 1000})
-            played.append(san)
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/masters"
-        position = chess.Board(request.url.params["fen"]).epd()
-        self.requests.append(position)
-        if (failure := self.failures.get(position)) is not None:
-            if isinstance(failure, Exception):
-                raise failure
-            return failure
-        empty = {"white": 0, "draws": 0, "black": 0, "opening": None, "moves": []}
-        return httpx.Response(200, json=self.bodies.get(position, empty))
 
 
 @pytest.fixture
@@ -255,3 +214,35 @@ def test_database_that_answers_again_is_used(make_book, masters):
     del masters.failures[epd_after("")]
 
     assert book.statuses(path("e4")) == (BOOK,)
+
+
+# Without a wait
+
+
+def test_the_cache_alone_tells_a_path_that_it_holds(make_book, masters):
+    masters.follow("e4 c6")
+    make_book().statuses(path("e4 c6"))
+    masters.requests.clear()
+    book = make_book()
+
+    assert book.cached_statuses(path("e4 c6")) == (BOOK, BOOK)
+    assert masters.requests == []
+
+
+def test_the_cache_alone_does_not_tell_a_path_that_it_lacks(make_book, masters):
+    masters.follow("e4 c6")
+    make_book().statuses(path("e4"))
+    masters.requests.clear()
+
+    assert make_book().cached_statuses(path("e4 c6")) is None
+    assert masters.requests == []
+
+
+def test_no_further_position_is_asked_once_the_answer_is_not_wanted(make_book, masters):
+    masters.follow("e4 c6 d4")
+    asked = iter([True, False])
+
+    statuses = make_book().statuses_while(path("e4 c6 d4"), lambda: next(asked))
+
+    assert statuses is None
+    assert masters.requests == [epd_after("")]
