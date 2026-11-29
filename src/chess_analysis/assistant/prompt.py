@@ -1,9 +1,11 @@
 """What Claude is told: its instructions and, with every message, what the user sees."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import chess
 
+from chess_analysis.catalog.descriptions import DescriptionContent
 from chess_analysis.config import Opening
 from chess_analysis.repertoire.model import Variant
 
@@ -47,6 +49,25 @@ odpowiedź jako wyjaśnienie wariantu i pokazuje ją później bez tej rozmowy, 
 """
 
 
+# Asked about the catalog position of a variant, in a conversation of its own.
+CATALOG_DESCRIPTION_REQUEST = """\
+Opisz wyświetlaną pozycję do katalogu debiutów: to pozycja z linii głównej wariantu, do \
+której użytkownik dąży. Sprawdź ją narzędziami get_study_context, analyze_position i \
+opening_statistics, oszczędnie: najwyżej kilka wywołań.
+
+Zapisz opis narzędziem record_catalog_description:
+- motifs: kilka krótkich zdań o motywach i planach w tej pozycji;
+- pieces: figury i pionki obu kolorów, które są tu silne (strong) albo słabe (weak), każde \
+z polem, na którym stoi w tej pozycji, i krótkim komentarzem.
+
+Pisz z punktu widzenia strony, którą gra użytkownik. Aplikacja zapisuje tylko to, co \
+przekażesz temu narzędziu, dlatego:
+- gdy narzędzie odrzuci opis, popraw go i wywołaj je ponownie;
+- nie używaj show_line;
+- po zapisaniu opisu odpowiedz jednym krótkim zdaniem.
+"""
+
+
 @dataclass(frozen=True)
 class StudyContext:
     """What the user is looking at: the position and, if any, the opening and variant.
@@ -57,6 +78,8 @@ class StudyContext:
     board: chess.Board
     opening: Opening | None
     variant: Variant | None
+    # Saves a description of the position; present when the question asks for one.
+    record_description: Callable[[DescriptionContent], None] | None = None
 
 
 def question(message: str, context: StudyContext) -> str:

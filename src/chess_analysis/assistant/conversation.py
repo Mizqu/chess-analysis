@@ -43,8 +43,10 @@ class Assistant:
 
     With `keep_conversation` a question continues the conversation of the ones before
     it; without it each question has a conversation of its own, which ends with the
-    answer. `create_client` replaces the client that talks to Claude Code. Belongs to
-    one event loop. `close` ends the Claude Code process.
+    answer. `create_client` replaces the client that talks to Claude Code. With
+    `records_descriptions` Claude also gets the tool that saves a catalog description,
+    for the questions whose context takes one. Belongs to one event loop. `close` ends
+    the Claude Code process.
     """
 
     def __init__(
@@ -55,12 +57,14 @@ class Assistant:
         *,
         create_client: ClientFactory | None,
         keep_conversation: bool,
+        records_descriptions: bool = False,
     ) -> None:
         self._config = config
         self._engine = engine
         self._explorer = explorer
         self._create_client = create_client
         self._keep_conversation = keep_conversation
+        self._records_descriptions = records_descriptions
         # Held while a question is answered and while the session is ended.
         self._turn = asyncio.Lock()
         self._session: ClaudeSession | None = None
@@ -131,7 +135,11 @@ class Assistant:
             except Exception as error:
                 raise AssistantError(unavailable(error)) from error
             session = claude_session.ClaudeSession(
-                self._config, self._engine, self._explorer, self._create_client
+                self._config,
+                self._engine,
+                self._explorer,
+                self._create_client,
+                records_descriptions=self._records_descriptions,
             )
             try:
                 await session.connect()

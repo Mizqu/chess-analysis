@@ -11,15 +11,21 @@ from typing import Annotated
 
 import chess
 from claude_agent_sdk import SdkMcpTool, tool
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from chess_analysis.assistant.events import ShownLine
 from chess_analysis.assistant.prompt import StudyContext
+from chess_analysis.catalog.descriptions import (
+    DescriptionContent,
+    DescriptionRejected,
+    PieceKind,
+)
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Engine, EngineError, Line
 from chess_analysis.explorer import Explorer, ExplorerError, PositionStatistics
 from chess_analysis.notation import line_moves, played_moves, read_move, read_position
 from chess_analysis.repertoire.model import Variant
+from chess_analysis.repertoire.storage import DataFileError
 
 _Fen = Annotated[str, Field(description="Pozycja w notacji FEN.")]
 
@@ -53,6 +59,26 @@ class _LineInput(_Input):
         ),
     ]
     caption: Annotated[str, Field(min_length=1, description="Krótki podpis linii po polsku.")]
+
+
+_Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class _MarkedPieceInput(_Input):
+    square: Annotated[str, Field(description="Pole, na którym stoi figura, np. e4.")]
+    kind: Annotated[PieceKind, Field(description="strong: silna, weak: słaba.")]
+    note: Annotated[_Text, Field(description="Krótki komentarz po polsku.")]
+
+
+class _DescriptionInput(_Input):
+    motifs: Annotated[
+        list[_Text],
+        Field(min_length=1, description="Motywy pozycji: krótkie zdania po polsku."),
+    ]
+    pieces: Annotated[
+        list[_MarkedPieceInput],
+        Field(min_length=1, description="Silne i słabe figury obu kolorów."),
+    ]
 
 
 class _Refused(Exception):
@@ -149,6 +175,38 @@ def chess_tools(
             show,
         ),
     ]
+
+
+def description_tool(
+    recorder: Callable[[], Callable[[DescriptionContent], None] | None],
+) -> SdkMcpTool:
+    """The tool that saves a catalog description.
+
+    `recorder` gives what saves the description asked for by the question that is
+    being answered, or None when no description is wanted.
+    """
+
+    async def record(request: _DescriptionInput) -> str:
+        save = recorder()
+        if save is None:
+            raise _Refused("Nie ma teraz opisu do zapisania.")
+        content = DescriptionContent.model_validate(request.model_dump())
+        try:
+            # In a thread: writing waits for the disk.
+            await asyncio.to_thread(save, content)
+        except (DescriptionRejected, DataFileError) as error:
+            raise _Refused(str(error)) from error
+        return "Opis zapisany."
+
+    return _chess_tool(
+        "record_catalog_description",
+        "Zapisuje opis katalogowy wyświetlanej pozycji: motywy oraz silne i słabe figury. "
+        "Na każdym podanym polu musi w tej pozycji stać figura lub pionek, każde pole "
+        "można podać najwyżej raz i żaden tekst nie może być pusty. Ponowne wywołanie "
+        "zastępuje zapisany opis.",
+        _DescriptionInput,
+        record,
+    )
 
 
 def _chess_tool[InputT: _Input](
