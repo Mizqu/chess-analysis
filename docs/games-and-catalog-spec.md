@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -239,7 +239,8 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | `POST /api/games/months` (`year`, `month`) | "Pobierz miesiąc" |
 | `GET /api/games/{uuid}` | partia z analizą, kategoriami i zejściem z repertuaru |
 | `POST /api/games/{uuid}/analysis` | "Analizuj ponownie" |
-| `POST /api/chat` (dodatkowo `game_id` opcjonalnie) | czat jak w spec nauki, z kontekstem partii |
+| `POST /api/chat` (dodatkowo `game_id` opcjonalnie) | czat jak w spec nauki, z kontekstem partii. Rozmowa o repertuarze (pytania bez `game_id`) i rozmowa o partii są osobne. Rozmowa o partiach jest jedna naraz: pytanie o inną partię zaczyna ją od nowa |
+| `DELETE /api/chat` (`game_id` opcjonalnie) | nowa rozmowa: z `game_id` kończy rozmowę o partii (jedyną; wartość nie jest sprawdzana), bez niego rozmowę o repertuarze; druga rozmowa zostaje |
 | `GET /api/catalog/{opening_id}` | warianty katalogu z pozycją katalogową, statystykami partii i opisem |
 | `POST /api/catalog/{opening_id}/variants/{variant_id}/description` (`regenerate`) | generowanie opisu (SSE jak czat) |
 | `PUT /api/catalog/{opening_id}/variants/{variant_id}/description` (`motifs`, `pieces`, `approved`) | zapis zmian użytkownika |
