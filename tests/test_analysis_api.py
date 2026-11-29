@@ -200,6 +200,25 @@ def test_a_new_request_ends_the_earlier_stream_without_further_results(client, p
     assert answered[0][1]["lines"][0]["moves"] == [{"uci": "g8f6", "san": "Nf6"}]
 
 
+def test_a_superseded_stream_ends_without_waiting_for_its_next_result_s_turn(
+    client, processes
+):
+    with live(client, depth=0) as earlier:
+        old = events(earlier)
+        report(processes.next_search(), 5)
+        next(old)
+        # Right after a result, when the next one would have to wait.
+        asked = time.monotonic()
+
+        with live(client, moves="d2d4"):
+            ending = next(old)
+            waited = time.monotonic() - asked
+
+    assert ending[1]["reason"] == "superseded"
+    # Well under the fifth of a second between two results.
+    assert waited < 0.15
+
+
 def test_a_stream_sends_at_most_five_results_a_second_and_the_deepest_at_the_end(
     client, processes
 ):

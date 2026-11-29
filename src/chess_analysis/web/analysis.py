@@ -135,9 +135,7 @@ async def _events(
     next_result_at = loop.time()
     while True:
         await changed.wait()
-        # A loop can wake a sleeper slightly early.
-        while (pause := next_result_at - loop.time()) > 0:
-            await asyncio.sleep(pause)
+        await _wait_for_the_turn(search, changed, next_result_at)
         # Cleared before the state is read, so that no later change is missed.
         changed.clear()
         state = search.state()
@@ -155,6 +153,18 @@ async def _events(
             end = AnalysisEnd(fen=fen, reason=state.ending, result=state.result)
             yield "done", end.model_dump()
             return
+
+
+async def _wait_for_the_turn(search: LiveSearch, changed: asyncio.Event, turn: float) -> None:
+    """Wait until the time `turn`, but not once a later request has taken the place."""
+    loop = asyncio.get_running_loop()
+    # In a loop: it can wake a sleeper slightly early.
+    while (pause := turn - loop.time()) > 0:
+        changed.clear()
+        if search.state().ending == "superseded":
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(changed.wait(), pause)
 
 
 def _describe(board: chess.Board, analysis: DepthAnalysis) -> PositionAnalysis:
