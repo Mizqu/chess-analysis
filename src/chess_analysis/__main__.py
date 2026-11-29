@@ -6,6 +6,7 @@ from pathlib import Path
 import uvicorn
 
 from chess_analysis.config import ConfigError, load_config
+from chess_analysis.repertoire.storage import DataFileError
 from chess_analysis.web.app import create_app
 from chess_analysis.web.local_only import LOOPBACK_HOST
 
@@ -20,10 +21,11 @@ def main(argv: list[str] | None = None) -> None:
     arguments = parser.parse_args(argv)
     try:
         config = load_config(arguments.config)
-    except ConfigError as error:
+        app = create_app(config)
+    except (ConfigError, DataFileError) as error:
         raise SystemExit(str(error)) from None
     uvicorn.run(
-        create_app(config),
+        app,
         host=LOOPBACK_HOST,
         port=config.server.port,
         timeout_graceful_shutdown=_SHUTDOWN_TIMEOUT_SECONDS,

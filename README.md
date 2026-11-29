@@ -140,6 +140,29 @@ Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i war
 
 Wyjaśnienia są zapisywane w `data_dir/explanations`, razem z linią główną, której dotyczą. Gdy przebudowa zmieni linię główną, stare wyjaśnienie nie jest pokazywane ani eksportowane. `GET /api/openings/{id}` podaje aktualne wyjaśnienie w polu `explanation` wariantu.
 
+## Zapisane linie
+
+Linia to ruchy od pozycji checkpointu. Należy do kontekstu, w którym powstała: debiutu (`{"opening_id": ...}`) albo partii (`{"game_id": ...}`).
+
+| Żądanie | Działanie |
+|---|---|
+| `GET /api/saved-lines?opening_id=...` albo `?game_id=...` | linie kontekstu (`lines`): gwiazdkowane na górze, potem od najnowszej; potrzebny jest dokładnie jeden z parametrów, nieznany debiut daje 404 |
+| `POST /api/saved-lines` z `{"context": ..., "path": [...], "moves": [...]}` | nowa linia (201); `path` to ruchy UCI od pozycji początkowej partii do checkpointu, `moves` ruchy po nim (co najmniej jeden) |
+| `PATCH /api/saved-lines/{id}` z dowolnymi z `moves`, `name`, `note`, `starred` | zmiana podanych pól; `moves` zastępuje wszystkie ruchy po checkpoincie, a puste `name` przywraca nazwę domyślną |
+| `DELETE /api/saved-lines/{id}` | usunięcie (204) |
+
+Linia w odpowiedzi ma `id`, `context`, `path` i `moves` (każdy ruch z `uci`, `san` i `fen` po nim), `fen` pozycji checkpointu, `name`, `note`, `starred` i `created_at`. Nazwa domyślna to trzy pierwsze ruchy linii w SAN z numerami (`1...e5 2.Nc3 Nf6…`). Nielegalny ruch, linia bez ruchów i nieznany debiut w `context` dają 422, nieznana linia 404. Serwer zapisuje to, co dostał ostatnio, więc zmiany ruchów jednej linii wysyła się po kolei.
+
+Kontekst partii obejmuje linie tej partii. Kontekst debiutu obejmuje linie debiutu oraz te linie partii, których pozycja checkpointu (pierwsze cztery pola FEN) leży na linii głównej wariantu zbudowanego repertuaru albo ma w tym debiucie zapisany wybór użytkownika.
+
+Linie są zapisywane w `data_dir/saved-lines.json`.
+
+## Ustawienia silnika
+
+`GET /api/settings/engine` zwraca ostatnio wybraną liczbę linii `lines` (1-10) i głębokość `depth` (8-30 albo 0, czyli bez limitu), a `PUT /api/settings/engine` z oboma polami je zapisuje w `data_dir/settings.json`. Przed pierwszym zapisem obowiązują `engine.analysis_lines` i `engine.analysis_depth`.
+
+Gdy `saved-lines.json` albo `settings.json` ma nieznaną `schema_version`, aplikacja nie startuje i podaje plik.
+
 ## Testy
 
 Zobacz [TESTING.md](TESTING.md).
