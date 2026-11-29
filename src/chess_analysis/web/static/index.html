@@ -108,16 +108,7 @@
                     </section>
                 </div>
                 <div class="side-panel wood">
-                    <section id="analysis" class="card" aria-labelledby="analysis-title">
-                        <h2 id="analysis-title">Analiza silnika</h2>
-                        <div class="actions">
-                            <label><input type="checkbox" name="enabled" disabled> Analiza silnika</label>
-                            <label>Linie <input type="number" name="lines" min="1" max="10"></label>
-                            <label>Głębokość <input type="number" name="depth" min="8" max="30"></label>
-                        </div>
-                        <p data-status role="status"></p>
-                        <ol data-result></ol>
-                    </section>
+                    <section id="analysis" class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
                     <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
                         <h2 id="saved-lines-title">Zapisane linie</h2>
                     </section>
@@ -162,9 +153,23 @@
                     <section class="board-row" aria-label="Szachownica ćwiczenia">
                         <div class="evaluation-slot"></div>
                         <div class="board-frame wood">
-                            <div data-board class="board"></div>
+                            <div class="board"></div>
                         </div>
                     </section>
+                    <div class="controls" data-walk role="group" aria-label="Przechodzenie po ruchach ćwiczenia" hidden>
+                        <button type="button" data-step="first" class="icon" title="Początek" aria-label="Początek">
+                            <svg aria-hidden="true"><use href="#icon-first"/></svg>
+                        </button>
+                        <button type="button" data-step="back" class="icon" title="Wstecz (strzałka w lewo)" aria-label="Wstecz">
+                            <svg aria-hidden="true"><use href="#icon-previous"/></svg>
+                        </button>
+                        <button type="button" data-step="forward" class="icon" title="Dalej (strzałka w prawo)" aria-label="Dalej">
+                            <svg aria-hidden="true"><use href="#icon-next"/></svg>
+                        </button>
+                        <button type="button" data-step="last" class="icon" title="Pozycja docelowa" aria-label="Pozycja docelowa">
+                            <svg aria-hidden="true"><use href="#icon-last"/></svg>
+                        </button>
+                    </div>
                 </div>
                 <div class="side-panel wood">
                     <section class="card" aria-labelledby="practice-title">
@@ -178,6 +183,7 @@
                             <button type="button" data-close>Wróć do nauki</button>
                         </div>
                     </section>
+                    <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
                     <section data-saved-lines class="card saved-lines" aria-labelledby="practice-lines-title">
                         <h2 id="practice-lines-title">Zapisane linie</h2>
                     </section>
@@ -275,6 +281,24 @@
             <h2 id="catalog-title">Katalog</h2>
         </section>
     </main>
+    <!-- The content of every analysis panel, see analysis_panel.js. -->
+    <template id="analysis-panel">
+        <div class="analysis-head">
+            <h2>Analiza silnika</h2>
+            <label class="switch"><input type="checkbox" role="switch" name="live"> na żywo</label>
+        </div>
+        <div class="analysis-settings">
+            <label>Linie <input type="number" name="lines" min="1" max="10" disabled></label>
+            <label>Głębokość <input type="number" name="depth" min="8" max="30" disabled></label>
+            <label><input type="checkbox" name="unlimited" disabled> bez limitu</label>
+        </div>
+        <p class="error" data-analysis-problem role="alert" hidden></p>
+        <p class="analysis-summary" data-analysis-summary>
+            <strong class="score" data-analysis-score></strong>
+            <span class="muted" data-analysis-status role="status"></span>
+        </p>
+        <ol class="analysis-lines" data-analysis-lines title="Oceny z punktu widzenia białych"></ol>
+    </template>
     <script type="module" src="/static/app.js"></script>
 </body>
 </html>

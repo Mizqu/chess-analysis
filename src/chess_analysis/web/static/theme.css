@@ -88,6 +88,18 @@
     --badge-positive-text: #1f4a17;
     --off-line-text: #7a3e00;
 
+    /* The evaluation bar: White's and Black's shares, and the number written on each. */
+    --evaluation-white: #ede4d1;
+    --evaluation-white-image: linear-gradient(90deg, #f7f1e3, var(--evaluation-white));
+    --evaluation-on-white: #2a1e16;
+    --evaluation-black: #17110d;
+    --evaluation-on-black: #efe3cc;
+
+    /* A switch: its track while off and while on, and its knob. */
+    --switch-off: #cdbe9f;
+    --switch-on: #1f7a55;
+    --switch-knob: #ffffff;
+
     /* Results of games: White's wins, draws, Black's wins. */
     --result-white: #ffffff;
     --result-draw: #a69a86;
@@ -137,6 +149,10 @@
     --shadow-board: 0 0 0 1px var(--brass-dark), 0 0 0 2px rgba(0, 0, 0, 0.4);
     --shadow-brass:
         inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-evaluation-bar:
+        0 0 0 1px var(--brass-dark), 0 6px 14px rgba(0, 0, 0, 0.45);
+    --shadow-switch-track: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-switch-knob: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-brand-mark:
         inset 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.4);
     --brand-mark-image: radial-gradient(

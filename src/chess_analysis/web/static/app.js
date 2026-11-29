@@ -1,13 +1,13 @@
 // The page: composes the study page (the opening list, the board and the panels
 // around it) and the other sections.
 
-import {createAnalysisPanel} from "./analysis_panel.js"
+import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
-import {createBoard} from "./board.js"
 import {followBuild} from "./builds.js"
 import {createChatPanel} from "./chat_panel.js"
+import {createEngineSettings} from "./engine_settings.js"
 import {createExplanationPanel} from "./explanation_panel.js"
-import {INITIAL_FEN, positionKey, samePosition} from "./formatting.js"
+import {positionKey} from "./formatting.js"
 import {createMistakeList} from "./mistake_list.js"
 import {createGamesView} from "./games_view.js"
 import {createMoveList} from "./move_list.js"
@@ -55,7 +55,12 @@ sections.follow((name) => games.show(name === "games"))
 // What is listed beside the board: the moves, the mistakes or the statistics.
 const record = createTabs(section("record"))
 const positions = createPositions(render)
-const board = createBoard(section("board"), {
+// Shared by the analysis panels of every board.
+const engineSettings = createEngineSettings()
+const board = createAnalysedBoard({
+    row: section("study").querySelector(".board-row"),
+    panel: section("analysis"),
+    settings: engineSettings,
     legalMoves: () => positions.get(shownFen()).legalMoves,
     onMove: playMove,
 })
@@ -77,6 +82,7 @@ const savedLines = createSavedLines(section("saved-lines"),
 // Takes the place of the study page, which would give the moves away.
 const practice = createPracticeView(section("practice"), {
     study: section("study"),
+    settings: engineSettings,
     savedLines: createSavedLines(section("practice").querySelector("[data-saved-lines]"), {
         store: lineStore,
         // The line is stepped through on the board of the study page.
@@ -112,7 +118,6 @@ const renderStatistics = createStatisticsTable(section("statistics"), {
         render()
     },
 })
-const analysis = createAnalysisPanel(section("analysis"))
 const explanation = createExplanationPanel(section("explanation"), {
     onSaved: async (openingId) => {
         if (openingId === state.openingId) {
@@ -184,7 +189,7 @@ function render() {
     const variant = shownVariant()
     const own = ownPositionAt(repertoire, variant, fen)
 
-    board.show(opening().color, fen)
+    board.show(opening().color, fen, navigation.pathOf(place))
     positions.show(fen)
     const {legalMoves, statistics, failure} = positions.get(fen)
 
@@ -214,7 +219,6 @@ function render() {
         path,
         canMove: legalMoves.length > 0,
     })
-    analysis.show(fen, building)
     explanation.show(state.openingId, variant)
 }
 
@@ -237,7 +241,7 @@ function playMove(move) {
 function showLine(line) {
     // The line's caption is above its moves.
     record.show("moves-tab")
-    replaceBoard(navigation.claudePlace(state.place, line, pathTo(line.fen)))
+    replaceBoard(navigation.claudePlace(state.place, line, knownWays()))
 }
 
 function showSavedLine(line) {
@@ -245,22 +249,14 @@ function showSavedLine(line) {
     replaceBoard(navigation.savedLinePlace(state.place, line))
 }
 
-// A path from the initial position to `fen`, or null when none is known.
-function pathTo(fen) {
-    if (shownPaths.has(positionKey(fen))) {
-        return shownPaths.get(positionKey(fen))
-    }
-    if (samePosition(fen, INITIAL_FEN)) {
-        return []
-    }
-    return state.repertoire === null
-        ? null
-        : navigation.repertoirePath(state.repertoire, fen)
+// What tells the way to a position that is not reached by playing its moves.
+function knownWays() {
+    return {shownPaths, repertoire: state.repertoire}
 }
 
 function openingPlace() {
     const {fen, moves} = opening()
-    return navigation.positionPlace(fen, moves.map((move) => move.uci))
+    return navigation.positionPlace(fen, {start: null, moves: moves.map((move) => move.uci)})
 }
 
 function selectOpening(openingId) {
@@ -405,7 +401,8 @@ function showChoice(choice) {
     const found = navigation.findOnMainLines(
         state.repertoire, choice.fen, state.place.variantId)
     replaceBoard(found === null
-        ? navigation.positionPlace(choice.fen, pathTo(choice.fen))
+        ? navigation.positionPlace(
+            choice.fen, navigation.leadTo(choice.fen, knownWays()))
         : navigation.variantPlace(state.repertoire, found.variant, found.index))
 }
 
@@ -423,17 +420,26 @@ for (const [id, control] of Object.entries(controls)) {
 const ARROW_KEYS = {ArrowLeft: "back", ArrowRight: "forward"}
 
 document.addEventListener("keydown", (event) => {
-    const control = controls[ARROW_KEYS[event.key]]
+    const name = ARROW_KEYS[event.key]
     const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
     // In a field the arrows move the cursor or change the value.
     const inField = event.target.matches("input:not([type=checkbox]), select, textarea")
-    // The moves belong to the board of the study page, which another section or the
-    // practice view takes off the screen.
-    const hidden = sections.shown() !== "repertoire" || practice.active()
-    const ignored = modified || inField || hidden
-    if (control === undefined || ignored || state.place === null) {
+    // The moves belong to the boards of this section.
+    const ignored = modified || inField || sections.shown() !== "repertoire"
+    if (name === undefined || ignored) {
         return
     }
+    // The practice view takes the board of the study page off the screen.
+    if (practice.active()) {
+        if (practice.step(name)) {
+            event.preventDefault()
+        }
+        return
+    }
+    if (state.place === null) {
+        return
+    }
+    const control = controls[name]
     event.preventDefault()
     if (control.enabled(state.place)) {
         use(control)
@@ -441,9 +447,7 @@ document.addEventListener("keydown", (event) => {
 })
 
 async function start() {
-    requestJson("/api/analysis/defaults")
-        .then((defaults) => analysis.setDefaults(defaults))
-        .catch((error) => analysis.fail(error.message))
+    engineSettings.load()
     await loadOpenings()
     statusLine.hidden = true
     selectOpening(state.openings[0].id)

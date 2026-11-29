@@ -434,8 +434,106 @@ main,
     gap: var(--evaluation-gap);
 }
 
+/* The bar is as high as the squares, inside the frame of the board. */
 .evaluation-slot {
+    display: flex;
     width: var(--evaluation-width);
+    padding: var(--frame-width) 0;
+}
+
+.evaluation-bar {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 5px;
+    background: var(--evaluation-black);
+    box-shadow: var(--shadow-evaluation-bar);
+}
+
+.evaluation-white {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: var(--evaluation-white-image);
+    background-color: var(--evaluation-white);
+    transition: height 0.2s;
+}
+
+/* The colour at the bottom of the board is at the bottom of the bar. */
+.evaluation-bar[data-bottom="black"] .evaluation-white {
+    top: 0;
+    bottom: auto;
+}
+
+/* The middle of the bar: an even position. */
+.evaluation-bar::after {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 1px;
+    background: var(--brass);
+    content: "";
+}
+
+.evaluation-number {
+    position: absolute;
+    z-index: 1;
+    right: 0;
+    left: 0;
+    color: var(--evaluation-on-black);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    text-align: center;
+}
+
+.evaluation-bar[data-ahead="white"] .evaluation-number {
+    color: var(--evaluation-on-white);
+}
+
+/* At the end of the bar where the side that is ahead stands. */
+.evaluation-bar[data-bottom="white"][data-ahead="white"] .evaluation-number,
+.evaluation-bar[data-bottom="black"][data-ahead="black"] .evaluation-number {
+    bottom: 5px;
+}
+
+.evaluation-bar[data-bottom="white"][data-ahead="black"] .evaluation-number,
+.evaluation-bar[data-bottom="black"][data-ahead="white"] .evaluation-number {
+    top: 5px;
+}
+
+/* A level that waits long for its result is marked as not that of the position. */
+.evaluation-bar[data-evaluation="waiting"] {
+    opacity: 0.55;
+    transition: opacity 0s 0.4s;
+}
+
+.evaluation-bar[data-evaluation="hidden"] {
+    visibility: hidden;
+}
+
+.evaluation-bar[data-evaluation="off"] .evaluation-white,
+.evaluation-bar[data-evaluation="off"]::after,
+.evaluation-bar[data-evaluation="unknown"] .evaluation-white {
+    display: none;
+}
+
+/* "analiza wyłączona" runs up the middle of the narrow bar. `[data-bottom]` makes
+   this rule win over those that place the number of an evaluation. */
+.evaluation-bar[data-evaluation="off"][data-bottom] .evaluation-number {
+    top: 50%;
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    color: var(--evaluation-on-black);
+    font-weight: 550;
+    letter-spacing: normal;
+    white-space: nowrap;
+    transform: translate(-50%, -50%) rotate(180deg);
+    writing-mode: vertical-rl;
 }
 
 .board-frame {
@@ -737,28 +835,87 @@ button.variant {
 
 /* ---------- Analysis and own move ---------- */
 
-#analysis,
+.analysis-panel,
 #own-move {
     flex: none;
 }
 
-/* The switch on a row of its own, above the settings of the analysis. */
-#analysis .actions label:first-child {
-    flex-basis: 100%;
+.analysis-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
 }
 
-#analysis input[type="number"] {
-    width: 4rem;
+.analysis-head h2 {
+    margin: 0;
 }
 
-#analysis label {
+.analysis-panel label {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     font-size: 13px;
 }
 
-#analysis li {
+.analysis-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.8rem;
+    margin: 0.5rem 0 0.35rem;
+}
+
+.analysis-settings input[type="number"] {
+    width: 3.6rem;
+}
+
+.switch input {
+    position: relative;
+    width: 30px;
+    height: 17px;
+    margin: 0;
+    border-radius: 999px;
+    appearance: none;
+    background: var(--switch-off);
+    box-shadow: var(--shadow-switch-track);
+    cursor: pointer;
+}
+
+.switch input::after {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--switch-knob);
+    box-shadow: var(--shadow-switch-knob);
+    content: "";
+    transition: left 0.15s;
+}
+
+.switch input:checked {
+    background: var(--switch-on);
+}
+
+.switch input:checked::after {
+    left: 15px;
+}
+
+.analysis-summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    min-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.analysis-summary.error [data-analysis-status] {
+    color: var(--text-error);
+}
+
+.analysis-lines li {
     display: flex;
     align-items: baseline;
     gap: 0.6rem;
@@ -768,9 +925,16 @@ button.variant {
     font-variant-numeric: tabular-nums;
 }
 
-#analysis li:first-child {
+.analysis-lines li:first-child {
     background: var(--brass-wash);
     box-shadow: inset 3px 0 0 var(--brass);
+}
+
+/* One row for each line, so that a deeper result does not move what follows. */
+.line-moves {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .score {
@@ -785,6 +949,28 @@ button.variant {
 
 #own-move select {
     margin-left: 0.2rem;
+}
+
+/* The moves of a finished exercise, each leading to its position. */
+.walked-moves {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+}
+
+.walked-moves button {
+    padding: 1px 6px;
+    border-color: transparent;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+
+.walked-moves button[aria-current="step"],
+.walked-moves button[aria-current="step"]:hover:enabled {
+    border-color: var(--brass-dark);
+    background: var(--brass);
+    color: var(--ink);
 }
 
 /* ---------- Moves, mistakes and statistics ---------- */

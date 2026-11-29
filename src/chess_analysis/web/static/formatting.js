@@ -9,6 +9,11 @@ const PAWNS = new Intl.NumberFormat("pl-PL", {
     maximumFractionDigits: 2,
     signDisplay: "exceptZero",
 })
+const SHORT_PAWNS = new Intl.NumberFormat("pl-PL", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+})
 // A date without a time is read as midnight UTC, so it is written in UTC too.
 const DATE = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium", timeZone: "UTC"})
 
@@ -39,6 +44,19 @@ export function formatEvaluation({cp, mate}) {
         return PAWNS.format(cp / 100)
     }
     return `${mate < 0 ? "-" : "+"}M${Math.abs(mate)}`
+}
+
+// As `formatEvaluation`, as short as chess.com writes it on its bar: "+0,8", "-M2".
+export function formatBarEvaluation({cp, mate}) {
+    if (mate === null) {
+        return SHORT_PAWNS.format(cp / 100)
+    }
+    return `${mate < 0 ? "-" : ""}M${Math.abs(mate)}`
+}
+
+// A result as in PGN, with a draw written as it is read.
+export function formatResult(result) {
+    return result === "1/2-1/2" ? "½-½" : result
 }
 
 export function sideToMove(fen) {
