@@ -1,0 +1,270 @@
+"""Which games of an archive are collected, and how they are stored."""
+
+import json
+import logging
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from chess_com_substitute import USERNAME, archive_game
+
+from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.repertoire.storage import DataFileError
+
+FIXTURE = Path(__file__).parent / "fixtures" / "chess_com" / "month_archive.json"
+
+
+def numbered(games) -> list[int]:
+    """The numbers that `archive_game` built the games from."""
+    return [int(game.uuid.rsplit("-", 1)[1]) for game in games]
+
+
+def collected(*entries) -> list:
+    return list(select_games(entries, USERNAME).games)
+
+
+@pytest.fixture
+def real_games() -> list[dict]:
+    """Games captured from chess.com, with anonymised opponents."""
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))["body"]["games"]
+
+
+def test_the_games_of_a_real_archive_are_collected(real_games):
+    selected = select_games(real_games, USERNAME)
+
+    assert selected.unreadable == 0
+    # Read off the captured archive: who played which colour and how the game ended.
+    assert [(game.color, game.result) for game in selected.games] == [
+        ("black", "loss"),
+        ("white", "win"),
+        ("black", "win"),
+        ("white", "loss"),
+        ("black", "draw"),
+    ]
+    first = selected.games[0]
+    assert first.uuid == "00000000-0000-4000-8000-000000000001"
+    assert first.url == "https://www.chess.com/game/live/1"
+    assert first.end_time == 1792325271
+    assert (first.time_class, first.time_control, first.rated) == ("rapid", "600", True)
+    assert first.white.model_dump() == {"username": "opponent-1", "rating": 1056, "result": "win"}
+    assert first.black.model_dump() == {
+        "username": "Test-Player",
+        "rating": 1034,
+        "result": "resigned",
+    }
+    assert first.pgn == real_games[0]["pgn"]
+    assert first.opening_id is None
+
+
+def test_the_user_is_recognised_whatever_the_capital_letters(real_games):
+    assert len(select_games(real_games, "TEST-PLAYER").games) == 5
+
+
+@pytest.mark.parametrize(
+    ("own", "other", "result"),
+    [
+        ("win", "checkmated", "win"),
+        ("checkmated", "win", "loss"),
+        ("timeout", "win", "loss"),
+        ("abandoned", "win", "loss"),
+        ("agreed", "agreed", "draw"),
+        ("repetition", "repetition", "draw"),
+        ("timevsinsufficient", "timevsinsufficient", "draw"),
+        ("50move", "50move", "draw"),
+    ],
+)
+def test_the_result_is_the_user_s(own, other, result):
+    entry = archive_game(1)
+    entry["white"]["result"] = own
+    entry["black"]["result"] = other
+
+    assert [game.result for game in collected(entry)] == [result]
+
+
+@pytest.mark.parametrize("rules", ["chess960", "bughouse", "kingofthehill", "crazyhouse"])
+def test_variants_are_left_out_without_a_problem(rules):
+    selected = select_games([archive_game(1, rules=rules), archive_game(2)], USERNAME)
+
+    assert numbered(selected.games) == [2]
+    assert selected.unreadable == 0
+
+
+def test_a_variant_need_not_have_the_shape_of_a_standard_game():
+    selected = select_games([{"rules": "bughouse"}], USERNAME)
+
+    assert (selected.games, selected.unreadable) == ((), 0)
+
+
+def test_a_game_from_another_starting_position_is_left_out_without_a_problem():
+    entry = archive_game(1)
+    entry["initial_setup"] = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKB1R w KQkq - 0 1"
+
+    selected = select_games([entry, archive_game(2)], USERNAME)
+
+    assert numbered(selected.games) == [2]
+    assert selected.unreadable == 0
+
+
+def test_a_game_without_a_starting_position_starts_from_the_usual_one():
+    entry = archive_game(1)
+    entry["initial_setup"] = ""
+
+    assert numbered(collected(entry)) == [1]
+
+
+@pytest.mark.parametrize("moves", ["0-1", "1. e4 0-1"])
+def test_a_game_broken_off_after_at_most_one_move_is_collected(moves):
+    entry = archive_game(1)
+    entry["pgn"] = f'[Event "Live Chess"]\n\n{moves}\n'
+
+    assert numbered(collected(entry)) == [1]
+
+
+def _without(key):
+    def change(entry):
+        del entry[key]
+
+    return change
+
+
+def _with(value, *keys):
+    def change(entry):
+        for key in keys[:-1]:
+            entry = entry[key]
+        entry[keys[-1]] = value
+
+    return change
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _without("uuid"),
+        _without("rules"),
+        _without("pgn"),
+        _without("white"),
+        _with("", "uuid"),
+        _with("1792325271", "end_time"),
+        _with(-1, "end_time"),
+        _with("1000", "white", "rating"),
+        _with(None, "black", "result"),
+        _with("stranger", "white", "username"),
+        _with("not a position of Test-Player", "initial_setup"),
+    ],
+    ids=[
+        "no uuid",
+        "no rules",
+        "no pgn",
+        "no white",
+        "empty uuid",
+        "end time as text",
+        "negative end time",
+        "rating as text",
+        "no result",
+        "the user did not play",
+        "unreadable starting position",
+    ],
+)
+def test_a_game_of_an_unexpected_shape_is_left_out_and_logged_without_names(change, caplog):
+    broken = archive_game(1)
+    change(broken)
+
+    with caplog.at_level(logging.WARNING):
+        selected = select_games([broken, archive_game(2)], USERNAME)
+
+    assert numbered(selected.games) == [2]
+    assert selected.unreadable == 1
+    [entry] = caplog.records
+    for name in ("Test-Player", "opponent-1", "stranger"):
+        assert name not in entry.getMessage()
+
+
+@pytest.mark.parametrize("entry", [None, "a game", []])
+def test_an_entry_that_is_no_object_is_left_out(entry):
+    selected = select_games([entry], USERNAME)
+
+    assert (selected.games, selected.unreadable) == ((), 1)
+
+
+@pytest.fixture
+def store(tmp_path) -> GameStore:
+    return GameStore(tmp_path)
+
+
+def test_games_are_stored_by_the_month_in_utc_in_which_they_ended(store, tmp_path):
+    last_of_october = archive_game(1, ended=datetime(2026, 10, 31, 23, 59, 59, tzinfo=UTC))
+    first_of_november = archive_game(2, ended=datetime(2026, 11, 1, 0, 0, 0, tzinfo=UTC))
+
+    store.add(collected(first_of_november, last_of_october))
+
+    for month, number in (("2026-10", 1), ("2026-11", 2)):
+        stored = json.loads((tmp_path / "games" / f"{month}.json").read_text(encoding="utf-8"))
+        assert stored["schema_version"] == 1
+        assert [game["uuid"] for game in stored["games"]] == [archive_game(number)["uuid"]]
+
+
+def test_games_survive_a_restart_newest_first(tmp_path):
+    games = collected(
+        archive_game(1, ended=datetime(2026, 11, 3, tzinfo=UTC)),
+        archive_game(2, ended=datetime(2026, 9, 1, tzinfo=UTC)),
+        archive_game(3, ended=datetime(2026, 11, 20, tzinfo=UTC)),
+    )
+    GameStore(tmp_path).add(games)
+
+    restarted = GameStore(tmp_path)
+
+    assert numbered(restarted.games()) == [3, 1, 2]
+    assert restarted.game(games[1].uuid) == games[1]
+    assert restarted.game("unknown") is None
+
+
+def test_a_stored_game_is_neither_repeated_nor_replaced(store):
+    original = collected(archive_game(1))
+    assert numbered(store.add(original)) == [1]
+    changed = original[0].model_copy(update={"opening_id": "english"})
+    store.add([changed])
+
+    added = store.add([original[0], *collected(archive_game(2), archive_game(2))])
+
+    assert numbered(added) == [2]
+    assert sorted(numbered(store.games())) == [1, 2]
+    assert store.game(original[0].uuid).opening_id is None
+
+
+def test_a_file_that_cannot_be_read_is_never_written_over(store, tmp_path, caplog):
+    broken = tmp_path / "games" / "2026-11.json"
+    broken.parent.mkdir()
+    broken.write_text('{"schema_version": 1, "games": [{"uuid": "x"', encoding="utf-8")
+    other = collected(archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC)))
+    store.add(other)
+
+    with pytest.raises(DataFileError, match="2026-11.json"):
+        store.add(collected(archive_game(2)))
+
+    assert broken.read_text(encoding="utf-8").endswith('{"uuid": "x"')
+    assert store.games() == other
+
+
+@pytest.mark.parametrize("name", ["2026-11.json", "sync.json"])
+@pytest.mark.parametrize("content", ['{"schema_version": 99}', "{}"])
+def test_a_file_of_an_unknown_version_is_named(name, content, store, tmp_path):
+    path = tmp_path / "games" / name
+    path.parent.mkdir()
+    path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(DataFileError) as caught:
+        store.require_known_versions()
+
+    assert str(path) in str(caught.value)
+
+
+def test_absent_known_and_broken_files_do_not_stop_the_start(store, tmp_path):
+    store.require_known_versions()
+    store.add(collected(archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC))))
+    (tmp_path / "games" / "2026-11.json").write_text("half a fi", encoding="utf-8")
+    (tmp_path / "games" / "sync.json").write_bytes(b"\xff\xfe")
+
+    store.require_known_versions()
+
+    assert store.sync_state().months == {}
