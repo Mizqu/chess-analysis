@@ -4,7 +4,8 @@
 // move back removes it from the line.
 //
 // Taking back is showing a position on the way to the one shown before. A control
-// that does so and keeps the line calls `end()` before it turns the board.
+// that does so and keeps the line calls `end()` before it turns the board. `keeping`
+// are the names of the board's controls that do, which the card tells the user.
 //
 // What the board shows is `{context, subject, path, canMove}`: the context of the
 // lines (`{opening_id}` or `{game_id}`), a name of what the board is about (a
@@ -15,7 +16,10 @@
 import {formatMoveCount} from "./formatting.js"
 import {button, element} from "./rendering.js"
 
-export function createCheckpoint(container, {store}) {
+export function createCheckpoint(container, {store, keeping}) {
+    const keeps = keeping.length === 1
+        ? `${keeping[0]} kończy je i zachowuje linię.`
+        : `${keeping.join(" i ")} kończą je i zachowują linię.`
     let board = null
     // The latest recording, `{context, subject, path, moves, line, running}`: `path`
     // leads to the checkpoint and `moves` follow it. Null before the first one.
@@ -108,7 +112,7 @@ export function createCheckpoint(container, {store}) {
             status.textContent = `Nagrywanie: ${formatMoveCount(latest.moves.length)}`
             hint.textContent = "Każdy ruch zapisuje się od razu. Cofnięcie (Wstecz, "
                 + "strzałka w lewo, wcześniejszy ruch na liście) kończy nagrywanie i usuwa "
-                + "cofnięte ruchy. Początek i Wróć do wariantu kończą je i zachowują linię."
+                + `cofnięte ruchy. ${keeps}`
         } else {
             status.textContent = latest === null ? "" : outcome()
             hint.textContent = board?.path === null

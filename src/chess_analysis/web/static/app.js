@@ -82,7 +82,7 @@ const renderVariants = createVariantList(section("variants"), {
 })
 const lineStore = createSavedLineStore()
 const savedLines = createSavedLines(section("saved-lines"),
-    {store: lineStore, onOpen: showSavedLine})
+    {store: lineStore, onOpen: showSavedLine, keeping: ["Początek", "Wróć do wariantu"]})
 // Takes the place of the study page, which would give the moves away.
 const practice = createPracticeView(section("practice"), {
     study: section("study"),
