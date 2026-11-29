@@ -1,5 +1,6 @@
 """``POST`` and ``DELETE /api/chat`` with a substitute for Claude."""
 
+import asyncio
 import json
 import os
 import sys
@@ -25,6 +26,7 @@ from claude_substitute import (
     text,
 )
 from fastapi.testclient import TestClient
+from mcp.client import Client
 from repertoire_fakes import CARO_KANN as CARO_KANN_OPENING
 from repertoire_samples import repertoire, variant
 from served_app import TIMEOUT_SECONDS, events_of, serve, wait_for  # noqa: F401
@@ -805,3 +807,35 @@ def test_choices_that_cannot_be_read_stop_a_question_about_a_game(
     assert response.status_code == 500
     assert "caro-kann.json" in response.json()["detail"]
     assert claude.clients == []
+
+
+def test_the_whole_of_a_long_game_reaches_claude(start, config_data):
+    # 160 moves: the knights go out and back.
+    pgn = " ".join(f"{number}. Nf3 Nf6 {number + 1}. Ng1 Ng8" for number in range(1, 161, 2))
+    [game] = select_games([archive_game(3) | {"pgn": f"{pgn} *"}], USERNAME).games
+    moves = [{"uci": "g1f3", "category": "inaccuracy", "loss": 0.0723, "clock": 590.5}] * 320
+    analysis = {
+        "state": "ready",
+        "depth": 16,
+        "moves": moves,
+        "positions": [{"cp": None, "mate": None, "best": None}] * 321,
+    }
+    GameStore(Path(config_data["data_dir"])).add(
+        [type(game).model_validate(game.model_dump() | {"analysis": analysis})]
+    )
+    claude = ClaudeSubstitute([init(), GAME_CONTEXT, *answer("Długa.")[1:]])
+
+    ask_about(start(claude), 3, fen=CARO_KANN)
+
+    [(told, failed)] = claude.clients[0].tool_results
+    assert not failed, told
+    assert len(json.loads(told)["moves"]) == 320
+
+    async def declared() -> dict:
+        async with Client(claude.clients[0].options.mcp_servers["chess"]["instance"]) as server:
+            tools = (await server.list_tools()).tools
+        return next(tool for tool in tools if tool.name == "get_game_context").meta or {}
+
+    # Above its default limit Claude Code puts a result in a file, which Claude cannot
+    # read; a tool declares the size up to which its result reaches the model.
+    assert asyncio.run(declared()).get("anthropic/maxResultSizeChars", 0) >= len(told)

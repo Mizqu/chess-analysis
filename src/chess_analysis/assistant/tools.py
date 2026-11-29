@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 import chess
-from claude_agent_sdk import SdkMcpTool, tool
+from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from chess_analysis.assistant.events import ShownLine
@@ -35,6 +35,12 @@ from chess_analysis.notation import (
 )
 from chess_analysis.repertoire.model import Variant
 from chess_analysis.repertoire.storage import DataFileError
+
+# Up to this length Claude Code passes the game context to Claude as it is; it is the
+# most that Claude Code accepts, and at under 200 characters a half-move it holds any
+# game. Without it the result of a game of some 100 moves goes into a file instead,
+# which Claude cannot read.
+_GAME_RESULT_CHARS = 500_000
 
 _Fen = Annotated[str, Field(description="Pozycja w notacji FEN.")]
 
@@ -195,6 +201,7 @@ def chess_tools(
             "partii.",
             _NoInput,
             game,
+            ToolAnnotations(maxResultSizeChars=_GAME_RESULT_CHARS),
         ),
         _chess_tool(
             "analyze_position",
@@ -261,6 +268,7 @@ def _chess_tool[InputT: _Input](
     description: str,
     input_model: type[InputT],
     answer: Callable[[InputT], Awaitable[str]],
+    annotations: ToolAnnotations | None = None,
 ) -> SdkMcpTool:
     async def handle(arguments: dict) -> dict:
         try:
@@ -271,7 +279,8 @@ def _chess_tool[InputT: _Input](
             return _result(str(error), is_error=True)
         return _result(text)
 
-    return tool(name, description, input_model.model_json_schema())(handle)
+    schema = input_model.model_json_schema()
+    return tool(name, description, schema, annotations)(handle)
 
 
 def _result(text: str, *, is_error: bool = False) -> dict:
