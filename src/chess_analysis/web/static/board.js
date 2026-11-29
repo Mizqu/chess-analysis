@@ -19,7 +19,8 @@ export function createBoard(container, {legalMoves, onMove}) {
     const board = new Chessboard(container, {
         position: FEN.start,
         assetsUrl: "/static/vendor/cm-chessboard/assets/",
-        style: {animationDuration: ANIMATION_MILLISECONDS},
+        // theme.css and app.css give the squares of this style their wood.
+        style: {cssClass: "wood-grain", animationDuration: ANIMATION_MILLISECONDS},
         // No markers of the library's own during a move: only `highlight` marks squares.
         extensions: [{class: PromotionDialog}, {class: Markers, props: {autoMarkers: null}}],
     })
