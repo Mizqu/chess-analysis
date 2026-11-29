@@ -77,6 +77,12 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
 | `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
 | `catalog.position_move` | numer ruchu użytkownika, po którym linia główna daje pozycję katalogową; od `repertoire.min_move` do `repertoire.target_move` |
+| `classification.good_max_loss`, `classification.inaccuracy_max_loss`, `classification.mistake_max_loss` | największa strata (0-1) ruchu dobrego, niedokładności i błędu; muszą być niemalejące |
+| `classification.material_loss_points` | najmniejsza utrata materiału (w pionach), przy której duża strata jest poważnym błędem |
+| `classification.miss_material_gain` | najmniejszy niewykorzystany zysk materiału (w pionach), który daje przeoczenie |
+| `classification.material_horizon_plies` | liczba półruchów linii silnika, po której liczy się materiał (trwająca wymiana jest doliczana do końca) |
+| `classification.min_depth` | najmniejsza głębokość obu analiz przy klasyfikacji ruchu na szachownicy |
+| `classification.book_min_games` | najmniejsza liczba partii mistrzów, przy której ruch jest książkowy |
 | `openings` | lista debiutów: `id` (małe litery, cyfry, myślniki), `name`, `moves` (ruchy w SAN od pozycji początkowej), `color` (`white` lub `black`) |
 | `assistant.model` | model Claude'a |
 
@@ -84,7 +90,7 @@ Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zm
 
 ## Dane explorera
 
-Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają. Klucz wpisu obejmuje pozycję, `explorer.url`, `explorer.ratings` i `explorer.speeds`, więc po zmianie filtrów dane są pobierane od nowa. Zapytania idą po jednym; po statusie 429 aplikacja czeka 60 s i próbuje jeszcze raz.
+Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają. Klucz wpisu obejmuje pozycję, `explorer.url`, `explorer.ratings` i `explorer.speeds`, więc po zmianie filtrów dane są pobierane od nowa. Ruchy książkowe pochodzą z bazy partii mistrzów (`explorer.url` ze ścieżką `/masters`); jej wpisy leżą w tym samym katalogu i nie zależą od filtrów. Zapytania do obu baz idą po jednym, ze wspólnym odstępem i tym samym tokenem; po statusie 429 aplikacja czeka 60 s i próbuje jeszcze raz.
 
 `GET /api/positions?fen=<FEN>` zwraca legalne ruchy (z pozycją po każdym) i statystyki. Z parametrem `cached_only=true` odpowiada bez zapytania do explorera, a dla pozycji spoza cache `statistics` jest puste. Błąd explorera trafia do pola `error`, a legalne ruchy są zwracane mimo niego.
 

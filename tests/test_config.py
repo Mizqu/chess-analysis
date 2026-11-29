@@ -23,6 +23,10 @@ repertoire.min_own_move_share
 repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mistake_loss
 repertoire.min_move_games repertoire.min_position_games
 catalog catalog.position_move
+classification classification.good_max_loss classification.inaccuracy_max_loss
+classification.mistake_max_loss classification.material_loss_points
+classification.miss_material_gain classification.material_horizon_plies
+classification.min_depth classification.book_min_games
 openings openings.0.id openings.0.name openings.0.moves openings.0.color
 assistant assistant.model
 """.split()
@@ -64,6 +68,17 @@ def test_repository_configuration_is_valid(config_data, write_config):
     config = load_config(write_config(data))
 
     assert config.server.port == 8765
+    # The starting values of the specification, chapter 7.
+    assert config.classification.model_dump() == {
+        "good_max_loss": 0.05,
+        "inaccuracy_max_loss": 0.10,
+        "mistake_max_loss": 0.20,
+        "material_loss_points": 1,
+        "miss_material_gain": 3,
+        "material_horizon_plies": 6,
+        "min_depth": 14,
+        "book_min_games": 20,
+    }
     assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
         ("Partia angielska", "white", AFTER_C4),
         ("Obrona Caro-Kann", "black", AFTER_E4_C6),
@@ -106,6 +121,14 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("catalog.position_move", 8.0),
         ("catalog.position_move", "8"),
         ("catalog.position_move", 0),
+        ("classification.good_max_loss", -0.05),
+        ("classification.inaccuracy_max_loss", "0.10"),
+        ("classification.mistake_max_loss", 1.5),
+        ("classification.material_loss_points", 0),
+        ("classification.miss_material_gain", 2.5),
+        ("classification.material_horizon_plies", 0),
+        ("classification.min_depth", 0),
+        ("classification.book_min_games", 0),
         ("openings", []),
         ("openings.0.id", "Partia angielska"),
         ("openings.0.name", ""),
@@ -183,6 +206,19 @@ def test_a_catalog_position_outside_the_main_lines_is_rejected(
 
     assert "  catalog: " in message
     assert "position_move" in message
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("good_max_loss", 0.11), ("mistake_max_loss", 0.09)],
+)
+def test_loss_thresholds_out_of_order_are_rejected(key, value, config_data, write_config):
+    config_data["classification"][key] = value
+
+    message = rejection(write_config(config_data))
+
+    assert "  classification: " in message
+    assert key in message
 
 
 def test_missing_engine_file_is_reported_with_its_path(tmp_path, config_data, write_config):

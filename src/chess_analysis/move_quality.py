@@ -22,9 +22,10 @@ def expected_score(score: PovScore, side: chess.Color) -> float:
 
 
 def move_loss(best: PovScore, move: PovScore, side: chess.Color) -> float:
-    """What `side` gives up by playing `move` instead of `best`.
+    """What `side` gives up when `move` is its evaluation instead of `best`.
 
-    Both evaluations come from the same analysis.
+    Negative when `move` is the better evaluation, which two different analyses
+    can report.
     """
     return expected_score(best, side) - expected_score(move, side)
 
