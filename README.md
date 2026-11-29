@@ -32,7 +32,7 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 
 ## Strona
 
-U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` to lista partii z chess.com (opis w [Zbiorze partii](#zbiór-partii)) i [przegląd partii](#przegląd-partii), a `Katalog` ma na razie tylko nagłówek. W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów (po ćwiczeniu legenda jest pod `Kategorie ruchów` w jego karcie). Układ działa od szerokości 1280 px.
+U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` to lista partii z chess.com (opis w [Zbiorze partii](#zbiór-partii)) i [przegląd partii](#przegląd-partii), a `Katalog` to ściągawka z pozycjami wariantów (opis w [Katalogu](#katalog)). W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów (po ćwiczeniu legenda jest pod `Kategorie ruchów` w jego karcie). Układ działa od szerokości 1280 px.
 
 Wygląd to motyw „Klub szachowy”: wszystkie kolory, cienie, tekstury i czcionkę definiują zmienne CSS w `src/chess_analysis/web/static/theme.css`, a pozostałe arkusze tylko z nich korzystają (pilnują tego testy, razem z kontrastem tekstu WCAG AA). Drugi motyw to drugi zestaw wartości. Symbole i kolory kategorii ruchów to klasy `move-category` z `move_categories.css`.
 
@@ -234,6 +234,15 @@ Wiersz listy otwiera przegląd partii (`#games/<uuid>`, więc odświeżenie stro
 - **Repertuar:** karta po lewej mówi, gdzie partia schodzi z repertuaru, a ruch zejścia jest oznaczony na liście (⤷ i przerywana ramka). Po zejściu przeciwnika `Pokaż na szachownicy` stawia na niej linię karzącą albo najlepszą odpowiedź z analizy, z pierwszym ruchem.
 - **Karta partii:** gracze, wynik, tempo, debiut, odnośnik do partii na chess.com, stan analizy (z postępem) i `Analizuj ponownie` (po gotowej albo nieudanej analizie).
 - **Zapisane linie** w karcie po lewej należą do tej partii. Linia, której checkpoint leży w repertuarze debiutu, jest widoczna także w Repertuarze.
+
+## Katalog
+
+Sekcja `Katalog` pokazuje po jednym debiucie, wybieranym u góry (specyfikacja [partii i katalogu](docs/games-and-catalog-spec.md), rozdział 4.14). Debiut niezbudowany ma tu przycisk `Zbuduj`. Gdy po ostatnim budowaniu wariant zebrał dość Twoich partii, nad kartami stoi `Przebuduj, aby dodać wariant X (N partii)` z przyciskiem `Przebuduj`.
+
+- **Karta wariantu:** nazwa, udział, oznaczenie `z Twoich partii`, liczba Twoich partii i bilans (wygrane-remisy-porażki), ruchy do [pozycji katalogowej](#katalog-opisy-pozycji), szachownica z tą pozycją i jej opis. Silne figury mają na szachownicy zieloną obwódkę ze znakiem `+`, słabe czerwoną przerywaną ze znakiem `−`; komentarz pokazuje się po najechaniu na figurę i stoi na liście obok.
+- **Opisy:** `Opisz pozycję` prosi Claude'a o opis jednego wariantu, `Opisz wszystkie` opisuje po kolei warianty bez opisu i zatrzymuje się na pierwszym błędzie. Tekst Claude'a widać, gdy powstaje, a `Przerwij` go zatrzymuje (też resztę kolejki). Pisze się jeden opis naraz; zmiana sekcji go nie przerywa, a przeładowanie strony przerywa. `Opisz od nowa` zastępuje opis, przy zmienionym lub zatwierdzonym dopiero po potwierdzeniu.
+- **Zmiany:** `Edytuj` pozwala zmienić teksty motywów i komentarzy, usunąć wpis i dodać figurę (zajęte pole i rodzaj), potem `Zapisz` albo `Zapisz i zatwierdź`; `Zatwierdź` zatwierdza opis bez zmian. Opis, który `dotyczy poprzedniej pozycji`, nie ma obwódek i nie przyjmuje nowych figur.
+- **Na szachownicy:** `Otwórz na szachownicy` pokazuje pozycję katalogową na linii głównej wariantu, z analizą na żywo, kategoriami ruchów, checkpointem i zapisanymi liniami debiutu; obwódki figur są na niej, dopóki stoi na niej ta pozycja. Można grać dowolne ruchy i przechodzić linię przyciskami i strzałkami; `Pozycja katalogowa` wraca do niej, `Wróć do wariantu` tam, skąd odeszło się od linii. Nagrywanie kończy się jak w Repertuarze, a `Pozycja katalogowa` zachowuje linię (z wcześniejszej pozycji linii głównej gra jej ruchy, więc są nagrywane). `Wróć do katalogu` też je kończy.
 
 ## Katalog: warianty i partie
 

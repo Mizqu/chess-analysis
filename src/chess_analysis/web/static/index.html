@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/static/games.css">
     <link rel="stylesheet" href="/static/move_categories.css">
     <link rel="stylesheet" href="/static/saved_lines.css">
+    <link rel="stylesheet" href="/static/catalog.css">
 </head>
 <body>
     <!-- Shared drawings: the grain of the squares and the icons. Not hidden with
@@ -332,8 +333,69 @@
                 </div>
             </div>
         </div>
-        <section data-section="catalog" class="empty-section felt" aria-labelledby="catalog-title" hidden>
-            <h2 id="catalog-title">Katalog</h2>
+        <section data-section="catalog" class="catalog-page" aria-labelledby="catalog-title" hidden>
+            <div data-list class="catalog-list felt">
+                <div class="catalog-head">
+                    <h2 id="catalog-title">Katalog</h2>
+                    <div data-openings class="catalog-openings" role="group" aria-label="Debiut katalogu"></div>
+                    <button type="button" class="primary" data-describe-all disabled>Opisz wszystkie</button>
+                    <button type="button" data-stop hidden>Przerwij</button>
+                    <span data-run class="muted" role="status"></span>
+                </div>
+                <div data-notice class="card catalog-notice">
+                    <p data-note role="status">Wczytywanie debiutów…</p>
+                    <ul data-suggestions hidden></ul>
+                    <p data-build-progress role="status" hidden></p>
+                    <p data-build-failure class="error" role="alert" hidden></p>
+                    <div class="actions"><button type="button" class="primary" data-build hidden></button></div>
+                </div>
+                <ol data-cards class="catalog-cards" aria-label="Warianty debiutu"></ol>
+            </div>
+            <div data-board-view class="layout catalog-board-layout" hidden>
+                <div class="stage felt">
+                    <section class="board-row" aria-label="Szachownica katalogu">
+                        <div class="evaluation-slot"></div>
+                        <div class="board-frame wood">
+                            <div class="board"></div>
+                        </div>
+                    </section>
+                    <div class="controls" role="group" aria-label="Przechodzenie po ruchach katalogu">
+                        <button type="button" data-step="first" class="icon" title="Początek" aria-label="Początek">
+                            <svg aria-hidden="true"><use href="#icon-first"/></svg>
+                        </button>
+                        <button type="button" data-step="back" class="icon" title="Wstecz (strzałka w lewo)" aria-label="Wstecz">
+                            <svg aria-hidden="true"><use href="#icon-previous"/></svg>
+                        </button>
+                        <button type="button" data-step="forward" class="icon" title="Dalej (strzałka w prawo)" aria-label="Dalej">
+                            <svg aria-hidden="true"><use href="#icon-next"/></svg>
+                        </button>
+                        <button type="button" data-step="position">Pozycja katalogowa</button>
+                        <button type="button" data-step="return">Wróć do wariantu</button>
+                    </div>
+                </div>
+                <div class="side-panel wood">
+                    <section class="card catalog-position" aria-label="Pozycja z katalogu">
+                        <h2>Katalog</h2>
+                        <h3 data-title></h3>
+                        <p data-line class="muted"></p>
+                        <p data-problem class="error" role="alert" hidden></p>
+                        <div class="actions">
+                            <button type="button" data-close>Wróć do katalogu</button>
+                        </div>
+                    </section>
+                    <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section data-record class="card record-card" aria-label="Ruchy">
+                        <div data-moves class="tab-panel catalog-moves-list"></div>
+                    </section>
+                    <section data-saved-lines class="card saved-lines" aria-labelledby="catalog-lines-title">
+                        <h2 id="catalog-lines-title">Zapisane linie</h2>
+                    </section>
+                    <section class="card catalog-description" aria-labelledby="catalog-description-title">
+                        <h2 id="catalog-description-title">Opis pozycji</h2>
+                        <div data-description></div>
+                    </section>
+                </div>
+            </div>
         </section>
     </main>
     <!-- The content of every analysis panel, see analysis_panel.js. -->

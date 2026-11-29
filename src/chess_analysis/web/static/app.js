@@ -4,6 +4,7 @@
 import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
 import {followBuild} from "./builds.js"
+import {createCatalogView} from "./catalog_view.js"
 import {createChatPanel} from "./chat_panel.js"
 import {createEngineSettings} from "./engine_settings.js"
 import {createExplanationPanel} from "./explanation_panel.js"
@@ -84,6 +85,13 @@ const savedLines = createSavedLines(section("saved-lines"),
 const games = createGamesView(document.querySelector('[data-section="games"]'),
     {settings: engineSettings, categories, lineStore})
 sections.follow((name, detail) => games.show(name === "games", detail))
+const catalog = createCatalogView(document.querySelector('[data-section="catalog"]'), {
+    settings: engineSettings,
+    categories,
+    lineStore,
+    onBuild: (openingId) => startBuild(openingId, false),
+})
+sections.follow((name) => catalog.show(name === "catalog"))
 // Takes the place of the study page, which would give the moves away.
 const practice = createPracticeView(section("practice"), {
     study: section("study"),
@@ -192,6 +200,7 @@ function shownVariant() {
 function render() {
     renderOpenings(
         {openings: state.openings, selectedId: state.openingId, refusals: state.refusals})
+    catalog.showOpenings({openings: state.openings, refusals: state.refusals})
     if (state.place === null) {
         return
     }
@@ -357,6 +366,7 @@ async function showBuildResult(openingId) {
     // A build may have fetched new explorer data.
     positions.forget()
     render()
+    catalog.refresh(openingId)
     if (openingId === state.openingId) {
         await loadRepertoire()
     }
@@ -437,8 +447,9 @@ document.addEventListener("keydown", (event) => {
         return
     }
     // The moves belong to the board of the shown section.
-    if (sections.shown() === "games") {
-        if (games.step(name)) {
+    const views = {games, catalog}
+    if (sections.shown() in views) {
+        if (views[sections.shown()].step(name)) {
             event.preventDefault()
         }
         return
@@ -471,6 +482,8 @@ async function start() {
 }
 
 start().catch((error) => {
+    catalog.showOpenings(
+        {openings: state.openings, refusals: state.refusals, failure: error.message})
     statusLine.hidden = false
     statusLine.textContent = `Nie udało się wczytać debiutów: ${error.message}`
 })

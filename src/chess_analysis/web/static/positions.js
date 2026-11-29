@@ -10,9 +10,9 @@ import {requestJson} from "./api.js"
 const SETTLE_MILLISECONDS = 300
 const NO_MOVES = []
 
-// Without `withStatistics` the explorer is never asked: only the legal moves are
-// wanted.
-export function createPositions(onChange, {withStatistics = true} = {}) {
+// With `askExplorer` false the explorer is never asked and only the cache is read:
+// for a board that wants the legal moves and shows no statistics.
+export function createPositions(onChange, {askExplorer = true} = {}) {
     // fen -> {legalMoves, statistics}; statistics is null until the explorer answered.
     let known = new Map()
     // Positions whose cached description is on its way.
@@ -56,7 +56,7 @@ export function createPositions(onChange, {withStatistics = true} = {}) {
 
     function schedule() {
         clearTimeout(timer)
-        if (withStatistics) {
+        if (askExplorer) {
             timer = setTimeout(ask, SETTLE_MILLISECONDS)
         }
     }

@@ -89,7 +89,7 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     let board = null
 
     const gameCategories = createGameCategories(categories)
-    const positions = createPositions(render, {withStatistics: false})
+    const positions = createPositions(render, {askExplorer: false})
     const savedLines = createSavedLines(part("saved-lines"), {
         store: lineStore,
         onOpen: (line) => turn(navigation.savedLinePlace(place, line)),
