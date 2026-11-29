@@ -44,6 +44,13 @@ def _require_http_url(url: str) -> str:
     return url
 
 
+def _require_header_text(text: str) -> str:
+    # Anything else cannot be sent in a request header.
+    if not (text.isascii() and text.isprintable() and text == text.strip()):
+        raise ValueError("oczekiwano znaków ASCII bez spacji na początku i końcu")
+    return text
+
+
 def _play(moves: list[str]) -> chess.Board:
     """Return the board reached by playing SAN moves from the initial position."""
     board = chess.Board()
@@ -138,6 +145,16 @@ class AssistantConfig(_Section):
     model: NonEmptyText
 
 
+class ChessComConfig(_Section):
+    # The name appears in the addresses that are asked.
+    username: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
+    # An HTTP header value.
+    user_agent: Annotated[NonEmptyText, AfterValidator(_require_header_text)]
+    poll_seconds: PositiveInt
+    idle_poll_seconds: PositiveInt
+    idle_after_minutes: PositiveInt
+
+
 class Config(_Section):
     server: ServerConfig
     data_dir: LocalPath
@@ -146,6 +163,7 @@ class Config(_Section):
     repertoire: RepertoireConfig
     openings: Annotated[list[Opening], Field(min_length=1)]
     assistant: AssistantConfig
+    chess_com: ChessComConfig
 
     @field_validator("openings")
     @classmethod

@@ -48,3 +48,11 @@ openings:
 
 assistant:
   model: claude-sonnet-5-5
+
+chess_com:
+  username: Test-Player
+  # Nazwa narzędzia w zapytaniach do chess.com, bez danych osobowych; można dopisać kontakt.
+  user_agent: chess-study-client
+  poll_seconds: 20
+  idle_poll_seconds: 300
+  idle_after_minutes: 30

@@ -1,0 +1,75 @@
+"""chess.com behind a transport, and the games that it can be made to report."""
+
+import hashlib
+import json
+from datetime import UTC, datetime
+
+import chess
+import httpx
+
+USERNAME = "Test-Player"
+_RESULT_CODES = {"win": ("win", "resigned"), "loss": ("resigned", "win"), "draw": ("agreed", "agreed")}
+
+
+def archive_game(
+    number: int,
+    *,
+    ended: datetime = datetime(2026, 11, 10, 18, 30, tzinfo=UTC),
+    color: str = "white",
+    result: str = "win",
+    time_class: str = "blitz",
+    rules: str = "chess",
+) -> dict:
+    """A game of `USERNAME` as an archive reports it; `result` is the user's."""
+    own, other = _RESULT_CODES[result]
+    user = {"username": USERNAME, "rating": 1000, "result": own}
+    opponent = {"username": f"opponent-{number}", "rating": 1100, "result": other}
+    return {
+        "uuid": f"00000000-0000-4000-8000-{number:012}",
+        "url": f"https://www.chess.com/game/live/{number}",
+        "end_time": int(ended.timestamp()),
+        "time_class": time_class,
+        "time_control": "180",
+        "rated": True,
+        "rules": rules,
+        "initial_setup": chess.STARTING_FEN,
+        "white": user if color == "white" else opponent,
+        "black": opponent if color == "white" else user,
+        "pgn": "1. e4 e5 *",
+    }
+
+
+class ChessComSubstitute:
+    """Answers with queued replies first and then from `months`, with ETags and 304."""
+
+    def __init__(self) -> None:
+        # The entries of each month's archive, by "YYYY-MM"; a month not named has none.
+        self.months: dict[str, list] = {}
+        self.known_user = True
+        self.replies: list[httpx.Response | Exception] = []
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.replies:
+            reply = self.replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        if request.url.path.endswith("/games/archives"):
+            if not self.known_user:
+                return httpx.Response(404, json={"code": 0, "message": "User not found."})
+            return httpx.Response(200, json={"archives": []})
+        month = "-".join(request.url.path.split("/")[-2:])
+        content = json.dumps({"games": self.months.get(month, [])}).encode()
+        etag = f'W/"{hashlib.md5(content).hexdigest()}"'
+        if request.headers.get("If-None-Match") == etag:
+            return httpx.Response(304, headers={"ETag": etag})
+        return httpx.Response(200, content=content, headers={"ETag": etag})
+
+    def asked_months(self) -> list[str]:
+        """The months asked for, in order, as "YYYY-MM"."""
+        paths = [request.url.path for request in self.requests]
+        return [
+            "-".join(path.split("/")[-2:]) for path in paths if not path.endswith("/archives")
+        ]

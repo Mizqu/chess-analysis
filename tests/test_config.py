@@ -24,6 +24,8 @@ repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mi
 repertoire.min_move_games repertoire.min_position_games
 openings openings.0.id openings.0.name openings.0.moves openings.0.color
 assistant assistant.model
+chess_com chess_com.username chess_com.user_agent chess_com.poll_seconds
+chess_com.idle_poll_seconds chess_com.idle_after_minutes
 """.split()
 
 
@@ -49,6 +51,7 @@ def test_valid_configuration_is_loaded(config_data, write_config):
     assert config.engine.path == Path(config_data["engine"]["path"])
     assert config.explorer.ratings == [1200, 1400]
     assert config.repertoire.max_own_move_loss == 0.03
+    assert config.chess_com.username == "Test-Player"
     assert [(o.id, o.color, o.position().fen()) for o in config.openings] == [
         ("english", "white", AFTER_C4),
         ("caro-kann", "black", AFTER_E4_C6),
@@ -63,6 +66,13 @@ def test_repository_configuration_is_valid(config_data, write_config):
     config = load_config(write_config(data))
 
     assert config.server.port == 8765
+    # The starting values of the specification, chapter 7.
+    assert config.chess_com.username == "Test-Player"
+    assert (
+        config.chess_com.poll_seconds,
+        config.chess_com.idle_poll_seconds,
+        config.chess_com.idle_after_minutes,
+    ) == (20, 300, 30)
     assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
         ("Partia angielska", "white", AFTER_C4),
         ("Obrona Caro-Kann", "black", AFTER_E4_C6),
@@ -109,6 +119,16 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("openings.0.moves", "c4"),
         ("openings.0.color", "green"),
         ("assistant.model", ""),
+        ("chess_com.username", ""),
+        ("chess_com.username", "two words"),
+        ("chess_com.username", "someone/games"),
+        ("chess_com.user_agent", ""),
+        ("chess_com.user_agent", "klient szachów"),
+        ("chess_com.user_agent", "client\r\nHost: elsewhere"),
+        ("chess_com.poll_seconds", 0),
+        ("chess_com.poll_seconds", "20"),
+        ("chess_com.idle_poll_seconds", 2.5),
+        ("chess_com.idle_after_minutes", -30),
     ],
 )
 def test_wrong_value_names_the_key(key, value, config_data, write_config):
