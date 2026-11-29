@@ -114,7 +114,11 @@ class DescriptionStore:
 
     def description(self, opening_id: str, variant_id: str) -> Description | None:
         """The saved description of the variant, if any. Raises `DataFileError`."""
-        return self._read(self._path(opening_id)).get(variant_id)
+        return self.descriptions(opening_id).get(variant_id)
+
+    def descriptions(self, opening_id: str) -> dict[str, Description]:
+        """The saved descriptions of the opening by variant id. Raises `DataFileError`."""
+        return self._read(self._path(opening_id))
 
     def record_generated(
         self,

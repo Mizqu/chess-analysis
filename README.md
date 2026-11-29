@@ -82,6 +82,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
 | `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
 | `catalog.position_move` | numer ruchu użytkownika, po którym linia główna daje pozycję katalogową; od `repertoire.min_move` do `repertoire.target_move` |
+| `catalog.min_own_games` | liczba Twoich partii w wariancie, od której budowanie dodaje go do repertuaru |
 | `classification.good_max_loss`, `classification.inaccuracy_max_loss`, `classification.mistake_max_loss` | największa strata (0-1) ruchu dobrego, niedokładności i błędu; muszą być niemalejące |
 | `classification.material_loss_points` | najmniejsza utrata materiału (w pionach), przy której duża strata jest poważnym błędem |
 | `classification.miss_material_gain` | najmniejszy niewykorzystany zysk materiału (w pionach), który daje przeoczenie |
@@ -136,6 +137,8 @@ Repertuar to warianty debiutu zbudowane według rozdziału 4 specyfikacji z dany
 | `GET /api/openings/{id}` | warianty z liniami, moimi ruchami (polecany, własny wybór, straty), błędami przeciwnika i zapisanymi wyborami (`choices`: `fen`, `move`, `assessment` ze stratą `loss` i ostrzeżeniem `warning`, puste do udanego budowania z tym wyborem); przed zbudowaniem 404 |
 | `PUT /api/openings/{id}/choices` z `{"fen": ..., "move": ...}` | zapis własnego ruchu (UCI) albo jego usunięcie (`null`) i przebudowa (202) |
 
+**Warianty z Twoich partii.** Do `repertoire.variant_count` wariantów wybranych z explorera budowanie dodaje każdy inny wariant, który ma w zbiorze co najmniej `catalog.min_own_games` partii tego debiutu (specyfikacja [partii i katalogu](docs/games-and-catalog-spec.md), rozdział 4.13); najpierw te z największą liczbą partii. W linii głównej takiego wariantu przeciwnik gra do ruchu `repertoire.split_move` to, co w tej pozycji najczęściej grali przeciwnicy w tych partiach, a Ty ruch repertuaru; dalej, a także od pozycji, do której żadna z tych partii nie doszła, linia jest przedłużana danymi explorera jak w pozostałych wariantach. Wariant ma `from_own_games: true`; jego udział to udział w drzewie explorera, a 0, gdy drzewo takiego wariantu nie ma (wtedy losowy wariant w ćwiczeniu go nie wybiera). Błędy przeciwnika, wyjaśnienia, ćwiczenie i eksport działają jak dla innych wariantów.
+
 W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `lines` i `mistakes` gotowe warianty. W wariancie `ply` to liczba ruchów linii głównej zagranych przed daną pozycją.
 
 Pierwsze budowanie debiutu trwa przy wartościach startowych kilka minut (cel: do 10), głównie przez czas silnika i odstępy między zapytaniami do explorera. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
@@ -189,6 +192,18 @@ Aplikacja zbiera partie konta `chess_com.username` z publicznego API chess.com (
 Stan synchronizacji (`sync`, `sync_status`): `checked_at`, `outcome` (`new_games`, `unchanged`, `error`; puste przed pierwszym sprawdzeniem), `added`, `message` i `next_check_at`. Błędy chess.com i brak sieci nie przeszkadzają reszcie aplikacji.
 
 Partie są zapisywane w `data_dir/games`: plik `RRRR-MM.json` z partiami zakończonymi w tym miesiącu (UTC) i `sync.json` z ETag-ami i ostatnim wynikiem. Pliku z partiami, którego nie można odczytać, aplikacja nie nadpisuje. Przy pliku z nieznaną `schema_version` nie startuje i podaje jego ścieżkę. Po zmianie `chess_com.username` partie poprzedniego konta zostają w zbiorze.
+
+## Katalog: warianty i partie
+
+`GET /api/catalog/{id}` opisuje zbudowany debiut (nieznany i niezbudowany dają 404, a nieczytelny plik opisów 500):
+
+| Pole | Treść |
+|---|---|
+| `opening_id`, `name`, `color` | debiut |
+| `variants` | warianty repertuaru: `id`, `name`, `share`, `from_own_games`, `games` (liczba Twoich partii w wariancie), `record` (`wins`, `draws`, `losses` z Twojej strony), `moves` (od pozycji początkowej do pozycji katalogowej), `fen` (pozycja katalogowa) i `description` (opis jak niżej albo `null`) |
+| `rebuild_suggestions` | warianty spoza repertuaru z co najmniej `catalog.min_own_games` partiami (`name`, `games`): dodaje je przebudowa debiutu |
+
+Partia należy do wariantu przez debiut i klucz wariantu zapisane w zbiorze; partie bez klucza nie są liczone.
 
 ## Katalog: opisy pozycji
 

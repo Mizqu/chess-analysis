@@ -160,7 +160,9 @@ def create_app(
     app.include_router(games_router(config.openings, games, synchronization, game_feed))
 
     app.include_router(
-        catalog_router(config.openings, repertoires, descriptions, describer, config.catalog)
+        catalog_router(
+            config.openings, repertoires, descriptions, describer, games, config.catalog
+        )
     )
 
     @app.get("/")
