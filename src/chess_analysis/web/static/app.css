@@ -910,13 +910,15 @@ button.variant {
     color: var(--text-error);
 }
 
-/* In a low window more than three lines scroll in their own place, so that what
-   stands below the panel stays in view. Up to a window 800 px high they take the room
-   of three rows (5.25rem); a higher window gives them what it has more, and from about
-   1000 px all ten show. */
-.analysis-lines:has(> li:nth-child(4)) {
-    max-height: max(5.25rem, calc(100vh - 716px));
-    overflow-y: auto;
+/* In a window lower than 900 px more than three lines scroll in their own place, so
+   that what stands below the panel stays in view. Up to a window 800 px high they take
+   the room of three rows (5.25rem); a higher one gives them what it has more. From
+   900 px every chosen line shows. */
+@media (height < 900px) {
+    .analysis-lines:has(> li:nth-child(4)) {
+        max-height: max(5.25rem, calc(100vh - 716px));
+        overflow-y: auto;
+    }
 }
 
 .analysis-lines li {
@@ -953,6 +955,35 @@ button.variant {
 
 #own-move select {
     margin-left: 0.2rem;
+}
+
+/* In a low window the cards of the study panel stand closer and "Mój ruch" begins on
+   the row of its heading, so that the moves below stay in view. */
+@media (height < 900px) {
+    #study .side-panel {
+        gap: 10px;
+        padding-block: 12px;
+    }
+
+    #own-move h2 {
+        float: left;
+        margin: 0 0.75rem 0 0;
+        line-height: 20px;
+    }
+
+    #own-move [data-content] > p:first-child {
+        margin-top: 0;
+    }
+
+    #own-move .actions {
+        clear: left;
+        column-gap: 0.35rem;
+        font-size: 13px;
+    }
+
+    #own-move .actions button {
+        padding-inline: 0.45rem;
+    }
 }
 
 /* The moves of a finished exercise, each leading to its position. */
