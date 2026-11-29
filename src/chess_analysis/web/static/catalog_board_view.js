@@ -32,6 +32,8 @@ export function createCatalogBoard(root, {settings, categories, lineStore, onClo
     const savedLines = createSavedLines(part("saved-lines"), {
         store: lineStore,
         onOpen: (saved) => replace(navigation.savedLinePlace(shown.place, saved)),
+        // "Pozycja katalogowa" does so only past the position or off the line.
+        keeping: ["Początek", "Wróć do wariantu"],
     })
     const renderMoves = createMoveList(part("moves"), {
         categories,
