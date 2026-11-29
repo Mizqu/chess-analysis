@@ -3,8 +3,10 @@
 import asyncio
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import chess
 import pytest
 from claude_substitute import (
     CallTool,
@@ -23,6 +25,7 @@ from repertoire_samples import repertoire, variant
 from served_app import TIMEOUT_SECONDS, events_of, serve, wait_for  # noqa: F401
 
 from chess_analysis.__main__ import main
+from chess_analysis.catalog.descriptions import DescriptionStore, RecordedContent
 from chess_analysis.config import load_config
 from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
 from chess_analysis.web.app import create_app
@@ -573,7 +576,7 @@ def test_a_description_that_cannot_be_written_ends_with_the_reason(
     def full(*arguments):
         raise OSError("no space left")
 
-    monkeypatch.setattr("chess_analysis.catalog.descriptions.write_json", full)
+    monkeypatch.setattr("chess_analysis.data_documents.write_json", full)
     claude = ClaudeSubstitute(recording())
 
     events = generate(start(claude))
@@ -731,23 +734,65 @@ def write_file(data_dir: Path, content: str) -> Path:
     return path
 
 
-def test_an_unreadable_file_is_reported_and_never_written_over(start, data_dir):
-    path = write_file(data_dir, "{")
-    claude = ClaudeSubstitute()
-    client = start(claude)
-
-    responses = [client.post(url(), json={"regenerate": True}), change(client)]
+def assert_reported_and_left_alone(client, path: Path, content: str) -> None:
+    """Every use of the descriptions names the file, and none writes over it."""
+    responses = [
+        client.get("/api/catalog/caro-kann"),
+        client.post(url(), json={"regenerate": True}),
+        change(client),
+    ]
 
     for response in responses:
         assert response.status_code == 500
         assert str(path) in response.json()["detail"]
-    assert path.read_text(encoding="utf-8") == "{"
-    assert claude.clients == []
+    assert path.read_text(encoding="utf-8") == content
 
 
 @pytest.mark.parametrize(
-    "content", ['{"schema_version": 2, "variants": {}}', '{"variants": {}}', "[]"]
+    "content",
+    [
+        pytest.param("{", id="no JSON"),
+        pytest.param("[]", id="no JSON object"),
+        pytest.param(
+            '{"schema_version": 1, "variants": {"advance": {}}}', id="a broken description"
+        ),
+    ],
 )
+def test_a_file_that_cannot_be_used_is_reported_and_left_alone(start, data_dir, content):
+    path = write_file(data_dir, content)
+    claude = ClaudeSubstitute()
+    client = start(claude)
+
+    assert_reported_and_left_alone(client, path, content)
+    assert claude.clients == []
+
+
+def test_an_unknown_version_that_appears_while_running_is_reported(start, data_dir):
+    claude = ClaudeSubstitute()
+    client = start(claude)
+    content = '{"schema_version": 2, "variants": {}}'
+    path = write_file(data_dir, content)
+
+    assert_reported_and_left_alone(client, path, content)
+    assert claude.clients == []
+
+
+def test_descriptions_recorded_at_the_same_time_are_all_kept(data_dir):
+    store = DescriptionStore(data_dir)
+    position = chess.Board(f"{TARGET} 0 1")
+    content = RecordedContent.model_validate(RECORDED)
+    variant_ids = [f"variant-{number}" for number in range(24)]
+
+    def record(variant_id: str) -> None:
+        store.record_generated("caro-kann", variant_id, position, content, replacing=None)
+
+    with ThreadPoolExecutor(max_workers=8) as threads:
+        list(threads.map(record, variant_ids))
+
+    assert sorted(stored(data_dir)) == sorted(variant_ids)
+
+
+@pytest.mark.parametrize("content", ['{"schema_version": 2, "variants": {}}', '{"variants": {}}'])
 def test_an_unknown_version_stops_the_start_and_names_the_file(
     config_data, write_config, data_dir, content
 ):

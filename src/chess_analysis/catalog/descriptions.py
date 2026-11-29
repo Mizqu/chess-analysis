@@ -6,7 +6,6 @@ as outdated. It holds the user's own changes, so a file that cannot be read is
 never written over.
 """
 
-import json
 import threading
 from pathlib import Path
 from typing import Literal
@@ -14,8 +13,7 @@ from typing import Literal
 import chess
 from pydantic import BaseModel, ConfigDict
 
-from chess_analysis.json_files import write_json
-from chess_analysis.repertoire.storage import DataFileError
+from chess_analysis.data_documents import DataDocument
 
 _DIRECTORY = "catalog"
 _SCHEMA_VERSION = 1
@@ -106,28 +104,19 @@ class _DescriptionFile(BaseModel):
 
 
 class DescriptionStore:
-    """Safe to share between threads."""
+    """Safe to share between threads.
+
+    Each opening has a file of its own. Raises `DataFileError` when a stored file
+    has an unknown schema version; the methods raise it when a file cannot be used.
+    """
 
     def __init__(self, data_dir: Path) -> None:
         self._directory = data_dir / _DIRECTORY
-        # Windows cannot replace a file while it is open for reading.
-        self._files = threading.RLock()
-
-    def check_versions(self) -> None:
-        """Raise `DataFileError` for a file of a `schema_version` that is not known.
-
-        A file that cannot be parsed at all is reported when it is used.
-        """
+        # By opening id. A file has one document, whose lock all its users share.
+        self._documents: dict[str, DataDocument[_DescriptionFile]] = {}
+        self._opening_documents = threading.Lock()
         for path in sorted(self._directory.glob("*.json")):
-            try:
-                content = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            version = content.get("schema_version") if isinstance(content, dict) else None
-            if version != _SCHEMA_VERSION:
-                raise DataFileError(
-                    f"Nieznana wersja danych (schema_version: {version!r}) w pliku {path}"
-                )
+            self._document(path.stem)
 
     def description(self, opening_id: str, variant_id: str) -> Description | None:
         """The saved description of the variant, if any. Raises `DataFileError`."""
@@ -135,7 +124,7 @@ class DescriptionStore:
 
     def descriptions(self, opening_id: str) -> dict[str, Description]:
         """The saved descriptions of the opening by variant id. Raises `DataFileError`."""
-        return self._read(self._path(opening_id))
+        return _variants(self._document(opening_id))
 
     def record_generated(
         self,
@@ -153,10 +142,9 @@ class DescriptionStore:
         `DescriptionRejected` and `DataFileError`.
         """
         _check_pieces(position, content.pieces)
-        path = self._path(opening_id)
-        # Held from reading to writing, so that no change is lost.
-        with self._files:
-            variants = self._read(path)
+        document = self._document(opening_id)
+        with document.changing():
+            variants = _variants(document)
             saved = variants.get(variant_id)
             if (
                 saved is not None
@@ -176,7 +164,7 @@ class DescriptionStore:
                 state="generated",
                 position=position.epd(),
             )
-            self._write(path, variants)
+            _save(document, variants)
 
     def change(
         self,
@@ -192,9 +180,9 @@ class DescriptionStore:
         position it was written for, and its pieces must stand there. Raises
         `DescriptionRejected` and `DataFileError`.
         """
-        path = self._path(opening_id)
-        with self._files:
-            variants = self._read(path)
+        document = self._document(opening_id)
+        with document.changing():
+            variants = _variants(document)
             saved = variants.get(variant_id)
             if saved is None:
                 return None
@@ -213,28 +201,34 @@ class DescriptionStore:
                 position=saved.position,
             )
             variants[variant_id] = changed
-            self._write(path, variants)
+            _save(document, variants)
         return changed
 
-    def _read(self, path: Path) -> dict[str, Description]:
-        try:
-            with self._files:
-                content = path.read_text(encoding="utf-8")
-            return _DescriptionFile.model_validate_json(content).variants
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as error:
-            raise DataFileError(f"Nie można odczytać opisów z pliku {path}: {error}") from error
+    def _document(self, opening_id: str) -> DataDocument[_DescriptionFile]:
+        """The document of the opening, opened when first used. Raises `DataFileError`."""
+        with self._opening_documents:
+            document = self._documents.get(opening_id)
+            if document is None:
+                document = DataDocument(
+                    self._directory / f"{opening_id}.json",
+                    _DescriptionFile,
+                    version=_SCHEMA_VERSION,
+                )
+                self._documents[opening_id] = document
+        return document
 
-    def _write(self, path: Path, variants: dict[str, Description]) -> None:
-        content = _DescriptionFile(schema_version=_SCHEMA_VERSION, variants=variants)
-        try:
-            write_json(path, content.model_dump(mode="json"))
-        except OSError as error:
-            raise DataFileError(f"Nie można zapisać opisów w pliku {path}: {error}") from error
 
-    def _path(self, opening_id: str) -> Path:
-        return self._directory / f"{opening_id}.json"
+def _variants(document: DataDocument[_DescriptionFile]) -> dict[str, Description]:
+    """The saved descriptions by variant id. Raises `DataFileError`."""
+    stored = document.read()
+    return {} if stored is None else stored.variants
+
+
+def _save(
+    document: DataDocument[_DescriptionFile], variants: dict[str, Description]
+) -> None:
+    """Replace the saved descriptions. Raises `DataFileError`."""
+    document.write(_DescriptionFile(schema_version=_SCHEMA_VERSION, variants=variants))
 
 
 def _check_pieces(position: chess.Board, pieces: tuple[MarkedPiece, ...]) -> None:
