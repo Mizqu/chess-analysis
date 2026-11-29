@@ -1,6 +1,10 @@
 // The checkpoint of a board: records the moves played from the shown position as a
-// saved line, until the game ends, a move is taken back, the user ends the
-// recording or the board turns to something else.
+// saved line, until the game ends, a move is taken back, the board goes another way,
+// the user ends the recording or the board turns to something else. Only taking a
+// move back removes it from the line.
+//
+// Taking back is showing a position on the way to the one shown before. A control
+// that does so and keeps the line calls `end()` before it turns the board.
 //
 // What the board shows is `{context, subject, path, canMove}`: the context of the
 // lines (`{opening_id}` or `{game_id}`), a name of what the board is about (a
@@ -68,13 +72,18 @@ export function createCheckpoint(container, {store}) {
         while (common < recorded.length && recorded[common] === next.path[common]) {
             common += 1
         }
-        if (common < recorded.length) {
-            // Moves were taken back: those that left the board leave the line.
-            keep(latest.moves.slice(0, Math.max(common - latest.path.length, 0)))
-            end()
-        } else if (next.path.length > recorded.length) {
-            keep(next.path.slice(latest.path.length))
+        if (common === recorded.length) {
+            if (next.path.length > recorded.length) {
+                keep(next.path.slice(latest.path.length))
+            }
+            return
         }
+        // The board left the recorded way. It took moves back if it shows a position
+        // on that way, and those moves leave the line. Another way takes none back.
+        if (common === next.path.length) {
+            keep(latest.moves.slice(0, Math.max(common - latest.path.length, 0)))
+        }
+        end()
     }
 
     function outcome() {
@@ -97,8 +106,9 @@ export function createCheckpoint(container, {store}) {
         status.classList.toggle("recording", running)
         if (running) {
             status.textContent = `Nagrywanie: ${formatMoveCount(latest.moves.length)}`
-            hint.textContent = "Każdy ruch zapisuje się od razu. Cofnięcie ruchu kończy "
-                + "nagrywanie, a cofnięte ruchy wypadają z linii."
+            hint.textContent = "Każdy ruch zapisuje się od razu. Cofnięcie (Wstecz, "
+                + "strzałka w lewo, wcześniejszy ruch na liście) kończy nagrywanie i usuwa "
+                + "cofnięte ruchy. Początek i Wróć do wariantu kończą je i zachowują linię."
         } else {
             status.textContent = latest === null ? "" : outcome()
             hint.textContent = board?.path === null
@@ -142,7 +152,8 @@ export function createCheckpoint(container, {store}) {
             render()
         },
 
-        // The board turns to something else: the line keeps the moves it has.
+        // The board turns to something else, or goes back without taking moves back:
+        // the line keeps the moves it has.
         end,
     }
 }

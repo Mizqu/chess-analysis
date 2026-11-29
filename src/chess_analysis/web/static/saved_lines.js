@@ -100,7 +100,8 @@ export function createSavedLines(section, {store, onOpen}) {
             }
         },
 
-        // The board turns to something else: a recording keeps the moves it has.
+        // The board turns to something else, or goes back without taking moves back:
+        // a recording ends and keeps the moves it has. Called before the next `show`.
         end: checkpoint.end,
 
         // Lists the lines again, after what the context holds may have changed.
