@@ -66,7 +66,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `data_dir` | katalog na dane aplikacji |
 | `engine.path` | plik wykonywalny Stockfisha; musi istnieć |
 | `engine.live.threads`, `engine.live.hash_mb` | wątki i pamięć (MB) procesu na żywo, który analizuje wyświetlaną pozycję |
-| `engine.background.threads`, `engine.background.hash_mb` | wątki i pamięć (MB) procesu w tle: budowanie repertuaru i narzędzie analizy Claude'a |
+| `engine.background.threads`, `engine.background.hash_mb` | wątki i pamięć (MB) procesu w tle: budowanie repertuaru, narzędzie analizy Claude'a i analiza partii |
 | `engine.build_depth` | głębokość analizy przy budowaniu repertuaru |
 | `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy wyświetlanej pozycji |
 | `explorer.url` | adres Lichess Opening Explorer |
@@ -107,7 +107,7 @@ Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają.
 
 ## Dwa procesy Stockfisha
 
-Aplikacja uruchamia dwa procesy Stockfisha, każdy z własnymi wątkami i pamięcią. Proces na żywo obsługuje wyłącznie analizę wyświetlanej pozycji. Proces w tle obsługuje budowanie repertuaru i narzędzie `analyze_position` Claude'a, po jednej analizie naraz. Każdy proces startuje przy pierwszym użyciu, a po awarii uruchamia go ponownie następne użycie; awaria jednego nie zatrzymuje drugiego.
+Aplikacja uruchamia dwa procesy Stockfisha, każdy z własnymi wątkami i pamięcią. Proces na żywo obsługuje wyłącznie analizę wyświetlanej pozycji. Proces w tle obsługuje budowanie repertuaru, narzędzie `analyze_position` Claude'a i [analizę partii](#analiza-partii), po jednej analizie naraz; analiza partii przepuszcza dwie pozostałe i czeka, dopóki trwa budowanie. Każdy proces startuje przy pierwszym użyciu, a po awarii uruchamia go ponownie następne użycie; awaria jednego nie zatrzymuje drugiego.
 
 ## Analiza na żywo
 
@@ -182,14 +182,36 @@ Aplikacja zbiera partie konta `chess_com.username` z publicznego API chess.com (
 | Żądanie | Działanie |
 |---|---|
 | `GET /api/games` z opcjonalnymi `time_class` (`bullet`, `blitz`, `rapid`, `daily`), `color` (`white`, `black`), `result` (`win`, `draw`, `loss`), `opening_id` (id debiutu albo `none`) | `games` od najnowszej (bez PGN; `color` i `result` dotyczą użytkownika) i `sync`, stan synchronizacji; filtry się łączą, nieznana wartość daje 422 |
-| `GET /api/games/{uuid}` | partia z PGN; nieznana 404 |
-| `GET /api/games/events` | strumień SSE: od razu `sync_status`, potem `game_added` (partia jak na liście) i `sync_status` po każdym sprawdzeniu |
+| `GET /api/games/{uuid}` | partia z PGN, ruchami, [analizą](#analiza-partii) i zejściem z repertuaru; nieznana 404, nieczytelny plik wyborów 500 |
+| `POST /api/games/{uuid}/analysis` | analiza partii od nowa, przed partiami w kolejce (202 z partią jak na liście); nieznana 404, nieudany zapis 500 |
+| `GET /api/games/events` | strumień SSE: od razu `sync_status`, potem `game_added` (partia jak na liście), `sync_status` po każdym sprawdzeniu i `analysis_progress` w trakcie analizy partii |
 | `POST /api/games/sync` | sprawdzenie od razu, w tle (202 ze stanem synchronizacji); w przerwie po 429 dopiero po niej |
 | `POST /api/games/months` z `{"year": 2026, "month": 10}` | pobranie całego miesiąca: `month`, `added` i `problem` (pominięte partie albo puste); 429 w limicie chess.com, 502, gdy chess.com nie odpowiada, odpowiada błędem lub w nieoczekiwanym kształcie albo nie zna użytkownika, 500, gdy nie można zapisać partii |
 
 Stan synchronizacji (`sync`, `sync_status`): `checked_at`, `outcome` (`new_games`, `unchanged`, `error`; puste przed pierwszym sprawdzeniem), `added`, `message` i `next_check_at`. Błędy chess.com i brak sieci nie przeszkadzają reszcie aplikacji.
 
-Partie są zapisywane w `data_dir/games`: plik `RRRR-MM.json` z partiami zakończonymi w tym miesiącu (UTC) i `sync.json` z ETag-ami i ostatnim wynikiem. Pliku z partiami, którego nie można odczytać, aplikacja nie nadpisuje. Przy pliku z nieznaną `schema_version` nie startuje i podaje jego ścieżkę. Po zmianie `chess_com.username` partie poprzedniego konta zostają w zbiorze.
+Partie są zapisywane w `data_dir/games`: plik `RRRR-MM.json` z partiami zakończonymi w tym miesiącu (UTC), razem z debiutem, wariantem i analizą każdej, i `sync.json` z ETag-ami i ostatnim wynikiem. Pliku z partiami, którego nie można odczytać, aplikacja nie nadpisuje. Przy pliku z nieznaną `schema_version` nie startuje i podaje jego ścieżkę. Po zmianie `chess_com.username` partie poprzedniego konta zostają w zbiorze.
+
+## Analiza partii
+
+Dopóki aplikacja działa, analizuje w tle zebrane partie bez zapisanej analizy, od najnowszej (specyfikacja partii, rozdział 4.9). Każda pozycja partii jest analizowana raz, jedną linią na głębokości `games.analysis_depth`, na procesie w tle i z cache silnika na dysku. Z tych analiz wynikają kategoria i strata każdego ruchu obu stron (progi `classification`), a z zapisu partii czas na zegarze po każdym ruchu. Ruchy książkowe i nazwy wariantów pochodzą z explorera, więc bez sieci i tokenu partia jest analizowana bez nich: ma `book_unknown`, a wariantu nie ma. W trakcie budowania repertuaru analiza partii czeka, także z zapytaniami do explorera.
+
+- **Debiut:** partia należy do debiutu o kolorze użytkownika, od którego ruchów się zaczyna (przy kilku do tego z największą liczbą ruchów). Dostaje go od razu po pobraniu; po zmianie `openings` w konfiguracji aplikacja przypisuje partie od nowa przy starcie, a partie, które trafiły do debiutu, analizuje ponownie.
+- **Wariant:** klucz wariantu jak przy budowaniu repertuaru, liczony z pozycji partii do ruchu `repertoire.split_move`.
+- **Partie przerwane** po zerze lub jednym półruchu mają stan `skipped`: bez analizy i bez zejścia z repertuaru.
+- **Nieudana analiza** ma stan `failed` z przyczyną i jest powtarzana po następnym starcie albo przez `POST /api/games/{uuid}/analysis`. To żądanie powtarza też udaną analizę (np. po zmianie progów albo bez danych o teorii): pozycje z cache silnika nie są liczone od nowa.
+
+Na liście partia ma `analysis_state` (`queued`, `running`, `ready`, `failed`, `skipped`) i `error_counts`: liczby przeoczeń (`miss`), błędów (`mistake`) i poważnych błędów (`blunder`) użytkownika, puste poza stanem `ready`. Zdarzenie `analysis_progress` ma `uuid`, `analysis_state`, `error_counts` oraz, w stanie `running`, `analysed_positions` i `total_positions`.
+
+`GET /api/games/{uuid}` zwraca pola z listy i ponadto `pgn`, `variant_key`, `depth`, `book_unknown`, `problem` oraz:
+
+| Pole | Zawartość |
+|---|---|
+| `moves` | ruchy od pozycji początkowej: `uci`, `san`, `fen` po ruchu, `clock` (sekundy, puste bez zegara w zapisie), `category` i `loss` (puste poza stanem `ready`) |
+| `positions` | w stanie `ready` ocena każdej pozycji, od początkowej (o jedną więcej niż ruchów): `score` (`cp` albo `mate`, z punktu widzenia białych) i `best`, najlepszy ruch silnika (`uci`, `san`); oba puste w pozycji z matem lub patem |
+| `departure` | zejście z repertuaru albo puste: dla partii bez debiutu, debiutu niezbudowanego i partii przerwanej |
+
+**Zejście z repertuaru** liczy się przy każdym odczycie, z aktualnego repertuaru i zapisanych wyborów, bez ponownej analizy. Pozycje repertuaru to pozycje linii głównych i pozycje z zapisanym wyborem. `kind`: `own_move` (inny ruch użytkownika niż wybór albo ruch polecany), `opponent_move` (ruch przeciwnika poza pozycje repertuaru) albo `followed` (partia została w repertuarze, dopóki sięgał on albo ona). Ruch polecany w ostatniej pozycji linii nie należy do linii: dalsza gra nie jest zejściem, chyba że ta pozycja ma zapisany wybór. `ply` to liczba ruchów partii od pierwszego, które zostają w repertuarze, a `move_number` numer ruchu, który z niego schodzi (przy `followed` ostatniego, który zostaje). `played` to ruch schodzący, `repertoire_move` ruch repertuaru przy `own_move`, a `reply` odpowiedź na ruch przeciwnika: linia karząca, gdy ruch jest na liście błędów wariantu (`reply_source`: `punishment`), w przeciwnym razie najlepszy ruch z analizy partii (`analysis`).
 
 ## Katalog: opisy pozycji
 

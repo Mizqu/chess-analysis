@@ -518,3 +518,38 @@ def test_a_check_that_fails_unexpectedly_is_logged_without_its_message(
     assert "opponent-1" not in caplog.text
     # The next check waits for its interval, so a lasting failure does not spin.
     assert len(substitute.requests) == 1
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_new_games_are_stored_prepared_and_announced_after_their_news(
+    config_data, substitute, passing, tmp_path, by_hand
+):
+    store = GameStore(tmp_path)
+    feed = GameFeed()
+    events = feed.subscribe()
+    announced = []
+    sync = Synchronization(
+        ChessComConfig(**config_data["chess_com"]),
+        ChessCom(
+            ChessComConfig(**config_data["chess_com"]),
+            transport=httpx.MockTransport(substitute),
+            clock=passing.clock,
+        ),
+        store,
+        feed,
+        clock=passing.clock,
+        now=passing.now,
+        prepare=lambda game: game.model_copy(update={"opening_id": "english"}),
+        on_new_games=lambda: announced.append([name for name, _ in events.take()]),
+    )
+    substitute.months["2026-11"] = [game_at(1)]
+
+    for _ in range(2):
+        if by_hand:
+            sync.fetch_month(NOVEMBER)
+        else:
+            sync.check()
+
+    assert [game.opening_id for game in store.games()] == ["english"]
+    # Once, for the first import, after the news of it.
+    assert announced == [["game_added", "sync_status"]]
