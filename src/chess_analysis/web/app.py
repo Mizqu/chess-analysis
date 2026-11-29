@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from chess_analysis.assistant import Assistant, ClientFactory
 from chess_analysis.catalog.descriptions import DescriptionStore
+from chess_analysis.catalog.variant_games import played_games
 from chess_analysis.chess_com import ChessCom
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
@@ -105,7 +106,13 @@ def create_app(
     )
     # The same engine and explorer as the other routes: one analysis and one request at a time.
     builds = BuildJobs(
-        config.repertoire, config.engine.build_depth, explorer, engine, repertoires
+        config.repertoire,
+        config.engine.build_depth,
+        explorer,
+        engine,
+        repertoires,
+        own_games=lambda opening_id: played_games(games.games(), opening_id),
+        min_own_games=config.catalog.min_own_games,
     )
     explanations = ExplanationStore(config.data_dir)
     chat = Assistant(
@@ -180,7 +187,9 @@ def create_app(
     )
 
     app.include_router(
-        catalog_router(config.openings, repertoires, descriptions, describer, config.catalog)
+        catalog_router(
+            config.openings, repertoires, descriptions, describer, games, config.catalog
+        )
     )
 
     @app.get("/")

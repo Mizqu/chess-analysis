@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import chess
 
-from chess_analysis.catalog.descriptions import DescriptionContent
+from chess_analysis.catalog.descriptions import RecordedContent
 from chess_analysis.config import Opening
 from chess_analysis.repertoire.model import Variant
 
@@ -58,7 +58,8 @@ opening_statistics, oszczędnie: najwyżej kilka wywołań.
 Zapisz opis narzędziem record_catalog_description:
 - motifs: kilka krótkich zdań o motywach i planach w tej pozycji;
 - pieces: figury i pionki obu kolorów, które są tu silne (strong) albo słabe (weak), każde \
-z polem, na którym stoi w tej pozycji, i krótkim komentarzem.
+z polem, na którym stoi w tej pozycji, swoim kolorem (white albo black) i krótkim \
+komentarzem.
 
 Pisz z punktu widzenia strony, którą gra użytkownik. Aplikacja zapisuje tylko to, co \
 przekażesz temu narzędziu, dlatego:
@@ -79,7 +80,7 @@ class StudyContext:
     opening: Opening | None
     variant: Variant | None
     # Saves a description of the position; present when the question asks for one.
-    record_description: Callable[[DescriptionContent], None] | None = None
+    record_description: Callable[[RecordedContent], None] | None = None
 
 
 def question(message: str, context: StudyContext) -> str:

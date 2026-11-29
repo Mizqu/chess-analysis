@@ -32,7 +32,7 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 
 ## Strona
 
-U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` i `Katalog` mają na razie tylko nagłówek. W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów. Układ działa od szerokości 1280 px.
+U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` to lista partii z chess.com (opis w [Zbiorze partii](#zbiór-partii)), a `Katalog` ma na razie tylko nagłówek. W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów. Układ działa od szerokości 1280 px.
 
 Wygląd to motyw „Klub szachowy”: wszystkie kolory, cienie, tekstury i czcionkę definiują zmienne CSS w `src/chess_analysis/web/static/theme.css`, a pozostałe arkusze tylko z nich korzystają (pilnują tego testy, razem z kontrastem tekstu WCAG AA). Drugi motyw to drugi zestaw wartości. Symbole i kolory kategorii ruchów to klasy `move-category` z `move_categories.css`.
 
@@ -42,6 +42,7 @@ Wygląd to motyw „Klub szachowy”: wszystkie kolory, cienie, tekstury i czcio
 - **Tabela ruchów:** pozycje z cache pojawiają się od razu. O inne strona pyta explorer dopiero, gdy pozycja zostaje na szachownicy, i zadaje jedno takie pytanie naraz.
 - **Mój ruch:** w pozycji użytkownika można zapisać dowolny legalny ruch albo przywrócić polecany; repertuar buduje się wtedy od nowa. Lista `Twoje ruchy` pokazuje wszystkie zapisane wybory, także te, przez które nie przechodzi już żadna linia, ze stratą każdego. Wybór, który traci więcej niż `repertoire.max_own_move_loss`, ma ostrzeżenie. Stratę liczy budowanie, więc pojawia się po jego udanym zakończeniu.
 - **Analiza:** po włączeniu dotyczy zawsze wyświetlanej pozycji, z wybraną liczbą linii i głębokością.
+- **Zapisane linie:** `Checkpoint` (w karcie `Zapisane linie`, w Repertuarze i przy ćwiczeniu) nagrywa każdy następny ruch od wyświetlanej pozycji i zapisuje linię po każdym ruchu; linia bez ruchów nie powstaje. Nagrywanie kończy `Zakończ`, mat, pat lub remis z zasad, cofnięcie ruchu (`Wstecz`, strzałka, `Początek`, wcześniejszy ruch na liście, `Wróć do wariantu`; cofnięte ruchy wypadają z linii, więc cofnięcie wszystkich usuwa linię), a bez zmiany linii: wybór wariantu lub debiutu, przejście na błąd przeciwnika, `Twoje ruchy`, linię Claude'a albo zapisaną, zmiana sekcji, początek, koniec i opuszczenie ćwiczenia. W ćwiczeniu nagrywane są ruchy, które ćwiczenie przyjęło, razem z odpowiedziami aplikacji, a lista linii czeka w nim za przyciskiem, bo może zdradzić ruchy. Gwiazdkowane linie są na górze; nazwę i notatkę zmienia `Edytuj`, a kliknięcie linii pokazuje na szachownicy do nauki jej checkpoint, od którego przechodzi się ją ruch po ruchu. Z pozycji, do której strona nie zna drogi od początku partii (np. linia Claude'a z nieoglądanej pozycji), nagrywać nie można.
 - **Czat:** pytanie dotyczy wyświetlanej pozycji i pokazanego wariantu; `Enter` wysyła, `Shift+Enter` zaczyna nowy wiersz. Linia, którą pokazuje Claude, trafia od razu na szachownicę (z pierwszym ruchem) i zostaje w rozmowie jako przycisk; `Wróć do wariantu` wraca tam, skąd się na nią przeszło. Linia z odpowiedzi o innym debiucie niż wybrany czeka na kliknięcie. `Przerwij` zatrzymuje odpowiedź, a `Nowa rozmowa` czyści rozmowę.
 - **Plan wariantu:** `Wyjaśnij plan` prosi Claude'a o wyjaśnienie pokazanego wariantu; zapisane pojawia się od razu, także po przeładowaniu strony, a `Wygeneruj od nowa` zastępuje je nowym.
 
@@ -82,6 +83,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
 | `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
 | `catalog.position_move` | numer ruchu użytkownika, po którym linia główna daje pozycję katalogową; od `repertoire.min_move` do `repertoire.target_move` |
+| `catalog.min_own_games` | liczba Twoich partii w wariancie, od której budowanie dodaje go do repertuaru |
 | `classification.good_max_loss`, `classification.inaccuracy_max_loss`, `classification.mistake_max_loss` | największa strata (0-1) ruchu dobrego, niedokładności i błędu; muszą być niemalejące |
 | `classification.material_loss_points` | najmniejsza utrata materiału (w pionach), przy której duża strata jest poważnym błędem |
 | `classification.miss_material_gain` | najmniejszy niewykorzystany zysk materiału (w pionach), który daje przeoczenie |
@@ -137,6 +139,8 @@ Repertuar to warianty debiutu zbudowane według rozdziału 4 specyfikacji z dany
 | `GET /api/openings/{id}` | warianty z liniami, moimi ruchami (polecany, własny wybór, straty), błędami przeciwnika i zapisanymi wyborami (`choices`: `fen`, `move`, `assessment` ze stratą `loss` i ostrzeżeniem `warning`, puste do udanego budowania z tym wyborem); przed zbudowaniem 404 |
 | `PUT /api/openings/{id}/choices` z `{"fen": ..., "move": ...}` | zapis własnego ruchu (UCI) albo jego usunięcie (`null`) i przebudowa (202) |
 
+**Warianty z Twoich partii.** Do `repertoire.variant_count` wariantów wybranych z explorera budowanie dodaje każdy inny wariant, który ma w zbiorze co najmniej `catalog.min_own_games` partii tego debiutu (specyfikacja [partii i katalogu](docs/games-and-catalog-spec.md), rozdział 4.13); najpierw te z największą liczbą partii. W linii głównej takiego wariantu przeciwnik gra do ruchu `repertoire.split_move` to, co w tej pozycji najczęściej grali przeciwnicy w tych partiach, a Ty ruch repertuaru; dalej, a także od pozycji, do której żadna z tych partii nie doszła, linia jest przedłużana danymi explorera jak w pozostałych wariantach. Wariant ma `from_own_games: true`; jego udział to udział w drzewie explorera, a 0, gdy drzewo takiego wariantu nie ma (wtedy losowy wariant w ćwiczeniu go nie wybiera). Błędy przeciwnika, wyjaśnienia, ćwiczenie i eksport działają jak dla innych wariantów.
+
 W postępie `stage` `tree` liczy procent partii rozdzielonych na warianty, a `lines` i `mistakes` gotowe warianty. W wariancie `ply` to liczba ruchów linii głównej zagranych przed daną pozycją.
 
 Pierwsze budowanie debiutu trwa przy wartościach startowych kilka minut (cel: do 10), głównie przez czas silnika i odstępy między zapytaniami do explorera. Przebudowa bez zmian korzysta tylko z cache. Nieudane budowanie zostawia poprzedni repertuar. Naraz działa jedno budowanie, a zamknięcie aplikacji je przerywa.
@@ -179,6 +183,8 @@ Aplikacja zbiera partie konta `chess_com.username` z publicznego API chess.com (
 - Do zbioru trafiają partie z `rules = chess` rozpoczęte od zwykłej pozycji; partie się nie powtarzają (klucz `uuid`) i nie znikają.
 - Wcześniejsze miesiące, także te z przerwy w działaniu aplikacji, dociąga `POST /api/games/months`.
 
+Sekcja `Partie` pokazuje te partie od najnowszej: datę, przeciwnika z rankingiem, kolor i wynik użytkownika, tempo, debiut z konfiguracji albo „poza repertuarem”, liczbę przeoczeń, błędów i poważnych błędów użytkownika (po gotowej analizie) oraz stan analizy: w kolejce (także partia, o której analizie aplikacja nic nie mówi), w toku, gotowa, błąd albo bez analizy. Filtry tempa, koloru, wyniku i debiutu się łączą. Nad listą stoi stan synchronizacji (ostatnie sprawdzenie, wynik, następne sprawdzenie) z informacją o opóźnieniu chess.com, `Odśwież teraz` oraz `Pobierz miesiąc`. Dopóki sekcja jest na ekranie, strona słucha `GET /api/games/events`: nowe partie pojawiają się bez przeładowania, a po utracie połączenia strona łączy się ponownie i wczytuje listę jeszcze raz. Zdarzenie `analysis_progress` (`uuid`, `analysis_state`, `error_counts`) zmienia stan i liczniki w wierszu partii bez wczytywania listy. Strona nie odpytuje serwera cyklicznie.
+
 | Żądanie | Działanie |
 |---|---|
 | `GET /api/games` z opcjonalnymi `time_class` (`bullet`, `blitz`, `rapid`, `daily`), `color` (`white`, `black`), `result` (`win`, `draw`, `loss`), `opening_id` (id debiutu albo `none`) | `games` od najnowszej (bez PGN; `color` i `result` dotyczą użytkownika) i `sync`, stan synchronizacji; filtry się łączą, nieznana wartość daje 422 |
@@ -213,6 +219,18 @@ Na liście partia ma `analysis_state` (`queued`, `running`, `ready`, `failed`, `
 
 **Zejście z repertuaru** liczy się przy każdym odczycie, z aktualnego repertuaru i zapisanych wyborów, bez ponownej analizy. Pozycje repertuaru to pozycje linii głównych i pozycje z zapisanym wyborem. `kind`: `own_move` (inny ruch użytkownika niż wybór albo ruch polecany), `opponent_move` (ruch przeciwnika poza pozycje repertuaru) albo `followed` (partia została w repertuarze, dopóki sięgał on albo ona). Ruch polecany w ostatniej pozycji linii nie należy do linii: dalsza gra nie jest zejściem, chyba że ta pozycja ma zapisany wybór. `ply` to liczba ruchów partii od pierwszego, które zostają w repertuarze, a `move_number` numer ruchu, który z niego schodzi (przy `followed` ostatniego, który zostaje). `played` to ruch schodzący, `repertoire_move` ruch repertuaru przy `own_move`, a `reply` odpowiedź na ruch przeciwnika: linia karząca, gdy ruch jest na liście błędów wariantu (`reply_source`: `punishment`), w przeciwnym razie najlepszy ruch z analizy partii (`analysis`).
 
+## Katalog: warianty i partie
+
+`GET /api/catalog/{id}` opisuje zbudowany debiut (nieznany i niezbudowany dają 404, a nieczytelny plik opisów 500):
+
+| Pole | Treść |
+|---|---|
+| `opening_id`, `name`, `color` | debiut |
+| `variants` | warianty repertuaru: `id`, `name`, `share`, `from_own_games`, `games` (liczba Twoich partii w wariancie), `record` (`wins`, `draws`, `losses` z Twojej strony), `moves` (od pozycji początkowej do pozycji katalogowej), `fen` (pozycja katalogowa) i `description` (opis jak niżej albo `null`) |
+| `rebuild_suggestions` | warianty spoza repertuaru z co najmniej `catalog.min_own_games` partiami (`name`, `games`): dodaje je przebudowa debiutu |
+
+Partia należy do wariantu przez debiut i klucz wariantu zapisane w zbiorze; partie bez klucza nie są liczone.
+
 ## Katalog: opisy pozycji
 
 Pozycja katalogowa wariantu to pozycja linii głównej po ruchu użytkownika numer `catalog.position_move` (numer ruchu w partii), a w krótszej linii jej ostatnia pozycja. Opis katalogowy to motywy oraz silne i słabe figury obu kolorów w tej pozycji.
@@ -222,7 +240,7 @@ Pozycja katalogowa wariantu to pozycja linii głównej po ruchu użytkownika num
 | `POST /api/catalog/{id}/variants/{variant_id}/description` z `{"regenerate": false}` | Claude pisze opis; odpowiedzią jest strumień zdarzeń czatu |
 | `PUT /api/catalog/{id}/variants/{variant_id}/description` z `{"motifs": [...], "pieces": [{"square": ..., "kind": ..., "note": ...}], "approved": false}` | zapis całej wersji użytkownika; odpowiada opisem: `motifs`, `pieces`, `state`, `outdated` |
 
-**Generowanie.** Każdy opis powstaje w osobnej rozmowie, w której Claude ma poza narzędziami czatu także `record_catalog_description` (`motifs`, `pieces`: `square`, `kind` = `strong` albo `weak`, `note`). Opis zapisuje wyłącznie to narzędzie, w całości; tekst odpowiedzi nie jest zapisywany. Narzędzie odrzuca puste listy i teksty, nieznane pola, nieistniejące lub powtórzone pole szachownicy i pole, na którym nic nie stoi, a Claude dostaje powód i może poprawić opis. Przerwany strumień niczego już nie zapisuje; opis zapisany przed przerwaniem lub błędem zostaje. Odpowiedź bez zapisanego opisu kończy się zdarzeniem `error` (`failed`, a `not_saved`, gdy poprawnego opisu nie dało się zapisać).
+**Generowanie.** Każdy opis powstaje w osobnej rozmowie, w której Claude ma poza narzędziami czatu także `record_catalog_description` (`motifs`, `pieces`: `square`, `color` = `white` albo `black`, `kind` = `strong` albo `weak`, `note`). Opis zapisuje wyłącznie to narzędzie, w całości; tekst odpowiedzi nie jest zapisywany. Narzędzie odrzuca puste listy i teksty, nieznane pola, nieistniejące lub powtórzone pole szachownicy, pole, na którym nic nie stoi, i kolor inny niż kolor figury na tym polu, a Claude dostaje powód i może poprawić opis. Kolory nie są zapisywane: wynikają z pozycji, której dotyczy opis. Przerwany strumień niczego już nie zapisuje; opis zapisany przed przerwaniem lub błędem zostaje. Odpowiedź bez zapisanego opisu kończy się zdarzeniem `error` (`failed`, a `not_saved`, gdy poprawnego opisu nie dało się zapisać).
 
 Gdy wariant ma już opis, `false` nie pyta Claude'a: opis wygenerowany daje samo `done`, a zmieniony lub zatwierdzony 409. `true` zastępuje zapisany opis, także zmieniony i zatwierdzony (to potwierdzenie użytkownika). Zmiana zrobiona w trakcie generowania zostaje, a strumień kończy się błędem `not_saved`.
 
@@ -241,7 +259,7 @@ Linia to ruchy od pozycji checkpointu. Należy do kontekstu, w którym powstała
 | `PATCH /api/saved-lines/{id}` z dowolnymi z `moves`, `name`, `note`, `starred` | zmiana podanych pól; `moves` zastępuje wszystkie ruchy po checkpoincie, a puste `name` przywraca nazwę domyślną |
 | `DELETE /api/saved-lines/{id}` | usunięcie (204) |
 
-Linia w odpowiedzi ma `id`, `context`, `path` i `moves` (każdy ruch z `uci`, `san` i `fen` po nim), `fen` pozycji checkpointu, `name`, `note`, `starred` i `created_at`. Nazwa domyślna to trzy pierwsze ruchy linii w SAN z numerami (`1...e5 2.Nc3 Nf6…`). Nielegalny ruch, linia bez ruchów i nieznany debiut w `context` dają 422, nieznana linia 404. Serwer zapisuje to, co dostał ostatnio, więc zmiany ruchów jednej linii wysyła się po kolei.
+Linia w odpowiedzi ma `id`, `context`, `path` i `moves` (każdy ruch z `uci`, `san` i `fen` po nim), `fen` pozycji checkpointu, `name`, `note`, `starred`, `created_at` i `game_over`: czy po ostatnim ruchu partia jest skończona (mat, pat, materiał niewystarczający do mata, 50 posunięć bez bicia i ruchu piona albo trzecie wystąpienie pozycji; bez reklamowania, liczone od pozycji początkowej). Nazwa domyślna to trzy pierwsze ruchy linii w SAN z numerami (`1...e5 2.Nc3 Nf6…`). Nielegalny ruch, linia bez ruchów i nieznany debiut w `context` dają 422, nieznana linia 404. Serwer zapisuje to, co dostał ostatnio, więc zmiany ruchów jednej linii wysyła się po kolei.
 
 Kontekst partii obejmuje linie tej partii. Kontekst debiutu obejmuje linie debiutu oraz te linie partii, których pozycja checkpointu (pierwsze cztery pola FEN) leży na linii głównej wariantu zbudowanego repertuaru albo ma w tym debiucie zapisany wybór użytkownika.
 

@@ -1,9 +1,14 @@
 """Divide an opening into variants and give each a main line (specification 4.2).
 
+The explorer's games give the variants and their probabilities. The user's own games
+add the variants that they took often enough, with main lines that follow what the
+opponents played in them (specification 4.13).
+
 Probabilities are fractions, so that sums that are equal tie.
 """
 
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -37,6 +42,15 @@ class Group:
     key: str
     probability: Fraction
     paths: tuple[Path, ...]
+
+
+@dataclass(frozen=True)
+class PlayedGame:
+    """A game of the user in the opening, under the key of the variant that it took."""
+
+    key: str
+    # From the initial position.
+    moves: tuple[chess.Move, ...]
 
 
 @dataclass(frozen=True)
@@ -181,6 +195,16 @@ def grouped(paths: list[Path]) -> list[Group]:
     return sorted(groups, key=lambda group: (-group.probability, group.key))
 
 
+def frequent_keys(keys: Iterable[str], min_games: int) -> list[tuple[str, int]]:
+    """The keys of at least `min_games` games with their numbers of games.
+
+    `keys` holds the variant key of each game. The keys of the most games come first;
+    equally frequent ones go by name.
+    """
+    counted = [(key, games) for key, games in Counter(keys).items() if games >= min_games]
+    return sorted(counted, key=lambda item: (-item[1], item[0]))
+
+
 def main_line(
     start: chess.Board,
     group: Group,
@@ -201,6 +225,46 @@ def main_line(
     board = start.copy(stack=False)
     for move in moves:
         board.push(move)
+    return _extended(board, color, settings, statistics, own_move)
+
+
+def main_line_of_games(
+    start: chess.Board,
+    games: Sequence[PlayedGame],
+    color: chess.Color,
+    settings: RepertoireConfig,
+    statistics: Statistics,
+    own_move: OwnMove,
+) -> tuple[chess.Move, ...]:
+    """The line of a variant that the user's `games` took, extended towards the target move.
+
+    Up to the split move the opponent plays what was played most often in these games in
+    the position of the line, however they reached it. A position in which none of them
+    has a move of the opponent ends their part of the line.
+    """
+    replies = _moves_by_position(games)
+    board = start.copy(stack=False)
+    while board.ply() < 2 * settings.split_move and not board.is_game_over():
+        if board.turn == color:
+            board.push(own_move(board))
+        elif played := replies.get(board.epd()):
+            board.push(min(played, key=lambda move: (-played[move], move.uci())))
+        else:
+            break
+    return _extended(board, color, settings, statistics, own_move)
+
+
+def _extended(
+    board: chess.Board,
+    color: chess.Color,
+    settings: RepertoireConfig,
+    statistics: Statistics,
+    own_move: OwnMove,
+) -> tuple[chess.Move, ...]:
+    """Play on from `board` towards the target move while the explorer has enough games.
+
+    Changes `board` and returns all of its moves.
+    """
     while board.ply() < 2 * settings.target_move and not board.is_game_over():
         position = statistics(board)
         if position.games < settings.min_position_games or not position.moves:
@@ -211,6 +275,17 @@ def main_line(
             common = min(position.moves, key=lambda entry: (-entry.games, entry.uci))
             board.push_uci(common.uci)
     return tuple(board.move_stack)
+
+
+def _moves_by_position(games: Sequence[PlayedGame]) -> dict[str, Counter[chess.Move]]:
+    """How often each move was played in each position (EPD) of the games."""
+    played: dict[str, Counter[chess.Move]] = {}
+    for game in games:
+        board = chess.Board()
+        for move in game.moves:
+            played.setdefault(board.epd(), Counter())[move] += 1
+            board.push(move)
+    return played
 
 
 def _along_largest_branches(
