@@ -90,7 +90,7 @@ def test_repository_configuration_is_valid(config_data, write_config):
         config.chess_com.poll_seconds,
         config.chess_com.idle_poll_seconds,
         config.chess_com.idle_after_minutes,
-    ) == (20, 300, 30)
+    ) == (20, 60, 30)
     assert config.games.analysis_depth == 16
     assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
         ("Partia angielska", "white", AFTER_C4),
