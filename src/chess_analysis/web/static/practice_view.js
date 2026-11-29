@@ -6,10 +6,10 @@ import {requestJson} from "./api.js"
 import {createBoard} from "./board.js"
 import {INITIAL_FEN, formatLine, numberedMove} from "./formatting.js"
 
-// The `section` replaces the `study` part of the page while practising.
-// `onProgress(openingId, variantId, progress)` receives what was saved about a
-// finished session.
-export function createPracticeView(section, {study, onProgress}) {
+// The `section` replaces the `study` part of the page while practising. `savedLines`
+// records the moves that the exercise accepts. `onProgress(openingId, variantId,
+// progress)` receives what was saved about a finished session.
+export function createPracticeView(section, {study, savedLines, onProgress}) {
     const part = (name) => section.querySelector(`[data-${name}]`)
     const variantName = part("variant")
     const status = part("status")
@@ -73,8 +73,24 @@ export function createPracticeView(section, {study, onProgress}) {
         draw.disabled = waiting
         if (session !== null) {
             board.show(session.color, session.fen)
+            showSavedLines()
         }
         board.highlight(session?.hint?.uci ?? null)
+    }
+
+    function showSavedLines() {
+        savedLines.show({
+            context: {opening_id: asked.openingId},
+            subject: session.session_id,
+            path: session.moves.map((move) => move.uci),
+            canMove: !session.finished,
+            // The lines of the opening may hold the moves that are being practised.
+            concealed: !session.finished,
+        })
+        // The end of the exercise ends a recording, with the last moves in it.
+        if (session.finished) {
+            savedLines.end()
+        }
     }
 
     async function ask(url, body) {
@@ -114,6 +130,7 @@ export function createPracticeView(section, {study, onProgress}) {
             onMove: play,
         })
         asked = {openingId, variantId}
+        savedLines.end()
         session = null
         ask("/api/practice/sessions", {opening_id: openingId, variant_id: variantId})
     }
@@ -127,19 +144,24 @@ export function createPracticeView(section, {study, onProgress}) {
         ask(`/api/practice/sessions/${session.session_id}/moves`, {move: move.uci})
     }
 
-    repeat.addEventListener("click",
-        () => start(asked.openingId, session?.variant_id ?? asked.variantId))
-    draw.addEventListener("click", () => start(asked.openingId, null))
-    part("close").addEventListener("click", () => {
+    // Leaves the exercise for the study page.
+    function close() {
         latest += 1
         waiting = false
+        savedLines.end()
         session = null
         section.hidden = true
         study.hidden = false
-    })
+    }
+
+    repeat.addEventListener("click",
+        () => start(asked.openingId, session?.variant_id ?? asked.variantId))
+    draw.addEventListener("click", () => start(asked.openingId, null))
+    part("close").addEventListener("click", close)
 
     return {
         start,
+        close,
         // Whether the practice section is shown.
         active: () => !section.hidden,
     }
