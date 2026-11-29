@@ -152,10 +152,13 @@ createChatPanel(section("chat"), {
     },
 })
 
+// A control with `endsRecording(place)` true takes no move back, though it may leave
+// moves of a recorded line: the recording ends and the line keeps them.
 const controls = {
     "to-start": {
         enabled: (place) => place.index > 0 || place.explored.length > 0,
         go: (place) => navigation.goTo(place, 0),
+        endsRecording: () => true,
     },
     back: {enabled: navigation.canStepBack, go: navigation.stepBack},
     forward: {enabled: navigation.canStepForward, go: navigation.stepForward},
@@ -163,12 +166,13 @@ const controls = {
         enabled: (place) => shownVariant() !== null && (navigation.isOffVariant(place)
             || place.index < place.line.length - 1),
         go: () => navigation.variantPlace(state.repertoire, shownVariant(), Infinity),
+        // On the main line the moves to the target are played, so they are recorded.
+        endsRecording: navigation.isOffVariant,
     },
     return: {
         enabled: navigation.isOffVariant,
         go: (place) => navigation.returnToVariant(state.repertoire, place),
-        // Also where it takes no move back, returning ends a recording.
-        endsRecording: true,
+        endsRecording: () => true,
     },
 }
 
@@ -234,8 +238,7 @@ function navigate(place) {
     render()
 }
 
-// Turns the board to something else than the moves played on it, which ends a
-// recording without taking moves from it.
+// Shows a place without taking moves back: a recording ends and keeps its moves.
 function replaceBoard(place) {
     savedLines.end()
     navigate(place)
@@ -414,10 +417,8 @@ function showChoice(choice) {
 }
 
 function use(control) {
-    navigate(control.go(state.place))
-    if (control.endsRecording) {
-        savedLines.end()
-    }
+    const show = control.endsRecording?.(state.place) ? replaceBoard : navigate
+    show(control.go(state.place))
 }
 
 for (const [id, control] of Object.entries(controls)) {

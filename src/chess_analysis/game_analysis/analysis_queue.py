@@ -10,6 +10,10 @@ leaves the game in analysis as it was.
 
 An analysed game whose variant the explorer could not name has it looked for once
 after the next start, while no game waits for its analysis.
+
+A key that another `repertoire.split_move` gave is removed at the start and looked
+for again before the queued games, without analysing the game. When the explorer
+cannot name it then, it counts as not named, as above.
 """
 
 import logging
@@ -39,6 +43,8 @@ _THREAD_NAME = "game-analysis"
 _STOP_TIMEOUT_SECONDS = 5
 # The wait after the queue itself failed, so that it does not fail again at once.
 _RETRY_SECONDS = 30
+# The changes that leave a game without the key of its variant.
+_NO_VARIANT = {"variant_key": None, "variant_split_move": None}
 
 _log = logging.getLogger(__name__)
 
@@ -73,7 +79,9 @@ class AnalysisQueue:
         self._feed = feed
         self._analyser = analyser
         self._openings = openings
-        # Analysed games of an opening that lacked the key of their variant at the start.
+        # Games whose key the start removed, because another split move gave it.
+        self._outdated: list[Game] = []
+        # The other analysed games of an opening that lacked their key at the start.
         self._unnamed: list[Game] = []
         # Ends the wait for a build before the search for such a key.
         self._naming = Abandonment()
@@ -120,7 +128,7 @@ class AnalysisQueue:
             self._openings, game.color, [played.move for played in record.moves]
         )
         if opening_id != game.opening_id:
-            changes = {"opening_id": opening_id, "variant_key": None}
+            changes = {"opening_id": opening_id, **_NO_VARIANT}
             if opening_id is not None:
                 changes["analysis"] = None
         if record.too_short_to_analyse:
@@ -172,7 +180,12 @@ class AnalysisQueue:
         while not self._stopping.is_set():
             # Cleared first, so that a game that arrives during the choice is not missed.
             self._wake.clear()
-            if not (self._guarded(self._analyse_next) or self._guarded(self._name_next)):
+            if not (
+                # Before the analyses: the catalog misses these games until they have a key.
+                self._guarded(lambda: self._name_next(self._outdated))
+                or self._guarded(self._analyse_next)
+                or self._guarded(lambda: self._name_next(self._unnamed))
+            ):
                 self._wake.wait()
 
     def _guarded(self, work) -> bool:
@@ -186,18 +199,31 @@ class AnalysisQueue:
 
     def _restore(self) -> None:
         """Bring the stored games up to date and queue the failed ones again."""
+        outdated: set[str] = set()
 
         def restored(game: Game) -> Game:
+            if (
+                game.variant_key is not None
+                and game.variant_split_move != self._analyser.split_move
+            ):
+                outdated.add(game.uuid)
+                game = game.model_copy(update=_NO_VARIANT)
             if game.analysis is not None and game.analysis.state == "failed":
                 game = game.model_copy(update={"analysis": None})
             return self.prepared(game)
 
         self._store.change_all(restored)
-        self._unnamed = [
+        unnamed = [
             game
             for game in self._store.games()
-            if game.opening_id is not None
-            and game.variant_key is None
+            if game.opening_id is not None and game.variant_key is None
+        ]
+        # Whatever the state of their analysis: they had a key.
+        self._outdated = [game for game in unnamed if game.uuid in outdated]
+        self._unnamed = [
+            game
+            for game in unnamed
+            if game.uuid not in outdated
             and game.analysis is not None
             and game.analysis.state == "ready"
         ]
@@ -219,11 +245,11 @@ class AnalysisQueue:
             self._publish(self.listed(stored or game))
         return True
 
-    def _name_next(self) -> bool:
-        """Look for the next missing variant key; False when none is left to look for."""
-        if self._stopping.is_set() or not self._unnamed:
+    def _name_next(self, games: list[Game]) -> bool:
+        """Look for the key of the first of `games` and take it off; False when none is left."""
+        if self._stopping.is_set() or not games:
             return False
-        game = self._unnamed.pop(0)
+        game = games.pop(0)
         try:
             key = self._analyser.variant_key(game, self._naming)
         except AnalysisAbandoned:
@@ -236,7 +262,7 @@ class AnalysisQueue:
             # An analysis that ran in the meantime has the newer key.
             if stored.variant_key is not None or stored.opening_id != game.opening_id:
                 return stored
-            return stored.model_copy(update={"variant_key": key})
+            return stored.model_copy(update=self._variant(key))
 
         if key is not None:
             try:
@@ -292,7 +318,7 @@ class AnalysisQueue:
             changes: dict[str, object] = {"analysis": result.analysis}
             # A key that could not be found now does not remove the known one.
             if result.variant_key is not None:
-                changes["variant_key"] = result.variant_key
+                changes.update(self._variant(result.variant_key))
             return stored.model_copy(update=changes)
 
         try:
@@ -302,6 +328,10 @@ class AnalysisQueue:
             with self._lock:
                 self._unsaved[game.uuid] = str(error)
             return None
+
+    def _variant(self, key: str) -> dict[str, object]:
+        """The changes that give a game the key found now."""
+        return {"variant_key": key, "variant_split_move": self._analyser.split_move}
 
     def _running_entry(self, game: Game) -> ListedGame:
         return game.summary().model_copy(update={"analysis_state": "running"})

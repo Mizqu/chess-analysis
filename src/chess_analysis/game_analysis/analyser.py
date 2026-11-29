@@ -79,6 +79,11 @@ class GameAnalyser:
         self._repertoire = repertoire
         self._depth = depth
 
+    @property
+    def split_move(self) -> int:
+        """The move up to which the positions of a game give the key of its variant."""
+        return self._repertoire.split_move
+
     def analyse(self, game: Game, abandonment: Abandonment, report: Report) -> AnalysedGame:
         """The analysis of `game`, and the key of its variant when it has an opening.
 

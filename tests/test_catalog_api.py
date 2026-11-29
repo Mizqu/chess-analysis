@@ -56,9 +56,13 @@ def start(config_data, write_config, monkeypatch):
         clients.append(client)
         return client
 
+    def stop() -> None:
+        while clients:
+            clients.pop().__exit__(None, None, None)
+
+    run.stop = stop
     yield run
-    for client in clients:
-        client.__exit__(None, None, None)
+    stop()
 
 
 @pytest.fixture
@@ -76,7 +80,7 @@ def built(data_dir) -> None:
 
 
 @pytest.fixture
-def collect(data_dir):
+def collect(data_dir, config_data):
     """Add games of the user to the collection, each under an opening and a variant key."""
     store = GameStore(data_dir)
     numbers = iter(range(1, 100))
@@ -103,6 +107,9 @@ def collect(data_dir):
         facts = {
             "opening_id": opening_id,
             "variant_key": key,
+            "variant_split_move": (
+                None if key is None else config_data["repertoire"]["split_move"]
+            ),
             "pgn": pgn,
             "analysis": analysis,
         }
@@ -369,3 +376,49 @@ def test_the_keys_that_the_analysis_finds_reach_the_catalog_and_the_next_build(l
     explored = after["English Opening: King's English Variation"]
     assert explored["from_own_games"] is False
     assert (explored["games"], explored["record"]) == (1, balance(losses=1))
+
+
+def test_after_a_change_of_the_split_move_the_catalog_and_a_build_use_the_new_names(
+    lichess, config_data, start
+):
+    # Named by the position after White's second move, which a split at move 1 stops short of.
+    new_key = "English Opening: English Defense"
+    lichess.explorer.name("c4 b6 Nc3", new_key)
+    lichess.explorer.add("c4 b6", Nc3=1000)
+    chess_com = ChessComSubstitute()
+    chess_com.months["2025-03"] = [
+        archive_game(number, ended=datetime(2025, 3, number, 12, tzinfo=UTC), result="win")
+        | {"pgn": OWN_GAME}
+        for number in (1, 2, 3)
+    ]
+    config_data["repertoire"]["split_move"] = 1
+    client = start(lichess, chess_com)
+    rebuild(client)
+    client.post("/api/games/months", json={"year": 2025, "month": 3}).raise_for_status()
+    wait_for(
+        lambda: all(
+            game["analysis_state"] == "ready" for game in client.get("/api/games").json()["games"]
+        )
+    )
+    rebuild(client)
+    assert cards(client, "/api/catalog/english")[OWN_KEY]["games"] == 3
+    start.stop()
+
+    config_data["repertoire"]["split_move"] = 2
+    client = start(lichess, chess_com)
+    wait_for(
+        lambda: shown(client, "/api/catalog/english")["rebuild_suggestions"]
+        == [{"name": new_key, "games": 3}]
+    )
+    before = cards(client, "/api/catalog/english")
+    rebuild(client)
+    after = shown(client, "/api/catalog/english")
+
+    # The variant built before the change has no games under its name any more.
+    assert before[OWN_KEY]["games"] == 0
+    names = [card["name"] for card in after["variants"]]
+    assert OWN_KEY not in names
+    added = next(card for card in after["variants"] if card["name"] == new_key)
+    assert added["from_own_games"] is True
+    assert (added["games"], added["record"]) == (3, balance(wins=3))
+    assert after["rebuild_suggestions"] == []
