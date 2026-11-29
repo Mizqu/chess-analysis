@@ -23,7 +23,7 @@ repertoire.target_move repertoire.min_branch_share repertoire.min_path_share
 repertoire.min_own_move_share
 repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mistake_loss
 repertoire.min_move_games repertoire.min_position_games
-catalog catalog.position_move
+catalog catalog.position_move catalog.min_own_games
 classification classification.good_max_loss classification.inaccuracy_max_loss
 classification.mistake_max_loss classification.material_loss_points
 classification.miss_material_gain classification.material_horizon_plies
@@ -83,6 +83,7 @@ def test_repository_configuration_is_valid(config_data, write_config):
         "min_depth": 14,
         "book_min_games": 20,
     }
+    assert config.catalog.model_dump() == {"position_move": 8, "min_own_games": 3}
     assert config.chess_com.username == "Test-Player"
     assert (
         config.chess_com.poll_seconds,
@@ -135,6 +136,9 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("catalog.position_move", 8.0),
         ("catalog.position_move", "8"),
         ("catalog.position_move", 0),
+        ("catalog.min_own_games", 0),
+        ("catalog.min_own_games", 2.5),
+        ("catalog.min_own_games", "3"),
         ("classification.good_max_loss", -0.05),
         ("classification.inaccuracy_max_loss", "0.10"),
         ("classification.mistake_max_loss", 1.5),

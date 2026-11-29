@@ -19,8 +19,10 @@ from chess_analysis.repertoire.model import Repertoire
 
 _REPERTOIRE_DIRECTORY = "repertoires"
 _CHOICE_DIRECTORY = "choices"
-_REPERTOIRE_SCHEMA_VERSION = 2
-# Version 1 holds no assessments of the saved choices.
+_REPERTOIRE_SCHEMA_VERSION = 3
+# Version 2 marks no variant as added by the user's own games.
+_UNMARKED_REPERTOIRE_SCHEMA_VERSION = 2
+# Version 1 holds no assessments of the saved choices either.
 _UNASSESSED_REPERTOIRE_SCHEMA_VERSION = 1
 _CHOICE_SCHEMA_VERSION = 2
 # Version 1 holds the moves without the move numbers of their positions.
@@ -46,7 +48,11 @@ class Choice(BaseModel):
 
 
 class _RepertoireFile(BaseModel):
-    schema_version: Literal[_UNASSESSED_REPERTOIRE_SCHEMA_VERSION, _REPERTOIRE_SCHEMA_VERSION]
+    schema_version: Literal[
+        _UNASSESSED_REPERTOIRE_SCHEMA_VERSION,
+        _UNMARKED_REPERTOIRE_SCHEMA_VERSION,
+        _REPERTOIRE_SCHEMA_VERSION,
+    ]
     repertoire: Repertoire
 
 
