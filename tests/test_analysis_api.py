@@ -6,7 +6,8 @@ import time
 import chess
 import httpx
 import pytest
-from engine_substitute import processes  # noqa: F401  (the fixture)
+from chess.engine import Cp, Mate, PovScore
+from engine_substitute import info, processes  # noqa: F401  (the fixture)
 from fastapi.testclient import TestClient
 from repertoire_fakes import SETTINGS, Lichess
 from served_app import events_of, serve, wait_for  # noqa: F401  (a fixture)
@@ -147,6 +148,8 @@ def test_a_stream_sends_the_analysis_and_ends_at_the_requested_depth(client, pro
             "fen": fen,
             "depth": 20,
             "score": {"cp": 30, "mate": None},
+            # 1 / (1 + exp(-0.00368208 * 30)), study specification chapter 3.
+            "white_expected_score": pytest.approx(0.52759, abs=1e-5),
             "lines": [
                 {
                     "score": {"cp": 30, "mate": None},
@@ -157,6 +160,79 @@ def test_a_stream_sends_the_analysis_and_ends_at_the_requested_depth(client, pro
         },
     )
     assert rest == [("done", {"fen": fen, "reason": "completed", "result": None})]
+
+
+@pytest.mark.parametrize(
+    ("score", "expected"),
+    [
+        # 1 / (1 + exp(-0.00368208 * cp)) of White, also when Black is to move.
+        (Cp(0), 0.5),
+        (Cp(100), 0.59102),
+        (Cp(-300), 0.24887),
+        # A mate counts as the whole point of the side that mates.
+        (Mate(3), 1.0),
+        (Mate(-2), 0.0),
+    ],
+    ids=["level", "White better", "Black better", "White mates", "Black mates"],
+)
+def test_a_result_gives_the_expected_score_of_white(client, processes, score, expected):
+    with live(client, lines=1, depth=0) as response:
+        processes.next_search().post(
+            info(4, 1, "e7e5", 0) | {"score": PovScore(score, chess.WHITE)}
+        )
+
+        _, data = next(events(response))
+
+    assert data["white_expected_score"] == pytest.approx(expected, abs=1e-5)
+
+
+# A position that the moves of a game are not known for: White to move, one queen.
+QUEEN_ENDING = "7k/8/5K2/6Q1/8/8/8/8 w - - 0 1"
+
+
+@pytest.mark.parametrize(
+    ("moves", "played"),
+    [("", []), ("g5g4,h8h7", ["g5g4", "h8h7"])],
+    ids=["the position itself", "moves from it"],
+)
+def test_the_moves_can_start_from_a_given_position(client, processes, moves, played):
+    parameters = {"fen": QUEEN_ENDING, "moves": moves, "lines": 1, "depth": 8}
+    with client.stream("GET", "/api/live", params=parameters):
+        search = processes.next_search()
+
+    assert search.board.root().fen() == QUEEN_ENDING
+    assert [move.uci() for move in search.board.move_stack] == played
+
+
+def test_a_given_position_without_legal_moves_gives_its_result(client, processes):
+    # The queen on g6 stalemates Black.
+    parameters = {"fen": QUEEN_ENDING, "moves": "g5g6", "lines": 1, "depth": 8}
+    with client.stream("GET", "/api/live", params=parameters) as response:
+        [(name, data)] = list(events(response))
+
+    assert (name, data["reason"], data["result"]) == ("done", "game_over", "1/2-1/2")
+    assert processes.processes == []
+
+
+@pytest.mark.parametrize(
+    "fen",
+    ["", "not a position", "8/8/8/8/8/8/8/8 w - - 0 1"],
+    ids=["empty", "no FEN", "no kings"],
+)
+def test_a_start_that_is_no_position_is_rejected(client, processes, fen):
+    response = client.get("/api/live", params={"fen": fen, "lines": 1, "depth": 8})
+
+    assert response.status_code == 422
+    assert "pozycja" in response.json()["detail"]
+    assert processes.processes == []
+
+
+def test_a_move_that_is_illegal_from_the_given_position_is_rejected(client, processes):
+    parameters = {"fen": QUEEN_ENDING, "moves": "e2e4", "lines": 1, "depth": 8}
+    response = client.get("/api/live", params=parameters)
+
+    assert response.status_code == 422
+    assert "'e2e4' (półruch 1)" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(

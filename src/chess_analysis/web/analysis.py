@@ -12,8 +12,10 @@ from pydantic import BaseModel
 from chess_analysis.config import AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Line
 from chess_analysis.live_analysis import DepthAnalysis, LiveAnalysis, LiveSearch
+from chess_analysis.move_quality import expected_score
 from chess_analysis.notation import NamedMove, played_moves, read_uci_move
 from chess_analysis.settings import UNLIMITED_DEPTH, ChosenDepth
+from chess_analysis.web.notation import parse_position
 from chess_analysis.web.server_sent_events import EventStream
 
 # A stream sends at most five results a second.
@@ -50,6 +52,8 @@ class PositionAnalysis(BaseModel):
     depth: int
     # Of the position: that of the first line.
     score: Evaluation
+    # The expected result of White (0 to 1) that follows from the score.
+    white_expected_score: float
     lines: list[AnalysisLine]
 
 
@@ -73,15 +77,17 @@ def analysis_router(live: LiveAnalysis, settings: EngineConfig) -> APIRouter:
     # Asynchronous, so that requests take each other's place in the order they come.
     @router.get("/live")
     async def follow_analysis(
-        lines: AnalysisLineCount, depth: ChosenDepth, moves: str = ""
+        lines: AnalysisLineCount, depth: ChosenDepth, moves: str = "", fen: str | None = None
     ) -> EventStream:
         """Server-sent events `analysis` as it deepens, then `done` or `error`.
 
-        `moves`, in UCI and separated by commas, lead from the initial position to
-        the one to analyse. A depth of 0 analyses without a limit. The analysis
-        ends when the reader leaves and when another one is asked for.
+        `moves`, in UCI and separated by commas, lead to the position to analyse
+        from the initial position, or from `fen` for a board whose earlier moves
+        are not known. A depth of 0 analyses without a limit. The analysis ends
+        when the reader leaves and when another one is asked for.
         """
-        board = _played(moves)
+        start = chess.Board() if fen is None else parse_position(fen)
+        board = _played(start, moves)
         loop = asyncio.get_running_loop()
         changed = asyncio.Event()
 
@@ -103,9 +109,8 @@ def analysis_router(live: LiveAnalysis, settings: EngineConfig) -> APIRouter:
     return router
 
 
-def _played(moves: str) -> chess.Board:
-    """The board after `moves`; an illegal move is answered with 422."""
-    board = chess.Board()
+def _played(board: chess.Board, moves: str) -> chess.Board:
+    """`board` after `moves`; an illegal move is answered with 422."""
     for ply, uci in enumerate(moves.split(",") if moves else [], start=1):
         try:
             board.push(read_uci_move(board, uci))
@@ -160,7 +165,11 @@ async def _wait_for_the_turn(search: LiveSearch, changed: asyncio.Event, turn: f
 def _describe(board: chess.Board, analysis: DepthAnalysis) -> PositionAnalysis:
     lines = [_describe_line(board, line) for line in analysis.lines]
     return PositionAnalysis(
-        fen=board.fen(), depth=analysis.depth, score=lines[0].score, lines=lines
+        fen=board.fen(),
+        depth=analysis.depth,
+        score=lines[0].score,
+        white_expected_score=expected_score(analysis.lines[0].score, chess.WHITE),
+        lines=lines,
     )
 
 
