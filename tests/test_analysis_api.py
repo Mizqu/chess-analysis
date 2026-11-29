@@ -40,12 +40,18 @@ def real_engine(config_data, stockfish_path) -> None:
     )
 
 
+# No move led to these positions, so the engine has nothing but them to search.
+AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+AFTER_D4 = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1"
+
+
 def query(**change) -> dict:
-    return {"moves": "e2e4", "lines": 2, "depth": 20} | change
+    return {"fen": AFTER_E4, "lines": 2, "depth": 20} | change
 
 
 def live(client, **change):
-    return client.stream("GET", "/api/live", params=query(**change))
+    parameters = {name: value for name, value in query(**change).items() if value is not None}
+    return client.stream("GET", "/api/live", params=parameters)
 
 
 def events(response):
@@ -56,6 +62,18 @@ def events(response):
 
 def report(search, depth: int, centipawns: int = 30) -> None:
     search.report(depth, ("e7e5 g1f3", centipawns), ("c7c5", centipawns + 10))
+
+
+def answer_the_position_before(processes, best: str) -> None:
+    """Answer the search of the position before the last move, which comes first."""
+    search = processes.next_search()
+    search.report(14, (best, 20))
+    search.end()
+
+
+def results_and_end(events_) -> list[tuple[str, dict]]:
+    """The events of a stream without those about the last move."""
+    return [event for event in events_ if event[0] != "classification"]
 
 
 @pytest.mark.parametrize(
@@ -103,7 +121,7 @@ def test_a_missing_parameter_is_rejected(client, field):
     ids=["illegal", "repeated", "SAN", "null move", "empty move", "after the mate"],
 )
 def test_an_illegal_move_is_rejected_with_its_place(client, processes, moves, named):
-    response = client.get("/api/live", params=query(moves=moves))
+    response = client.get("/api/live", params={"lines": 2, "depth": 20, "moves": moves})
 
     assert response.status_code == 422
     assert named in response.json()["detail"]
@@ -125,6 +143,8 @@ def test_the_requested_depth_reaches_the_engine(client, processes, depth, limit)
 )
 def test_the_position_follows_the_moves_from_the_start(client, processes, parameters, played):
     with client.stream("GET", "/api/live", params={"lines": 1, "depth": 8} | parameters):
+        if played:
+            answer_the_position_before(processes, "g1f3")
         search = processes.next_search()
 
     assert [move.uci() for move in search.board.move_stack] == played
@@ -132,7 +152,7 @@ def test_the_position_follows_the_moves_from_the_start(client, processes, parame
 
 
 def test_a_stream_sends_the_analysis_and_ends_at_the_requested_depth(client, processes):
-    fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    fen = AFTER_E4
     with live(client) as response:
         stream = events(response)
         search = processes.next_search()
@@ -198,6 +218,8 @@ QUEEN_ENDING = "7k/8/5K2/6Q1/8/8/8/8 w - - 0 1"
 def test_the_moves_can_start_from_a_given_position(client, processes, moves, played):
     parameters = {"fen": QUEEN_ENDING, "moves": moves, "lines": 1, "depth": 8}
     with client.stream("GET", "/api/live", params=parameters):
+        if played:
+            answer_the_position_before(processes, "h8h7")
         search = processes.next_search()
 
     assert search.board.root().fen() == QUEEN_ENDING
@@ -205,8 +227,9 @@ def test_the_moves_can_start_from_a_given_position(client, processes, moves, pla
 
 
 def test_a_given_position_without_legal_moves_gives_its_result(client, processes):
-    # The queen on g6 stalemates Black.
-    parameters = {"fen": QUEEN_ENDING, "moves": "g5g6", "lines": 1, "depth": 8}
+    # Black has no legal move and is not in check.
+    stalemate = "7k/8/5KQ1/8/8/8/8/8 b - - 0 1"
+    parameters = {"fen": stalemate, "lines": 1, "depth": 8}
     with client.stream("GET", "/api/live", params=parameters) as response:
         [(name, data)] = list(events(response))
 
@@ -244,12 +267,16 @@ def test_a_finished_position_gives_its_result_and_no_analysis(client, processes,
     board = chess.Board()
     for uci in moves.split(","):
         board.push_uci(uci)
+    last = board.peek().uci()
 
-    with live(client, moves=moves) as response:
-        sent = list(events(response))
+    with live(client, fen=None, moves=moves) as response:
+        stream = events(response)
+        # Only the position before the last move is searched.
+        answer_the_position_before(processes, last)
+        sent = results_and_end(stream)
 
     assert sent == [("done", {"fen": board.fen(), "reason": "game_over", "result": result})]
-    assert processes.processes == []
+    assert processes.searches.empty()
 
 
 def test_a_new_request_ends_the_earlier_stream_without_further_results(client, processes):
@@ -261,7 +288,7 @@ def test_a_new_request_ends_the_earlier_stream_without_further_results(client, p
         # Not yet sent when the next request comes.
         report(search, 6)
 
-        with live(client, moves="d2d4", lines=1) as later:
+        with live(client, fen=AFTER_D4, lines=1) as later:
             new = events(later)
             remaining = list(old)
             following = processes.next_search()
@@ -286,7 +313,7 @@ def test_a_superseded_stream_ends_without_waiting_for_its_next_result_s_turn(
         # Right after a result, when the next one would have to wait.
         asked = time.monotonic()
 
-        with live(client, moves="d2d4"):
+        with live(client, fen=AFTER_D4):
             ending = next(old)
             waited = time.monotonic() - asked
 
@@ -444,8 +471,8 @@ def test_a_real_stream_gives_growing_depths_up_to_the_requested_one(serve, real_
 @pytest.mark.engine
 def test_a_real_analysis_gives_mate_from_white_s_view(serve, real_engine):
     # Black to move mates with the queen.
-    with live(serve(), moves="f2f3,e7e5,g2g4", lines=1, depth=8) as response:
-        sent = list(events(response))
+    with live(serve(), fen=None, moves="f2f3,e7e5,g2g4", lines=1, depth=8) as response:
+        sent = results_and_end(events(response))
 
     final = sent[-2][1]
     assert final["score"] == {"cp": None, "mate": -1}

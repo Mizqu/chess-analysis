@@ -35,6 +35,16 @@ def no_real_chess_com(monkeypatch) -> None:
     monkeypatch.setattr(ChessCom, "__init__", create_cut_off)
 
 
+@pytest.fixture(autouse=True)
+def no_real_lichess_token(monkeypatch) -> None:
+    """An application that a test starts asks the real explorer nothing.
+
+    Without a token it asks no question; a test that wants an explorer brings its
+    transport and sets a token of its own.
+    """
+    monkeypatch.delenv("LICHESS_TOKEN", raising=False)
+
+
 @pytest.fixture
 def config_data(tmp_path: Path) -> dict:
     """A valid configuration; a negative test changes one thing in it."""
