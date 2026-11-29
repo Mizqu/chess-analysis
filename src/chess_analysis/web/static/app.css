@@ -915,6 +915,15 @@ button.variant {
     color: var(--text-error);
 }
 
+/* In a low window more than three lines scroll in their own place, so that what
+   stands below the panel stays in view. Up to a window 800 px high they take the room
+   of three rows (5.25rem); a higher window gives them what it has more, and from about
+   1000 px all ten show. */
+.analysis-lines:has(> li:nth-child(4)) {
+    max-height: max(5.25rem, calc(100vh - 716px));
+    overflow-y: auto;
+}
+
 .analysis-lines li {
     display: flex;
     align-items: baseline;

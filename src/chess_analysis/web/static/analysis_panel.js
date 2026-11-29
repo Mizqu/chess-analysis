@@ -154,6 +154,11 @@ export function createAnalysisPanel(section, settings) {
             }
             summary.classList.toggle("error", state.status === "failed")
             drawLines(linesOf(state))
+            // Another position starts at the best line; a deeper result leaves the
+            // scroll of the lines where it is.
+            if (analysis === null) {
+                list.scrollTop = 0
+            }
         },
     }
 }
