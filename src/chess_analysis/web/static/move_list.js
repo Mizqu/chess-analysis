@@ -3,21 +3,26 @@
 import {
     INITIAL_FEN, formatLine, formatShare, numberedMove, samePosition, sideToMove,
 } from "./formatting.js"
-import {findVariant} from "./navigation.js"
+import {createMoveMarks} from "./move_categories.js"
+import {findVariant, pathOf} from "./navigation.js"
 import {button, element, whenChanged} from "./rendering.js"
 
 // `onGoTo(index)` shows a position of the line; `onExplored(count)` goes back to
-// the position after that many tried moves. The rendered `startFen` is the start
-// position of the opening.
-export function createMoveList(container, {onGoTo, onExplored}) {
+// the position after that many tried moves. Each move carries its category once
+// `categories`, a memory of move_categories.js, knows it. The rendered `startFen` is
+// the start position of the opening.
+export function createMoveList(container, {categories, onGoTo, onExplored}) {
+    const mark = createMoveMarks(container, categories)
+    const actions = {mark, onGoTo, onExplored}
+
     return whenChanged((repertoire, place, startFen) => {
         if (place.outside !== undefined) {
-            container.replaceChildren(...outsideLine(place, startFen, onGoTo, onExplored))
+            container.replaceChildren(...outsideLine(place, startFen, actions))
             return
         }
         const variant = findVariant(repertoire, place.variantId)
         if (variant === null) {
-            container.replaceChildren(...triedMoves(place, startFen, onExplored))
+            container.replaceChildren(...triedMoves(place, startFen, actions))
             return
         }
         const heading = element("h2", "", `${variant.name} `,
@@ -36,17 +41,19 @@ export function createMoveList(container, {onGoTo, onExplored}) {
         const opening = formatLine(INITIAL_FEN, repertoire.opening_moves.map((move) => move.san))
         const start = button("move", opening, () => onGoTo(0))
         start.title = "Pozycja wyjściowa debiutu"
+        // It stands for the opening's moves, so it carries the category of the last one.
+        mark(start, pathOf({...place, index: 0, explored: []}), opening)
         const moves = place.line.slice(1).map((entry, previous) => {
             const index = previous + 1
             const before = place.line[previous].fen
-            const mark = mistake !== null && index === mistake.ply + 1 ? "?" : ""
-            const move = moveButton("move", before, entry.move.san + mark, () => onGoTo(index))
+            const suffix = mistake !== null && index === mistake.ply + 1 ? "?" : ""
+            const move = lineMove(place, index, "move", entry.move.san + suffix, actions)
             move.classList.toggle("own", sideToMove(before) === repertoire.color)
             move.classList.toggle("off-line", mistake !== null && index > mistake.ply)
             return {before, move: markCurrent(move, !onTried && place.index === index)}
         })
         parts.push(scoreSheet(markCurrent(start, !onTried && place.index === 0), moves),
-            ...triedMoves(place, startFen, onExplored))
+            ...triedMoves(place, startFen, actions))
 
         const atTarget = place.mistake === null && !onTried
             && place.index === place.line.length - 1
@@ -58,24 +65,25 @@ export function createMoveList(container, {onGoTo, onExplored}) {
 }
 
 // A line from outside the repertoire: one of Claude's or a saved one.
-function outsideLine(place, startFen, onGoTo, onExplored) {
+function outsideLine(place, startFen, actions) {
+    const {onGoTo} = actions
     const onTried = place.explored.length > 0
     const start = button("move", "Początek linii", () => onGoTo(0))
     const moves = place.line.slice(1).map((entry, previous) => {
         const index = previous + 1
         const before = place.line[previous].fen
-        const move = moveButton("move off-line", before, entry.move.san, () => onGoTo(index))
+        const move = lineMove(place, index, "move off-line", entry.move.san, actions)
         return {before, move: markCurrent(move, !onTried && place.index === index)}
     })
     return [
         element("h2", "", place.outside.title),
         element("p", "notice", place.outside.caption),
         scoreSheet(markCurrent(start, !onTried && place.index === 0), moves),
-        ...triedMoves(place, startFen, onExplored),
+        ...triedMoves(place, startFen, actions),
     ]
 }
 
-function triedMoves(place, startFen, onExplored) {
+function triedMoves(place, startFen, {mark, onExplored}) {
     if (place.explored.length === 0) {
         return []
     }
@@ -84,6 +92,8 @@ function triedMoves(place, startFen, onExplored) {
         const before = from
         const move = moveButton("move off-line", before, entry.move.san,
             () => onExplored(index + 1))
+        const explored = place.explored.slice(0, index + 1)
+        mark(move, pathOf({...place, explored}), numberedMove(before, entry.move.san))
         from = entry.fen
         return {before, move: markCurrent(move, index === place.explored.length - 1)}
     })
@@ -99,6 +109,14 @@ function describeLineStart(place, startFen) {
         return "pozycji wyjściowej"
     }
     return place.outside === undefined ? "pokazanej pozycji" : place.outside.start
+}
+
+// The move of the followed line that leads to its position `index`, shown as `san`.
+function lineMove(place, index, className, san, {mark, onGoTo}) {
+    const before = place.line[index - 1].fen
+    const move = moveButton(className, before, san, () => onGoTo(index))
+    mark(move, pathOf({...place, index, explored: []}), numberedMove(before, san))
+    return move
 }
 
 // A move played in the position `before`. Its number stands in the row, so the name

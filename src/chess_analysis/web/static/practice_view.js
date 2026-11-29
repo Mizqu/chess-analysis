@@ -1,18 +1,22 @@
 // Practising a variant on a board of its own: the user plays their moves of the
 // main line and the server judges them. The page learns a move only when it has
 // been played, or as a hint after two mistakes. The engine stays out of sight until
-// the exercise is over; then its moves can be walked through with the analysis.
+// the exercise is over; then its moves can be walked through with the analysis and
+// their categories.
 
 import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
 import {INITIAL_FEN, formatLine, numberedMove} from "./formatting.js"
+import {categoryLegend, createMoveMarks} from "./move_categories.js"
 import {button, element} from "./rendering.js"
 
 // The `section` replaces the `study` part of the page while practising, `settings`
-// are those of engine_settings.js, and `savedLines` records the moves that the
-// exercise accepts. `onProgress(openingId, variantId, progress)` receives what was
-// saved about a finished session.
-export function createPracticeView(section, {study, settings, savedLines, onProgress}) {
+// are those of engine_settings.js, `categories` is a memory of move_categories.js,
+// and `savedLines` records the moves that the exercise accepts.
+// `onProgress(openingId, variantId, progress)` receives what was saved about a
+// finished session.
+export function createPracticeView(
+    section, {study, settings, categories, savedLines, onProgress}) {
     const part = (name) => section.querySelector(`[data-${name}]`)
     const variantName = part("variant")
     const status = part("status")
@@ -20,6 +24,9 @@ export function createPracticeView(section, {study, settings, savedLines, onProg
     const repeat = part("repeat")
     const draw = part("draw")
     const walk = part("walk")
+    const legend = part("legend")
+    legend.append(categoryLegend())
+    const mark = createMoveMarks(moves, categories)
     // Control of the walk -> the number of moves on the board after it, which may
     // lie outside the exercise.
     const steps = {
@@ -100,6 +107,7 @@ export function createPracticeView(section, {study, settings, savedLines, onProg
         draw.disabled = waiting
         const finished = session?.finished ?? false
         walk.hidden = !finished
+        legend.hidden = !finished
         if (session === null) {
             moves.replaceChildren()
             board.conceal()
@@ -116,12 +124,16 @@ export function createPracticeView(section, {study, settings, savedLines, onProg
         board.highlight(session?.hint?.uci ?? null)
     }
 
+    // The way to the position after `count` moves of the exercise.
+    function pathAfter(count) {
+        return {start: null, moves: session.moves.slice(0, count).map((move) => move.uci)}
+    }
+
     // The position of the walk with its analysis, and the moves with it marked.
     function showWalked() {
         const shown = shownMoves()
-        const played = session.moves.slice(0, shown)
-        board.show(session.color, played.at(-1)?.fen ?? INITIAL_FEN,
-            {start: null, moves: played.map((move) => move.uci)})
+        board.show(session.color, session.moves[shown - 1]?.fen ?? INITIAL_FEN,
+            pathAfter(shown))
         for (const control of walk.querySelectorAll("[data-step]")) {
             control.disabled = movesAfter(control.dataset.step) === shown
         }
@@ -132,7 +144,7 @@ export function createPracticeView(section, {study, settings, savedLines, onProg
                 // Black's move stands after White's, without the number.
                 const label = index % 2 === 0 ? numbered : move.san
                 const choice = button("", label, () => goTo(index + 1))
-                choice.setAttribute("aria-label", numbered)
+                mark(choice, pathAfter(index + 1), numbered)
                 if (index + 1 === shown) {
                     choice.setAttribute("aria-current", "step")
                 }
@@ -193,6 +205,7 @@ export function createPracticeView(section, {study, settings, savedLines, onProg
             row: section.querySelector(".board-row"),
             panel: part("analysis"),
             settings,
+            categories,
             legalMoves: () => (waiting || session === null ? [] : session.legal_moves),
             onMove: play,
         })

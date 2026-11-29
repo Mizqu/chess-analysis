@@ -6,6 +6,7 @@ import {
     PROMOTION_DIALOG_RESULT_TYPE,
     PromotionDialog,
 } from "./vendor/cm-chessboard/src/extensions/promotion-dialog/PromotionDialog.js"
+import {element} from "./rendering.js"
 
 const ORIENTATIONS = {white: COLOR.white, black: COLOR.black}
 // Short enough for the whole move, drawn to its end, to take less than 200 ms.
@@ -25,6 +26,10 @@ export function createBoard(container, {legalMoves, onMove}) {
         extensions: [{class: PromotionDialog}, {class: Markers, props: {autoMarkers: null}}],
     })
     let shown = null
+    // The badge on a square, in a place of its own over the board.
+    const corner = element("div", "square-badge")
+    corner.hidden = true
+    container.append(corner)
     // What still has to be drawn; positions that were passed by meanwhile are skipped.
     let pending = null
     let drawing = false
@@ -108,6 +113,23 @@ export function createBoard(container, {legalMoves, onMove}) {
 
         // Takes back a move that was made on the board but not in the shown position.
         restore: redraw,
+
+        // Puts `badge` at the corner of the square, e.g. "e4", of the shown position;
+        // a null square removes the badge.
+        badge(square, badge) {
+            corner.hidden = square === null
+            if (square === null) {
+                corner.replaceChildren()
+                return
+            }
+            const file = square.charCodeAt(0) - "a".charCodeAt(0)
+            const rank = Number(square[1]) - 1
+            const white = shown.orientation === "white"
+            // Counted from the left and from the top of the board.
+            corner.style.setProperty("--column", white ? file : 7 - file)
+            corner.style.setProperty("--row", white ? 7 - rank : rank)
+            corner.replaceChildren(badge)
+        },
 
         // Highlights the squares of a move in UCI; null removes the highlight.
         highlight(uci) {

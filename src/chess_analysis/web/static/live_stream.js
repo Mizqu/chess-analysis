@@ -17,7 +17,7 @@ export function createLiveStream(onState) {
     // `{url, source}` of the followed analysis, or null.
     let current = null
 
-    function open(url, retries) {
+    function open(url, onClassification, retries) {
         const stream = {url, source: new EventSource(url)}
         const opened = performance.now()
         let analysis = null
@@ -33,6 +33,11 @@ export function createLiveStream(onState) {
             analysis = JSON.parse(event.data)
             report({status: "analysing", analysis})
         })
+        stream.source.addEventListener("classification", (event) => {
+            if (current === stream) {
+                onClassification(JSON.parse(event.data))
+            }
+        })
         stream.source.addEventListener("done", (event) => {
             // Otherwise the browser would connect again and take the analysis back.
             stream.source.close()
@@ -43,7 +48,7 @@ export function createLiveStream(onState) {
                 report({status: "completed", analysis})
             } else if (current === stream && retries > 0
                 && performance.now() - opened < OVERTAKEN_MILLISECONDS) {
-                open(url, retries - 1)
+                open(url, onClassification, retries - 1)
             } else {
                 report({status: "superseded", analysis})
             }
@@ -60,8 +65,9 @@ export function createLiveStream(onState) {
 
     return {
         // Follows the analysis at `url`, or none for null. Closing the stream of an
-        // earlier one stops its search on the server.
-        follow(url) {
+        // earlier one stops its search on the server. `onClassification` receives the
+        // data of each `classification` event while this analysis is followed.
+        follow(url, onClassification) {
             if (url === (current?.url ?? null)) {
                 return
             }
@@ -69,7 +75,7 @@ export function createLiveStream(onState) {
             current = null
             if (url !== null) {
                 onState({status: "waiting"})
-                open(url, RETRIES)
+                open(url, onClassification, RETRIES)
             }
         },
     }
