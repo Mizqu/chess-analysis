@@ -26,12 +26,6 @@ Instalacja pobiera pakiety z PyPI. Po zmianie zależności w `pyproject.toml` po
 
 Stockfisha wymagają testy z markerem `engine` oraz uruchomienie aplikacji: plik musi istnieć pod ścieżką `engine.path` z `config.yaml`. Testy bez tego markera nie potrzebują Stockfisha, tokenu Lichess, logowania Claude ani sieci: testy asystenta używają zastępczego klienta Claude'a.
 
-## Wave check
-
-```
-python -m pytest -m "not engine"
-```
-
 ## Full check
 
 Wymaga Stockfisha.
