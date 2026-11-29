@@ -47,6 +47,35 @@
     max-height: 50vh;
 }
 
+/* Beside the study board in a low window the card is lower, so that the moves below
+   stay in view: the checkpoint stands beside the heading, and the list is lower. */
+@media (height < 900px) {
+    #saved-lines h2 {
+        float: left;
+        margin: 0 0.75rem 0 0;
+        line-height: 30px;
+    }
+
+    #saved-lines .checkpoint .actions {
+        justify-content: flex-end;
+    }
+
+    #saved-lines .checkpoint > p {
+        clear: left;
+    }
+
+    #saved-lines .saved-line-list {
+        max-height: 7rem;
+    }
+
+    /* What a recording says, and a "Mój ruch" that says more than the recommended
+       move, take room of their own. */
+    #saved-lines:has(.checkpoint-status:not(:empty)) .saved-line-list,
+    #saved-lines:has(~ #own-move [data-content] > :nth-child(3)) .saved-line-list {
+        max-height: 3.5rem;
+    }
+}
+
 .saved-line {
     padding: 6px 0;
     border-bottom: 1px solid var(--separator);
