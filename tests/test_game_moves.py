@@ -1,13 +1,17 @@
-"""The moves of a game, read from its PGN."""
+"""The moves of a collected game, read from its PGN."""
 
 import logging
 
 import pytest
 from repertoire_fakes import board_after
 
-from chess_analysis.game_collection.moves import main_line_moves
+from chess_analysis.game_analysis.game_moves import GameRecord, read_game
 
 HEADERS = '[Event "Live Chess"]\n[White "SomePlayer"]\n[Black "OtherPlayer"]\n\n'
+
+
+def moves(record: GameRecord) -> tuple:
+    return tuple(played.move for played in record.moves)
 
 
 @pytest.mark.parametrize(
@@ -23,16 +27,20 @@ HEADERS = '[Event "Live Chess"]\n[White "SomePlayer"]\n[Black "OtherPlayer"]\n\n
     ],
 )
 def test_the_moves_of_the_main_line_are_read(movetext, line):
-    assert main_line_moves(HEADERS + movetext) == tuple(board_after(line).move_stack)
+    record = read_game(HEADERS + movetext)
+
+    assert moves(record) == tuple(board_after(line).move_stack)
+    assert record.complete
 
 
 def test_an_empty_record_has_no_moves():
-    assert main_line_moves("") == ()
+    assert read_game("") == GameRecord(moves=(), complete=True)
 
 
 def test_an_unreadable_move_ends_the_line_without_naming_the_players(caplog):
     with caplog.at_level(logging.DEBUG):
-        moves = main_line_moves(HEADERS + "1. e4 c6 2. Ke5 d5 3. d4 *")
+        record = read_game(HEADERS + "1. e4 c6 2. Ke5 d5 3. d4 *")
 
-    assert moves == tuple(board_after("e4 c6").move_stack)
+    assert moves(record) == tuple(board_after("e4 c6").move_stack)
+    assert not record.complete
     assert "Player" not in caplog.text
