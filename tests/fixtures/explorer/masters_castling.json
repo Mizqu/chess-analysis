@@ -1,0 +1,123 @@
+{
+ "request": {
+  "url": "https://explorer.lichess.org/masters",
+  "params": {
+   "until": 2025,
+   "moves": 250,
+   "topGames": 0,
+   "fen": "rn1qkbnr/pp3ppp/4p3/2ppPb2/3P4/5N2/PPP1BPPP/RNBQK2R w KQkq - 0 6"
+  },
+  "authorized": true
+ },
+ "status": 200,
+ "content_type": "application/json",
+ "body": {
+  "white": 1206,
+  "draws": 2539,
+  "black": 546,
+  "moves": [
+   {
+    "uci": "c1e3",
+    "san": "Be3",
+    "averageRating": 2409,
+    "white": 828,
+    "draws": 2024,
+    "black": 323,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "e1h1",
+    "san": "O-O",
+    "averageRating": 2432,
+    "white": 261,
+    "draws": 322,
+    "black": 149,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "c2c3",
+    "san": "c3",
+    "averageRating": 2397,
+    "white": 100,
+    "draws": 169,
+    "black": 56,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "c2c4",
+    "san": "c4",
+    "averageRating": 2350,
+    "white": 13,
+    "draws": 18,
+    "black": 14,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b1c3",
+    "san": "Nc3",
+    "averageRating": 2324,
+    "white": 2,
+    "draws": 2,
+    "black": 0,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "d4c5",
+    "san": "dxc5",
+    "averageRating": 2342,
+    "white": 0,
+    "draws": 2,
+    "black": 2,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "a2a3",
+    "san": "a3",
+    "averageRating": 2598,
+    "white": 1,
+    "draws": 0,
+    "black": 1,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b1d2",
+    "san": "Nbd2",
+    "averageRating": 2342,
+    "white": 0,
+    "draws": 2,
+    "black": 0,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b2b3",
+    "san": "b3",
+    "averageRating": 2205,
+    "white": 0,
+    "draws": 0,
+    "black": 1,
+    "game": null,
+    "opening": null
+   },
+   {
+    "uci": "b1a3",
+    "san": "Na3",
+    "averageRating": 2383,
+    "white": 1,
+    "draws": 0,
+    "black": 0,
+    "game": null,
+    "opening": null
+   }
+  ],
+  "topGames": [],
+  "opening": null
+ }
+}

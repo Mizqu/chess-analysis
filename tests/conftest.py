@@ -54,6 +54,16 @@ def config_data(tmp_path: Path) -> dict:
             "min_move_games": 100,
             "min_position_games": 50,
         },
+        "classification": {
+            "good_max_loss": 0.05,
+            "inaccuracy_max_loss": 0.10,
+            "mistake_max_loss": 0.20,
+            "material_loss_points": 1,
+            "miss_material_gain": 3,
+            "material_horizon_plies": 6,
+            "min_depth": 14,
+            "book_min_games": 20,
+        },
         "openings": [
             {"id": "english", "name": "Partia angielska", "moves": ["c4"], "color": "white"},
             {"id": "caro-kann", "name": "Obrona Caro-Kann", "moves": ["e4", "c6"], "color": "black"},
