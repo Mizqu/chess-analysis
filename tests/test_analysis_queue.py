@@ -536,6 +536,115 @@ def test_a_build_holds_the_search_for_a_missing_variant_back(application, run):
     assert again.game(1).variant_key is None
 
 
+# 1. c4 e5 2. Nc3: only the position after the second move of White names a variant.
+NAMED_LATE = "1. c4 e5 2. Nc3 *"
+NAMED_LATE_POSITIONS = 4
+# The key of such a game by `repertoire.split_move`.
+KEY_BY_SPLIT = {1: "English Opening 1...e5", 2: "English Opening: Reversed Sicilian"}
+
+
+@pytest.fixture
+def run_split(run, config_data):
+    """A run of the application with a split move, whose explorer names those positions."""
+
+    def run_with(split_move: int) -> Application:
+        config_data["repertoire"]["split_move"] = split_move
+        application = run()
+        application.explorer.name("c4", "English Opening")
+        application.explorer.name("c4 e5 Nc3", KEY_BY_SPLIT[2])
+        application.explorer.add("c4", e5=100)
+        application.explorer.add("c4 e5", Nc3=100)
+        return application
+
+    return run_with
+
+
+def analysed_at(run_split, split_move: int) -> Application:
+    """Game 1, analysed with `split_move`; the application then stops."""
+    application = run_split(split_move)
+    application.add(collected(1, moves=NAMED_LATE))
+    application.queue.start()
+    application.answer(NAMED_LATE_POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    assert application.game(1).variant_key == KEY_BY_SPLIT[split_move]
+    application.close()
+    return application
+
+
+@pytest.mark.parametrize(("before", "after"), [(1, 2), (2, 1)])
+def test_a_start_with_another_split_move_names_the_analysed_games_again(
+    run_split, before, after
+):
+    stored = analysed_at(run_split, before).game(1)
+
+    again = run_split(after)
+    again.queue.start()
+
+    wait_for(lambda: again.game(1).variant_key == KEY_BY_SPLIT[after])
+    assert again.game(1).analysis == stored.analysis
+    assert again.processes.searches.empty()
+
+
+def test_a_start_with_the_same_split_move_names_nothing_again(run_split):
+    stored = analysed_at(run_split, 2).game(1)
+
+    again = run_split(2)
+    again.queue.start()
+    time.sleep(QUIET_SECONDS)
+
+    assert again.asked == []
+    assert again.game(1) == stored
+
+
+def test_a_key_of_another_split_move_goes_before_the_queued_games(run_split):
+    analysed_at(run_split, 1)
+    again = run_split(2)
+    again.add(collected(2))
+
+    again.queue.start()
+    again.processes.next_search()
+
+    assert again.game(1).variant_key == KEY_BY_SPLIT[2]
+
+
+def test_a_key_of_another_split_move_is_dropped_when_the_explorer_fails(run_split):
+    analysed_at(run_split, 1)
+    again = run_split(2)
+    again.explorer.offline = True
+
+    again.queue.start()
+    wait_for(lambda: again.asked)
+    time.sleep(QUIET_SECONDS)
+    again.queue.wake()
+    time.sleep(QUIET_SECONDS)
+
+    # Asked once in this run; the old key is not counted meanwhile.
+    assert again.asked == ["players"]
+    assert again.game(1).variant_key is None
+    assert again.game(1).analysis.state == "ready"
+    again.close()
+    later = run_split(2)
+    later.queue.start()
+    wait_for(lambda: later.game(1).variant_key == KEY_BY_SPLIT[2])
+
+
+def test_a_new_analysis_that_cannot_name_a_game_leaves_no_key_of_another_split_move(
+    run_split,
+):
+    analysed_at(run_split, 1)
+    # Asked to be analysed again, and stopped before that happens.
+    stopped = run_split(1)
+    stopped.queue.reanalyse(stopped.game(1).uuid)
+    stopped.close()
+
+    again = run_split(2)
+    again.explorer.offline = True
+    again.queue.start()
+    wait_for(lambda: again.state(1) == "ready")
+
+    assert again.game(1).variant_key is None
+
+
 def test_a_requested_analysis_goes_before_the_queued_games(application):
     application.add(collected(1))
     application.queue.start()

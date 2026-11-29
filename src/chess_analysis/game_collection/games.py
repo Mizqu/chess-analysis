@@ -69,6 +69,8 @@ class Game(GameSummary):
     pgn: str
     # The key of the variant of a game of an opening; null while it is not known.
     variant_key: str | None = None
+    # The `repertoire.split_move` up to which positions gave the key; null without one.
+    variant_split_move: int | None = None
     # Null until an analysis of the game has ended.
     analysis: GameAnalysis | None = None
 

@@ -147,7 +147,7 @@ Ostatnio wybrana liczba linii i głębokość (w tym "bez limitu") zapisują si�
    - ruch użytkownika w pozycji repertuaru inny niż ruch repertuaru (spec nauki 4.1, 4.5): "Zszedłeś z repertuaru: zagrałeś X, repertuar Y";
    - ruch przeciwnika z pozycji repertuaru prowadzący poza pozycje repertuaru: "Przeciwnik zszedł z repertuaru"; gdy ten ruch jest na liście błędów przeciwnika wariantu, pokazana jest linia karząca, w przeciwnym razie najlepsza odpowiedź z analizy partii;
    - gdy partia nie opuszcza repertuaru do końca jego linii: "Zgodnie z repertuarem do ruchu N".
-5. **Wariant partii:** klucz wariantu (spec nauki 4.2 pkt 3-4) liczony z pozycji partii do ruchu `repertoire.split_move`, z nazwami z explorera (cache, a brakujące pozycje są pobierane). Używany przez katalog (4.13).
+5. **Wariant partii:** klucz wariantu (spec nauki 4.2 pkt 3-4) liczony z pozycji partii do ruchu `repertoire.split_move`, z nazwami z explorera (cache, a brakujące pozycje są pobierane). Używany przez katalog (4.13). Z kluczem zapisuje się `split_move`, z którym powstał. Po zmianie `repertoire.split_move` aplikacja przy starcie usuwa klucze policzone z inną wartością i liczy je od nowa, przed analizą partii z kolejki, bez **Analizuj ponownie** i bez powtarzania analizy silnika. Partia bez nowego klucza (jeszcze niepoliczonego albo przy błędzie explorera) nie liczy się w katalogu ani w przebudowie; po błędzie aplikacja szuka klucza ponownie po następnym uruchomieniu.
 6. Zmiana repertuaru (przebudowa) przelicza zejście z repertuaru przy następnym otwarciu partii; analiza silnika się nie powtarza.
 
 ### 4.10 Lista partii
@@ -255,7 +255,7 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 
 | Plik | Zawartość |
 |---|---|
-| `games/RRRR-MM.json` | partie miesiąca: `uuid`, `url`, `end_time`, `time_class`, `time_control`, `rated`, gracze (`username`, `rating`, `result`), kolor użytkownika, wynik dla użytkownika, PGN, debiut, klucz wariantu, analiza (stan, głębokość, ruchy z kategorią, stratą i zegarem, oceny pozycji, `book_unknown`) |
+| `games/RRRR-MM.json` | partie miesiąca: `uuid`, `url`, `end_time`, `time_class`, `time_control`, `rated`, gracze (`username`, `rating`, `result`), kolor użytkownika, wynik dla użytkownika, PGN, debiut, klucz wariantu i `split_move`, z którym powstał, analiza (stan, głębokość, ruchy z kategorią, stratą i zegarem, oceny pozycji, `book_unknown`) |
 | `games/sync.json` | ETag i czas ostatniego sprawdzenia każdego miesiąca, ostatni wynik |
 | `saved-lines.json` | zapisane linie (4.6) |
 | `settings.json` | ostatnie ustawienia silnika (4.7) |
