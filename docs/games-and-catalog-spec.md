@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -282,7 +282,7 @@ Nowe i zmienione klucze `config.yaml` (kod nie ma wartości domyślnych):
 | `chess_com.username` | `Test-Player` | użytkownik |
 | `chess_com.user_agent` | ogólna nazwa narzędzia (bez danych osobowych; użytkownik może dopisać kontakt) | użytkownik |
 | `chess_com.poll_seconds` | 20 | użytkownik |
-| `chess_com.idle_poll_seconds` | 300 | użytkownik |
+| `chess_com.idle_poll_seconds` | 60 | użytkownik |
 | `chess_com.idle_after_minutes` | 30 | użytkownik |
 | `games.analysis_depth` | 16 | użytkownik |
 | `catalog.position_move` | 8 | użytkownik (musi być między `repertoire.min_move` a `repertoire.target_move`) |
