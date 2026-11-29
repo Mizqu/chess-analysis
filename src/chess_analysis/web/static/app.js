@@ -13,7 +13,9 @@ import {createOpeningList} from "./opening_list.js"
 import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own_move.js"
 import {createPositions} from "./positions.js"
 import {createPracticeView} from "./practice_view.js"
+import {createSections} from "./sections.js"
 import {createStatisticsTable} from "./statistics_table.js"
+import {createTabs} from "./tabs.js"
 import {createVariantList} from "./variant_list.js"
 
 // How long to wait before asking again after the connection to a build was lost.
@@ -39,6 +41,9 @@ const followed = new Set()
 
 const section = (id) => document.getElementById(id)
 const statusLine = section("status")
+const sections = createSections(document)
+// What is listed beside the board: the moves, the mistakes or the statistics.
+const record = createTabs(section("record"))
 const positions = createPositions(render)
 const board = createBoard(section("board"), {
     legalMoves: () => positions.get(shownFen()).legalMoves,
@@ -55,7 +60,7 @@ const renderVariants = createVariantList(section("variants"), {
 })
 // Takes the place of the study page, which would give the moves away.
 const practice = createPracticeView(section("practice"), {
-    study: document.querySelector("main"),
+    study: section("study"),
     onProgress: (openingId, variantId, progress) => {
         const entry = opening(openingId)
         entry.practice = {...entry.practice, [variantId]: progress}
@@ -187,6 +192,8 @@ function playMove(move) {
 }
 
 function showLine(line) {
+    // The line's caption is above its moves.
+    record.show("moves-tab")
     navigate(navigation.claudePlace(state.place, line))
 }
 
@@ -340,7 +347,10 @@ document.addEventListener("keydown", (event) => {
     const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
     // In a field the arrows move the cursor or change the value.
     const inField = event.target.matches("input:not([type=checkbox]), select, textarea")
-    const ignored = modified || inField || practice.active()
+    // The moves belong to the board of the study page, which another section or the
+    // practice view takes off the screen.
+    const hidden = sections.shown() !== "repertoire" || practice.active()
+    const ignored = modified || inField || hidden
     if (control === undefined || ignored || state.place === null) {
         return
     }

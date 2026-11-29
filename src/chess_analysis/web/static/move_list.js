@@ -36,18 +36,17 @@ export function createMoveList(container, {onGoTo, onExplored}) {
         const opening = formatLine(INITIAL_FEN, repertoire.opening_moves.map((move) => move.san))
         const start = button("move", opening, () => onGoTo(0))
         start.title = "Pozycja wyjściowa debiutu"
-        const moves = element("ol", "moves", item(start, !onTried && place.index === 0))
-        place.line.slice(1).forEach((entry, previous) => {
+        const moves = place.line.slice(1).map((entry, previous) => {
             const index = previous + 1
             const before = place.line[previous].fen
             const mark = mistake !== null && index === mistake.ply + 1 ? "?" : ""
-            const move = button("move", numberedMove(before, entry.move.san) + mark,
-                () => onGoTo(index))
+            const move = moveButton("move", before, entry.move.san + mark, () => onGoTo(index))
             move.classList.toggle("own", sideToMove(before) === repertoire.color)
             move.classList.toggle("off-line", mistake !== null && index > mistake.ply)
-            moves.append(item(move, !onTried && place.index === index))
+            return {before, move: markCurrent(move, !onTried && place.index === index)}
         })
-        parts.push(moves, ...triedMoves(place, startFen, onExplored))
+        parts.push(scoreSheet(markCurrent(start, !onTried && place.index === 0), moves),
+            ...triedMoves(place, startFen, onExplored))
 
         const atTarget = place.mistake === null && !onTried
             && place.index === place.line.length - 1
@@ -61,17 +60,16 @@ export function createMoveList(container, {onGoTo, onExplored}) {
 function claudeLine(place, startFen, onGoTo, onExplored) {
     const onTried = place.explored.length > 0
     const start = button("move", "Początek linii", () => onGoTo(0))
-    const moves = element("ol", "moves", item(start, !onTried && place.index === 0))
-    place.line.slice(1).forEach((entry, previous) => {
+    const moves = place.line.slice(1).map((entry, previous) => {
         const index = previous + 1
-        const move = button("move off-line",
-            numberedMove(place.line[previous].fen, entry.move.san), () => onGoTo(index))
-        moves.append(item(move, !onTried && place.index === index))
+        const before = place.line[previous].fen
+        const move = moveButton("move off-line", before, entry.move.san, () => onGoTo(index))
+        return {before, move: markCurrent(move, !onTried && place.index === index)}
     })
     return [
         element("h2", "", "Linia Claude'a"),
         element("p", "notice", place.claude.caption),
-        moves,
+        scoreSheet(markCurrent(start, !onTried && place.index === 0), moves),
         ...triedMoves(place, startFen, onExplored),
     ]
 }
@@ -82,15 +80,16 @@ function triedMoves(place, startFen, onExplored) {
     }
     let from = place.line[place.index].fen
     const moves = place.explored.map((entry, index) => {
-        const move = button("move off-line", numberedMove(from, entry.move.san),
+        const before = from
+        const move = moveButton("move off-line", before, entry.move.san,
             () => onExplored(index + 1))
         from = entry.fen
-        return item(move, index === place.explored.length - 1)
+        return {before, move: markCurrent(move, index === place.explored.length - 1)}
     })
     const base = place.index === 0
         ? `od ${describeLineStart(place, startFen)}`
         : `po ${numberedMove(place.line[place.index - 1].fen, place.line[place.index].move.san)}`
-    return [element("p", "muted", `Poza linią, ${base}:`), element("ol", "moves", ...moves)]
+    return [element("p", "muted", `Poza linią, ${base}:`), scoreSheet(null, moves)]
 }
 
 // What the first position of the followed line is, in the genitive.
@@ -101,9 +100,43 @@ function describeLineStart(place, startFen) {
     return place.claude === undefined ? "pokazanej pozycji" : "początku linii Claude'a"
 }
 
-function item(move, current) {
+// A move played in the position `before`. Its number stands in the row, so the name
+// of the button carries it for who cannot see the row.
+function moveButton(className, before, san, onClick) {
+    const move = button(className, san, onClick)
+    move.setAttribute("aria-label", numberedMove(before, san))
+    return move
+}
+
+function markCurrent(move, current) {
     if (current) {
         move.setAttribute("aria-current", "step")
     }
-    return element("li", "", move)
+    return move
+}
+
+// A score sheet: a row for every move number, with White's move beside Black's.
+// `start` is the button of the position before the moves, or null; each of `moves`
+// is `{before, move}`: the FEN it is played in and its button.
+function scoreSheet(start, moves) {
+    const rows = start === null ? [] : [element("li", "line-start", start)]
+    // The row that waits for Black's move.
+    let open = null
+    for (const {before, move} of moves) {
+        const white = sideToMove(before) === "white"
+        if (white || open === null) {
+            const number = element("span", "move-number", `${before.split(" ")[5]}.`)
+            number.setAttribute("aria-hidden", "true")
+            open = element("li", "", number)
+            if (!white) {
+                open.append(element("span", "no-move", "…"))
+            }
+            rows.push(open)
+        }
+        open.append(move)
+        if (!white) {
+            open = null
+        }
+    }
+    return element("ol", "moves", ...rows)
 }
