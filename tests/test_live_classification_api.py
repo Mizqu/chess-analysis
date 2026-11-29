@@ -532,7 +532,9 @@ def test_a_cached_book_move_is_judged_while_another_question_waits(
     [
         # 3. Qxf7+ gives the queen for a pawn.
         ("e2e4,e7e5,d1h5,b8c6,h5f7", "blunder"),
-        # 3. h3 leaves the queen on g5, which the knight can take.
+        # 3. h3 leaves the queen on g5, which the knight can take. Black's lines after
+        # it differ from run to run with several threads, some a pawn down at the cut,
+        # which is less than `material_loss_points`.
         ("e2e4,e7e5,g1f3,d8g5,h2h3", "miss"),
         # 1... c5 with enough games of masters.
         ("e2e4,c7c5", "book"),
