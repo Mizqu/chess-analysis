@@ -123,6 +123,10 @@ def create_app(
     chat = Assistant(
         config, engine, explorer, create_client=claude_client, keep_conversation=True
     )
+    # Apart from the chat, so that nothing of a game gets into the study of the openings.
+    game_chat = Assistant(
+        config, engine, explorer, create_client=claude_client, keep_conversation=True
+    )
     # Apart from the chat, so that an explanation depends on its variant alone.
     explainer = Assistant(
         config, engine, explorer, create_client=claude_client, keep_conversation=False
@@ -157,6 +161,7 @@ def create_app(
             # The assistants go first: their tools use the engine and the explorer.
             try:
                 await chat.close()
+                await game_chat.close()
                 await explainer.close()
                 await describer.close()
             finally:
@@ -184,7 +189,9 @@ def create_app(
     app.include_router(
         analysis_router(live_analysis, live_classification, config.engine)
     )
-    app.include_router(chat_router(chat, config.openings, repertoires))
+    app.include_router(
+        chat_router(chat, game_chat, config.openings, repertoires, games, game_analyses)
+    )
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)
     )

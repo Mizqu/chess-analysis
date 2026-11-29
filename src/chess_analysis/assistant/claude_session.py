@@ -39,7 +39,7 @@ from chess_analysis.assistant.failures import (
     silence,
     unexpected_permissions,
 )
-from chess_analysis.assistant.prompt import SYSTEM_PROMPT, StudyContext, question
+from chess_analysis.assistant.prompt import StudyContext, question
 from chess_analysis.assistant.tools import chess_tools, description_tool
 from chess_analysis.catalog.descriptions import RecordedContent
 from chess_analysis.config import Config
@@ -58,7 +58,8 @@ _log = logging.getLogger(__name__)
 
 
 class ClaudeSession:
-    """Gives one answer at a time over `engine` and `explorer`.
+    """Gives one answer at a time over `engine` and `explorer`, instructed by
+    `system_prompt`.
 
     `connect` comes first and `close` ends the process, also after a failed connect.
     """
@@ -70,6 +71,7 @@ class ClaudeSession:
         explorer: Explorer,
         create_client: Callable[[ClaudeAgentOptions], ClaudeSDKClient] | None,
         *,
+        system_prompt: str,
         records_descriptions: bool,
     ) -> None:
         remove_claude_environment()
@@ -82,7 +84,7 @@ class ClaudeSession:
             tools.append(description_tool(self._description_recorder))
         self._options = client_options(
             config.assistant.model,
-            SYSTEM_PROMPT,
+            system_prompt,
             [self._counted(chess_tool) for chess_tool in tools],
             work_dir,
         )

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from chess_com_substitute import USERNAME, ChessComSubstitute, archive_game
 from claude_agent_sdk import CLINotFoundError, ProcessError
 from claude_substitute import (
     CallTool,
@@ -30,6 +31,8 @@ from served_app import TIMEOUT_SECONDS, events_of, serve, wait_for  # noqa: F401
 
 from chess_analysis.assistant import claude_session
 from chess_analysis.config import load_config
+from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.app import create_app
 
@@ -51,6 +54,7 @@ def start(config_data, write_config):
     running: list[TestClient] = []
 
     def run(claude: ClaudeSubstitute, **options) -> TestClient:
+        options.setdefault("chess_com_transport", httpx.MockTransport(ChessComSubstitute()))
         app = create_app(
             load_config(write_config(config_data)), claude_client=claude, **options
         )
@@ -600,3 +604,204 @@ def test_a_question_left_while_it_waits_is_never_sent(serve):
         "trzecie",
     ]
     assert claude.clients[0].interrupts == 0
+
+
+AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+GAME_CONTEXT = CallTool("get_game_context", {})
+
+
+def game_id(number: int) -> str:
+    return archive_game(number)["uuid"]
+
+
+@pytest.fixture
+def games(config_data) -> None:
+    """Two games of the collection: 1.e4 e5 won as White, and 1.e4 c6 lost as Black.
+
+    Their stored analysis keeps the application from analysing them.
+    """
+    first = archive_game(1) | {"pgn": "1. e4 e5 *"}
+    second = archive_game(2, color="black", result="loss") | {"pgn": "1. e4 c6 *"}
+    analysis = {
+        "state": "ready",
+        "depth": 16,
+        "moves": [
+            {"uci": "e2e4", "category": "book", "loss": 0.0, "clock": None},
+            {"uci": "c7c6", "category": "blunder", "loss": 0.4, "clock": None},
+        ],
+        "positions": [{"cp": 0, "mate": None, "best": "e2e4"}] * 3,
+    }
+    # With the opening and the key that the application would give them.
+    belongs = [{}, {"opening_id": "caro-kann", "variant_key": "a", "variant_split_move": 5}]
+    selected = select_games([first, second], USERNAME).games
+    GameStore(Path(config_data["data_dir"])).add(
+        type(game).model_validate(game.model_dump() | {"analysis": analysis} | facts)
+        for game, facts in zip(selected, belongs, strict=True)
+    )
+
+
+def ask_about(client, number: int, **change) -> list[tuple[str, dict]]:
+    request = {"message": "Gdzie przegrałem tę partię?", "fen": AFTER_E4} | change
+    response = client.post("/api/chat", json=request | {"game_id": game_id(number)})
+    assert response.status_code == 200, response.text
+    return list(events_of(response.text.splitlines()))
+
+
+def test_a_question_about_a_game_carries_the_review_and_the_game_tool(start, games):
+    show = CallTool(
+        "show_line", {"fen": AFTER_E4, "moves": ["e5", "Nf3"], "caption": "Lepiej"}
+    )
+    claude = ClaudeSubstitute([init(), GAME_CONTEXT, show, *answer("Tu.")[1:]])
+
+    events = ask_about(start(claude), 2)
+
+    assert [name for name, _ in events] == ["board", "text", "done"]
+    assert [move["san"] for move in events[0][1]["moves"]] == ["e5", "Nf3"]
+    [prompt] = claude.prompts
+    assert prompt == (
+        "<kontekst_aplikacji>\n"
+        f"Wyświetlana pozycja (FEN): {AFTER_E4}\n"
+        "Na ruchu: czarne\n"
+        "Przegląd partii, w której użytkownik grał czarnymi\n"
+        "Debiut: Obrona Caro-Kann (ruchy wyjściowe: 1. e4 c6; użytkownik gra czarnymi)\n"
+        "</kontekst_aplikacji>\n"
+        "\n"
+        "Gdzie przegrałem tę partię?"
+    )
+    [(told, failed), _] = claude.clients[0].tool_results
+    assert not failed, told
+    told = json.loads(told)
+    assert [(move["move"], move["category"], move["loss"]) for move in told["moves"]] == [
+        ("1.e4", "book", 0.0),
+        ("1...c6", "blunder", 0.4),
+    ]
+    assert told["current"] == {"fen": AFTER_E4, "in_game": True, "ply": 1, "move": "1.e4"}
+    assert told["result"]["user"] == "loss"
+    # No repertoire is built here.
+    assert told["departure"] is None
+
+
+def test_a_conversation_about_a_game_has_the_instructions_for_it(start, games):
+    claude = ClaudeSubstitute(answer("Tak."), answer("Tak."))
+    client = start(claude)
+
+    ask(client)
+    ask_about(client, 1)
+
+    repertoire_client, game_client = claude.clients
+    game_prompt = game_client.options.system_prompt
+    assert game_prompt != repertoire_client.options.system_prompt
+    assert "po polsku" in game_prompt
+    assert "wyłącznie z narzędzi" in game_prompt
+    assert "get_game_context" in game_prompt
+    assert "show_line" in game_prompt
+    assert "get_game_context" not in repertoire_client.options.system_prompt
+    # The same tools in both: specification 4.12.
+    assert game_client.options.allowed_tools == repertoire_client.options.allowed_tools
+
+
+def test_nothing_of_a_game_gets_into_the_conversation_about_the_repertoire(start, games):
+    claude = ClaudeSubstitute(
+        answer("Raz."),
+        [init(), GAME_CONTEXT, *answer("Partia.")[1:]],
+        [init(), GAME_CONTEXT, *answer("Dwa.")[1:]],
+    )
+    client = start(claude)
+
+    ask(client)
+    ask_about(client, 1)
+    ask(client)
+
+    repertoire_client, game_client = claude.clients
+    assert [prompt.splitlines()[-1] for prompt in repertoire_client.prompts] == [
+        "Co tutaj grać?",
+        "Co tutaj grać?",
+    ]
+    assert not any("partii" in prompt for prompt in repertoire_client.prompts)
+    assert len(game_client.prompts) == 1
+    [(refusal, failed)] = repertoire_client.tool_results
+    assert failed
+    assert "nie dotyczy partii" in refusal
+
+
+def test_each_game_has_a_conversation_of_its_own(start, games):
+    claude = ClaudeSubstitute(answer("1"), answer("2"), answer("3"), answer("4"))
+    client = start(claude)
+
+    ask_about(client, 1)
+    ask_about(client, 1, fen=CARO_KANN)
+    assert len(claude.clients) == 1
+    ask_about(client, 2)
+    ask_about(client, 1)
+
+    assert [len(made.prompts) for made in claude.clients] == [2, 1, 1]
+    assert [made.disconnected for made in claude.clients] == [True, True, False]
+
+
+@pytest.mark.parametrize("about_game", [True, False])
+def test_a_new_conversation_ends_the_one_that_it_names(start, games, about_game):
+    claude = ClaudeSubstitute(answer("Raz."), answer("Dwa."))
+    client = start(claude)
+    ask(client)
+    ask_about(client, 1)
+
+    params = {"game_id": game_id(1)} if about_game else {}
+    response = client.delete("/api/chat", params=params)
+
+    assert response.status_code == 204
+    repertoire_client, game_client = claude.clients
+    assert game_client.disconnected == about_game
+    assert repertoire_client.disconnected != about_game
+
+
+def test_stopping_the_application_ends_both_conversations(config_data, write_config, games):
+    claude = ClaudeSubstitute(answer("Tak."), answer("Tak."))
+    app = create_app(
+        load_config(write_config(config_data)),
+        claude_client=claude,
+        chess_com_transport=httpx.MockTransport(ChessComSubstitute()),
+    )
+
+    with TestClient(app, base_url=OWN_ADDRESS) as client:
+        ask(client)
+        ask_about(client, 1)
+
+    assert [made.disconnected for made in claude.clients] == [True, True]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"game_id": "00000000-0000-4000-8000-000000000099"},
+        {"game_id": ""},
+        {"game_id": 1},
+        {"opening_id": "caro-kann"},
+        {"variant_id": "advance"},
+    ],
+    ids=["unknown", "empty", "not text", "with an opening", "with a variant"],
+)
+def test_a_bad_question_about_a_game_starts_no_conversation(start, games, change):
+    claude = ClaudeSubstitute()
+    request = {"message": "?", "fen": AFTER_E4, "game_id": game_id(1)} | change
+
+    response = start(claude).post("/api/chat", json=request)
+
+    assert response.status_code == 422
+    assert claude.clients == []
+
+
+def test_choices_that_cannot_be_read_stop_a_question_about_a_game(
+    start, games, config_data
+):
+    choices = Path(config_data["data_dir"]) / "choices" / "caro-kann.json"
+    choices.parent.mkdir(parents=True)
+    choices.write_text("not JSON", encoding="utf-8")
+    claude = ClaudeSubstitute()
+
+    response = start(claude).post(
+        "/api/chat", json={"message": "?", "fen": AFTER_E4, "game_id": game_id(2)}
+    )
+
+    assert response.status_code == 500
+    assert "caro-kann.json" in response.json()["detail"]
+    assert claude.clients == []
