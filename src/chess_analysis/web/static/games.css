@@ -1,0 +1,139 @@
+/* The section of games. Colours and shadows are variables of theme.css. */
+
+.games-page {
+    display: flex;
+    height: calc(100vh - var(--topbar-height));
+    min-height: 640px;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 22px 32px;
+    box-shadow: var(--shadow-stage);
+    overflow: auto;
+}
+
+.games-page > * {
+    width: 100%;
+    max-width: 1240px;
+    flex: none;
+}
+
+.games-page > h2 {
+    margin: 0;
+}
+
+.games-top {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: stretch;
+    gap: 14px;
+}
+
+#month-fetch,
+#game-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+#month-fetch label,
+#game-filters label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 13px;
+}
+
+#month-fetch input[type="number"] {
+    width: 5.5rem;
+}
+
+.games-page > .game-card {
+    display: flex;
+    min-height: 18rem;
+    flex: 1 1 0;
+    flex-direction: column;
+}
+
+#game-filters {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--ivory-line);
+}
+
+.game-count {
+    margin-left: auto;
+}
+
+.game-table {
+    min-height: 0;
+    flex: 1 1 0;
+    overflow: auto;
+}
+
+.game-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--ivory);
+}
+
+.game-table th,
+.game-table td {
+    padding: 6px 8px;
+}
+
+.game-table tbody tr:nth-child(even) {
+    background: var(--ivory-stripe);
+}
+
+.game-table .badge {
+    margin-left: 0;
+}
+
+.game-table .badge.won {
+    background: var(--badge-positive-background);
+    color: var(--badge-positive-text);
+}
+
+.game-table .badge.drawn {
+    background: var(--ivory-shade);
+    color: var(--ink);
+}
+
+.game-table .badge.lost {
+    background: var(--ivory-shade);
+    color: var(--text-error);
+}
+
+.game-date {
+    white-space: nowrap;
+}
+
+/* A column of counts, headed by the badge of its category. */
+.game-table .counted {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.counted .move-category {
+    margin-right: 5px;
+    vertical-align: middle;
+}
+
+/* A dot of the user's colour beside the colour in words. */
+.side-mark {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border: 1px solid var(--ink-soft);
+    border-radius: 50%;
+}
+
+.side-mark.white {
+    background: var(--result-white);
+}
+
+.side-mark.black {
+    background: var(--result-black);
+}

@@ -32,7 +32,7 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 
 ## Strona
 
-U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` i `Katalog` mają na razie tylko nagłówek. W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów. Układ działa od szerokości 1280 px.
+U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` to lista partii z chess.com (opis w [Zbiorze partii](#zbiór-partii)), a `Katalog` ma na razie tylko nagłówek. W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów. Układ działa od szerokości 1280 px.
 
 Wygląd to motyw „Klub szachowy”: wszystkie kolory, cienie, tekstury i czcionkę definiują zmienne CSS w `src/chess_analysis/web/static/theme.css`, a pozostałe arkusze tylko z nich korzystają (pilnują tego testy, razem z kontrastem tekstu WCAG AA). Drugi motyw to drugi zestaw wartości. Symbole i kolory kategorii ruchów to klasy `move-category` z `move_categories.css`.
 
@@ -178,6 +178,8 @@ Aplikacja zbiera partie konta `chess_com.username` z publicznego API chess.com (
 - Sprawdzenie wysyła `If-None-Match`, więc niezmieniony miesiąc kosztuje odpowiedź 304. Zapytania idą po jednym; po statusie 429 przez 60 s nic nie jest wysyłane.
 - Do zbioru trafiają partie z `rules = chess` rozpoczęte od zwykłej pozycji; partie się nie powtarzają (klucz `uuid`) i nie znikają.
 - Wcześniejsze miesiące, także te z przerwy w działaniu aplikacji, dociąga `POST /api/games/months`.
+
+Sekcja `Partie` pokazuje te partie od najnowszej: datę, przeciwnika z rankingiem, kolor i wynik użytkownika, tempo, debiut z konfiguracji albo „poza repertuarem”, liczbę przeoczeń, błędów i poważnych błędów użytkownika (po gotowej analizie) oraz stan analizy: w kolejce (także partia, o której analizie aplikacja nic nie mówi), w toku, gotowa, błąd albo bez analizy. Filtry tempa, koloru, wyniku i debiutu się łączą. Nad listą stoi stan synchronizacji (ostatnie sprawdzenie, wynik, następne sprawdzenie) z informacją o opóźnieniu chess.com, `Odśwież teraz` oraz `Pobierz miesiąc`. Dopóki sekcja jest na ekranie, strona słucha `GET /api/games/events`: nowe partie pojawiają się bez przeładowania, a po utracie połączenia strona łączy się ponownie i wczytuje listę jeszcze raz. Zdarzenie `analysis_progress` (`uuid`, `analysis_state`, `error_counts`) zmienia stan i liczniki w wierszu partii bez wczytywania listy. Strona nie odpytuje serwera cyklicznie.
 
 | Żądanie | Działanie |
 |---|---|

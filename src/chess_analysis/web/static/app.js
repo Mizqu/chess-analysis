@@ -1,4 +1,5 @@
-// The study page: composes the opening list, the board and the panels around it.
+// The page: composes the study page (the opening list, the board and the panels
+// around it) and the other sections.
 
 import {createAnalysisPanel} from "./analysis_panel.js"
 import {requestJson} from "./api.js"
@@ -8,6 +9,7 @@ import {createChatPanel} from "./chat_panel.js"
 import {createExplanationPanel} from "./explanation_panel.js"
 import {INITIAL_FEN, positionKey, samePosition} from "./formatting.js"
 import {createMistakeList} from "./mistake_list.js"
+import {createGamesView} from "./games_view.js"
 import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
 import {createOpeningList} from "./opening_list.js"
@@ -48,6 +50,8 @@ const shownPaths = new Map()
 const section = (id) => document.getElementById(id)
 const statusLine = section("status")
 const sections = createSections(document)
+const games = createGamesView(document.querySelector('[data-section="games"]'))
+sections.follow((name) => games.show(name === "games"))
 // What is listed beside the board: the moves, the mistakes or the statistics.
 const record = createTabs(section("record"))
 const positions = createPositions(render)

@@ -1,0 +1,201 @@
+// The section of games: the synchronisation and the list with its filters, kept up
+// to date while the section shows.
+
+import {requestJson} from "./api.js"
+import {followGames} from "./game_events.js"
+import {createGameList, withProgress} from "./game_list.js"
+import {createSynchronizationPanel} from "./synchronization_panel.js"
+
+// New games can come many at a time; the list is loaded for them at most this often.
+const RELOAD_GAP_MILLISECONDS = 1000
+
+export function createGamesView(section) {
+    const part = (selector) => section.querySelector(selector)
+    const filters = part("#game-filters")
+    const count = part("[data-count]")
+    const note = part("[data-note]")
+    const table = part("table")
+    const renderList = createGameList(table.tBodies[0])
+    const synchronization = createSynchronizationPanel({
+        statusSection: part("#synchronization"),
+        monthForm: part("#month-fetch"),
+        monthResult: part("#month-result"),
+    })
+    // Id of a configured opening -> its name.
+    let openingNames = new Map()
+    let openingsRequested = false
+    // The games of the filters `listed`, or null before they are loaded.
+    let games = null
+    let listed = null
+    // Why the latest load of the list failed, or null.
+    let failure = null
+    // The request for the list that runs, whether games were added since it was made,
+    // and what has been told since then about the analysis of games, by their uuid.
+    let request = null
+    let addedSince = false
+    const progressSince = new Map()
+    let timer = null
+    let loadedAt = -RELOAD_GAP_MILLISECONDS
+    // Stops following the events; null while the section does not show.
+    let stopFollowing = null
+
+    // The chosen filters as the query of the list.
+    function chosenFilters() {
+        const chosen = [...new FormData(filters)].filter(([, value]) => value !== "")
+        return new URLSearchParams(chosen).toString()
+    }
+
+    function draw() {
+        let text = ""
+        if (failure !== null) {
+            text = `Nie udało się wczytać listy partii: ${failure}`
+        } else if (games === null) {
+            text = "Wczytywanie partii…"
+        } else if (games.length === 0) {
+            text = listed === ""
+                ? "W zbiorze nie ma jeszcze partii."
+                : "Żadna partia nie pasuje do filtrów."
+        }
+        note.textContent = text
+        note.hidden = text === ""
+        note.classList.toggle("error", failure !== null)
+        count.textContent = games === null ? "" : `Liczba partii: ${games.length}`
+        table.hidden = !games?.length
+        renderList(games ?? [], openingNames)
+    }
+
+    function cancelLoading() {
+        clearTimeout(timer)
+        timer = null
+        request?.abort()
+        request = null
+    }
+
+    // Loads the list now, in place of any load that waits or runs.
+    async function load() {
+        cancelLoading()
+        const own = new AbortController()
+        request = own
+        addedSince = false
+        progressSince.clear()
+        const wanted = chosenFilters()
+        try {
+            const answer = await requestJson(`/api/games?${wanted}`, {signal: own.signal})
+            if (request !== own) {
+                return
+            }
+            // The answer may be older than what an event has told meanwhile.
+            games = answer.games.map((game) => progressSince.has(game.uuid)
+                ? withProgress(game, progressSince.get(game.uuid))
+                : game)
+            listed = wanted
+            failure = null
+        } catch (error) {
+            if (request !== own) {
+                return
+            }
+            // Games of other filters would be taken for the answer to these.
+            if (wanted !== listed) {
+                games = null
+            }
+            failure = error.message
+        }
+        request = null
+        loadedAt = performance.now()
+        draw()
+        if (addedSince) {
+            refresh()
+        }
+    }
+
+    // Loads the list again soon: one load for all the games added until it starts.
+    function refresh() {
+        if (request !== null) {
+            addedSince = true
+        } else if (timer === null) {
+            const wait = loadedAt + RELOAD_GAP_MILLISECONDS - performance.now()
+            timer = setTimeout(load, Math.max(0, wait))
+        }
+    }
+
+    // An event about the analysis of a game says all that changes in its row, so the
+    // list is not loaded for it.
+    function showProgress(progress) {
+        if (request !== null) {
+            progressSince.set(progress.uuid, progress)
+        }
+        const index = games?.findIndex((game) => game.uuid === progress.uuid) ?? -1
+        if (index < 0) {
+            return
+        }
+        const changed = withProgress(games[index], progress)
+        if (changed !== games[index]) {
+            games = games.with(index, changed)
+            draw()
+        }
+    }
+
+    async function loadOpenings() {
+        if (openingsRequested) {
+            return
+        }
+        openingsRequested = true
+        try {
+            const {openings} = await requestJson("/api/openings")
+            openingNames = new Map(openings.map((opening) => [opening.id, opening.name]))
+        } catch {
+            // Asked again on the next connection.
+            openingsRequested = false
+            return
+        }
+        // Before the choice of the games of no opening, which closes the list.
+        const select = filters.elements.opening_id
+        const last = select.options[select.options.length - 1]
+        for (const [id, name] of openingNames) {
+            select.add(new Option(name, id), last)
+        }
+        draw()
+    }
+
+    function follow() {
+        synchronization.showConnection(true)
+        stopFollowing = followGames({
+            onConnected: () => {
+                synchronization.showConnection(true)
+                loadOpenings()
+                load()
+            },
+            onStatus: synchronization.showStatus,
+            onAdded: refresh,
+            onProgress: showProgress,
+            onLost: () => {
+                synchronization.showConnection(false)
+                // The list does not wait for the events to be shown the first time.
+                if (games === null && failure === null && request === null) {
+                    load()
+                }
+            },
+        })
+    }
+
+    filters.addEventListener("change", () => {
+        // Other games are read from the start of their list.
+        table.parentElement.scrollTop = 0
+        load()
+    })
+    filters.addEventListener("submit", (event) => event.preventDefault())
+    draw()
+
+    return {
+        // The events are followed only while the section is on the screen.
+        show(visible) {
+            if (visible && stopFollowing === null) {
+                follow()
+            } else if (!visible && stopFollowing !== null) {
+                stopFollowing()
+                stopFollowing = null
+                cancelLoading()
+            }
+        },
+    }
+}
