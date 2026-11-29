@@ -75,7 +75,7 @@ body {
 
 /* Ivory: the cards and Claude's messages, also on a dark surface. */
 .card,
-#chat .message:not(.user) {
+.chat .message:not(.user) {
     --text-soft: var(--ink-soft);
     --text-error: var(--error-on-light);
     --heading: var(--ink);
@@ -774,7 +774,7 @@ button.variant {
     margin-bottom: 6px;
 }
 
-#chat [data-messages] {
+.chat [data-messages] {
     display: flex;
     min-height: 0;
     flex: 0 1 auto;
@@ -783,8 +783,8 @@ button.variant {
     overflow-y: auto;
 }
 
-#chat .message,
-#chat [data-messages] > .error {
+.chat .message,
+.chat [data-messages] > .error {
     max-width: 94%;
     flex: none;
     padding: 4px 10px;
@@ -792,18 +792,18 @@ button.variant {
     font-size: 13px;
 }
 
-#chat .message:not(.user) {
+.chat .message:not(.user) {
     align-self: flex-start;
     border-bottom-left-radius: 3px;
 }
 
-#chat .message.user {
+.chat .message.user {
     align-self: flex-end;
     border-bottom-right-radius: 3px;
     background: var(--brass-tint);
 }
 
-#chat form {
+.chat form {
     display: flex;
     flex: none;
     flex-direction: column;
@@ -813,7 +813,7 @@ button.variant {
     border-top: 1px solid var(--separator);
 }
 
-#chat textarea {
+.chat textarea {
     width: 100%;
     font-size: 13px;
     resize: vertical;

@@ -146,12 +146,12 @@ createChatPanel(section("chat"), {
         ? null
         : {fen: shownFen(), opening_id: state.openingId, variant_id: state.place.variantId},
     // A line of an answer about another opening waits until the user asks for it.
-    onLine: (openingId, line) => {
+    onLine: ({opening_id: openingId}, line) => {
         if (openingId === state.openingId) {
             showLine(line)
         }
     },
-    onShowLine: async (openingId, line) => {
+    onShowLine: async ({opening_id: openingId}, line) => {
         if (openingId !== state.openingId) {
             await selectOpening(openingId)
         }
