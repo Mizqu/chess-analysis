@@ -95,6 +95,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `chess_com.poll_seconds` | odstęp w sekundach między sprawdzeniami bieżącego miesiąca (liczba całkowita od 1) |
 | `chess_com.idle_poll_seconds` | dłuższy odstęp w sekundach, gdy od dawna nie ma nowej partii (liczba całkowita od 1) |
 | `chess_com.idle_after_minutes` | po ilu minutach bez nowej partii obowiązuje dłuższy odstęp (liczba całkowita od 1) |
+| `games.analysis_depth` | głębokość analizy każdej pozycji zebranej partii (liczba całkowita od 1) |
 
 Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zmiennej środowiskowej `LICHESS_TOKEN` (token bez żadnych uprawnień, tworzony w ustawieniach konta Lichess). Bez tokenu aplikacja startuje i odpowiada z cache, a pytanie o nową pozycję kończy się komunikatem o tokenie.
 

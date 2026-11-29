@@ -1,6 +1,7 @@
 """The games of the collection and the filters of their list."""
 
 import logging
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
@@ -9,6 +10,8 @@ import chess
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from chess_analysis.chess_com import ArchiveGame
+from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts, GameAnalysis
+from chess_analysis.move_classification import Category
 
 TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
 Color = Literal["white", "black"]
@@ -54,11 +57,40 @@ class GameSummary(BaseModel):
     opening_id: str | None = None
 
 
+class ListedGame(GameSummary):
+    """An entry of the list of games, with how far its analysis is."""
+
+    analysis_state: AnalysisState
+    # Of the user's own moves; null unless the analysis is ready.
+    error_counts: ErrorCounts | None
+
+
 class Game(GameSummary):
     pgn: str
+    # The key of the variant of a game of an opening; null while it is not known.
+    variant_key: str | None = None
+    # Null until an analysis of the game has ended.
+    analysis: GameAnalysis | None = None
 
-    def summary(self) -> GameSummary:
-        return GameSummary.model_validate(self.model_dump(exclude={"pgn"}))
+    def summary(self) -> ListedGame:
+        """The game as the list shows it; one without a stored analysis counts as queued."""
+        return ListedGame(
+            **self.model_dump(include=set(GameSummary.model_fields)),
+            analysis_state="queued" if self.analysis is None else self.analysis.state,
+            error_counts=self._error_counts(),
+        )
+
+    def _error_counts(self) -> ErrorCounts | None:
+        if self.analysis is None or self.analysis.state != "ready":
+            return None
+        # White moves first: the games of the collection start from the initial position.
+        own = self.analysis.moves[0 if self.color == "white" else 1 :: 2]
+        made = Counter(move.category for move in own)
+        return ErrorCounts(
+            miss=made[Category.MISS],
+            mistake=made[Category.MISTAKE],
+            blunder=made[Category.BLUNDER],
+        )
 
 
 @dataclass(frozen=True)

@@ -1,14 +1,15 @@
 """Keep the games and the state of their synchronisation in the data directory.
 
 The games that ended in one month (UTC) share a file. The collection only grows:
-a stored game is never replaced, and a file that cannot be read is never written
-over. Every write replaces its file in one step.
+a stored game is never replaced by one from chess.com, only completed with what
+the application finds out about it, and a file that cannot be read is never
+written over. Every write replaces its file in one step.
 """
 
 import json
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -115,8 +116,7 @@ class GameStore:
         """
         by_file: dict[Path, list[Game]] = {}
         for game in sorted(games, key=lambda game: game.end_time):
-            month = Month.of(datetime.fromtimestamp(game.end_time, UTC))
-            by_file.setdefault(self._directory / f"{month}.json", []).append(game)
+            by_file.setdefault(self._file_of(game), []).append(game)
         added = []
         # Held from reading to writing, so that no change of a file is lost.
         with self._files:
@@ -129,12 +129,42 @@ class GameStore:
                         known.add(game.uuid)
                         new.append(game)
                 if new:
-                    self._write(
-                        path,
-                        _MonthFile(schema_version=_GAMES_SCHEMA_VERSION, games=stored + new),
-                    )
+                    self._write_month(path, stored + new)
                     added.extend(new)
         return added
+
+    def change(self, game: Game, change: Callable[[Game], Game]) -> Game | None:
+        """Replace the stored `game` with `change` of it and return the new one.
+
+        `change` receives the game as stored now. None when it is not stored.
+        Raises `DataFileError`.
+        """
+        path = self._file_of(game)
+        # Held from reading to writing, so that no game or change of the file is lost.
+        with self._files:
+            games = self._month(path)
+            for index, stored in enumerate(games):
+                if stored.uuid == game.uuid:
+                    games[index] = change(stored)
+                    if games[index] != stored:
+                        self._write_month(path, games)
+                    return games[index]
+        return None
+
+    def change_all(self, change: Callable[[Game], Game]) -> None:
+        """Replace every stored game with `change` of it, writing the files that differ.
+
+        A file that cannot be read or written is left as it is, with a log entry.
+        """
+        for path in self._month_files():
+            with self._files:
+                try:
+                    games = self._month(path)
+                    changed = [change(game) for game in games]
+                    if changed != games:
+                        self._write_month(path, changed)
+                except DataFileError as error:
+                    _log.warning("%s", error)
 
     def sync_state(self) -> SyncState:
         """The stored state; an unreadable file counts as none, and is replaced later."""
@@ -160,6 +190,13 @@ class GameStore:
 
     def _month_files(self) -> list[Path]:
         return sorted(self._directory.glob(_MONTH_FILES))
+
+    def _file_of(self, game: Game) -> Path:
+        month = Month.of(datetime.fromtimestamp(game.end_time, UTC))
+        return self._directory / f"{month}.json"
+
+    def _write_month(self, path: Path, games: list[Game]) -> None:
+        self._write(path, _MonthFile(schema_version=_GAMES_SCHEMA_VERSION, games=games))
 
     def _month(self, path: Path) -> list[Game]:
         """The games of a month file; none when there is no file. Raises `DataFileError`."""
