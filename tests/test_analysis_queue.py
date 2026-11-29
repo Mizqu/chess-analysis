@@ -51,7 +51,9 @@ class Application:
         self.feed = GameFeed()
         self.events = self.feed.subscribe()
         self.engine = Engine(config.engine, config.data_dir)
-        self.explorer = BothDatabases()
+        # The databases that the explorer was asked about, answered or not.
+        self.asked: list[str] = []
+        self.explorer = BothDatabases(self.asked)
         analyser = GameAnalyser(
             self.engine,
             self.explorer,
@@ -462,6 +464,76 @@ def test_a_new_analysis_without_the_explorer_keeps_the_known_variant(application
         lambda: application.state(1) == "ready" and application.game(1).analysis.book_unknown
     )
     assert application.game(1).variant_key == "Partia angielska 1...e5"
+
+
+def analysed_without_the_explorer(application) -> None:
+    """Game 1, analysed while the explorer did not answer; the application then stops."""
+    application.explorer.offline = True
+    application.add(collected(1, moves="1. c4 e5 *"))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    assert application.game(1).variant_key is None
+    application.close()
+
+
+def test_a_start_finds_the_variant_that_the_explorer_could_not_name(application, run):
+    analysed_without_the_explorer(application)
+    stored = application.game(1)
+
+    again = run()
+    again.queue.start()
+
+    wait_for(lambda: again.game(1).variant_key == "Partia angielska 1...e5")
+    assert again.game(1).analysis == stored.analysis
+    assert again.processes.searches.empty()
+
+
+def test_the_queued_games_go_before_a_missing_variant(application, run):
+    analysed_without_the_explorer(application)
+    again = run()
+    again.add(collected(2))
+
+    again.queue.start()
+    search = again.processes.next_search()
+    time.sleep(QUIET_SECONDS)
+    assert again.game(1).variant_key is None
+    answer(search)
+    again.answer(NEW_POSITIONS - 1)
+
+    wait_for(lambda: again.game(1).variant_key is not None)
+    assert again.state(2) == "ready"
+
+
+def test_a_variant_that_still_cannot_be_named_is_asked_for_once_a_start(application, run):
+    analysed_without_the_explorer(application)
+    again = run()
+    again.explorer.offline = True
+
+    again.queue.start()
+    wait_for(lambda: again.asked)
+    time.sleep(QUIET_SECONDS)
+    again.queue.wake()
+    time.sleep(QUIET_SECONDS)
+
+    assert again.asked == ["players"]
+    assert again.game(1).variant_key is None
+
+
+def test_a_build_holds_the_search_for_a_missing_variant_back(application, run):
+    analysed_without_the_explorer(application)
+    again = run()
+
+    with again.engine.holding_back_deferrable():
+        again.queue.start()
+        time.sleep(QUIET_SECONDS)
+        assert again.asked == []
+        started = time.monotonic()
+        again.queue.close()
+
+    assert time.monotonic() - started < 2
+    assert not [t for t in threading.enumerate() if t.name == "game-analysis"]
+    assert again.game(1).variant_key is None
 
 
 def test_a_requested_analysis_goes_before_the_queued_games(application):

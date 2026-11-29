@@ -7,6 +7,9 @@ at once. One that is too short to analyse is stored as skipped.
 An analysis that fails is stored as failed and tried again after a restart. One
 whose result cannot be stored counts as failed until then. Stopping the queue
 leaves the game in analysis as it was.
+
+An analysed game whose variant the explorer could not name has it looked for once
+after the next start, while no game waits for its analysis.
 """
 
 import logging
@@ -70,7 +73,11 @@ class AnalysisQueue:
         self._feed = feed
         self._analyser = analyser
         self._openings = openings
-        # Guards the four fields below, and the choice of the next game.
+        # Analysed games of an opening that lacked the key of their variant at the start.
+        self._unnamed: list[Game] = []
+        # Ends the wait for a build before the search for such a key.
+        self._naming = Abandonment()
+        # Guards the three fields below, and the choice of the next game.
         self._lock = threading.RLock()
         # The game in analysis, with what ends its analysis.
         self._running: tuple[str, Abandonment] | None = None
@@ -89,6 +96,7 @@ class AnalysisQueue:
 
     def close(self) -> None:
         self._stopping.set()
+        self._naming.abandon()
         with self._lock:
             if self._running is not None:
                 self._running[1].abandon()
@@ -164,7 +172,7 @@ class AnalysisQueue:
         while not self._stopping.is_set():
             # Cleared first, so that a game that arrives during the choice is not missed.
             self._wake.clear()
-            if not self._guarded(self._analyse_next):
+            if not (self._guarded(self._analyse_next) or self._guarded(self._name_next)):
                 self._wake.wait()
 
     def _guarded(self, work) -> bool:
@@ -185,6 +193,14 @@ class AnalysisQueue:
             return self.prepared(game)
 
         self._store.change_all(restored)
+        self._unnamed = [
+            game
+            for game in self._store.games()
+            if game.opening_id is not None
+            and game.variant_key is None
+            and game.analysis is not None
+            and game.analysis.state == "ready"
+        ]
 
     def _analyse_next(self) -> bool:
         """Analyse the next game of the queue; False when there is none."""
@@ -201,6 +217,32 @@ class AnalysisQueue:
                 self._running = None
         if not self._stopping.is_set():
             self._publish(self.listed(stored or game))
+        return True
+
+    def _name_next(self) -> bool:
+        """Look for the next missing variant key; False when none is left to look for."""
+        if self._stopping.is_set() or not self._unnamed:
+            return False
+        game = self._unnamed.pop(0)
+        try:
+            key = self._analyser.variant_key(game, self._naming)
+        except AnalysisAbandoned:
+            return False
+        except (UnreadableGame, EngineError) as error:
+            _log.warning("Nie ustalono wariantu partii %s: %s", game.uuid, error)
+            return True
+
+        def named(stored: Game) -> Game:
+            # An analysis that ran in the meantime has the newer key.
+            if stored.variant_key is not None or stored.opening_id != game.opening_id:
+                return stored
+            return stored.model_copy(update={"variant_key": key})
+
+        if key is not None:
+            try:
+                self._store.change(game, named)
+            except DataFileError as error:
+                _log.warning("%s", error)
         return True
 
     def _next_game(self) -> Game | None:

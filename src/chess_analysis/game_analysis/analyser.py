@@ -95,6 +95,17 @@ class GameAnalyser:
         analysis = self._judge(record, analyses, explorer)
         return AnalysedGame(analysis, self._variant_key(game, record, explorer))
 
+    def variant_key(self, game: Game, abandonment: Abandonment) -> str | None:
+        """The key of the variant of `game`, found without analysing it.
+
+        None for a game of no opening, and when the explorer cannot name its
+        positions. Raises `UnreadableGame`, `AnalysisAbandoned`, and `EngineError`
+        when the engine is closed. Blocks while a build holds deferrable analyses
+        back.
+        """
+        explorer = _ExplorerBetweenBuilds(self._explorer, self._engine, abandonment)
+        return self._variant_key(game, read_game(game.pgn), explorer)
+
     def _analyse_positions(
         self, record: GameRecord, abandonment: Abandonment, report: Report
     ) -> list[Analysis]:
