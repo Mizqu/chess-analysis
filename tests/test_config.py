@@ -14,7 +14,8 @@ AFTER_E4_C6 = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 # Every key of the specification, chapter 7.
 REQUIRED_KEYS = """
 server server.port data_dir
-engine engine.path engine.threads engine.hash_mb engine.build_depth
+engine engine.path engine.live engine.live.threads engine.live.hash_mb
+engine.background engine.background.threads engine.background.hash_mb engine.build_depth
 engine.analysis_depth engine.analysis_lines
 explorer explorer.url explorer.ratings explorer.speeds explorer.request_interval_seconds
 repertoire repertoire.variant_count repertoire.split_move repertoire.min_move
@@ -22,6 +23,11 @@ repertoire.target_move repertoire.min_branch_share repertoire.min_path_share
 repertoire.min_own_move_share
 repertoire.max_own_move_loss repertoire.min_mistake_share repertoire.opponent_mistake_loss
 repertoire.min_move_games repertoire.min_position_games
+catalog catalog.position_move
+classification classification.good_max_loss classification.inaccuracy_max_loss
+classification.mistake_max_loss classification.material_loss_points
+classification.miss_material_gain classification.material_horizon_plies
+classification.min_depth classification.book_min_games
 openings openings.0.id openings.0.name openings.0.moves openings.0.color
 assistant assistant.model
 chess_com chess_com.username chess_com.user_agent chess_com.poll_seconds
@@ -67,6 +73,16 @@ def test_repository_configuration_is_valid(config_data, write_config):
 
     assert config.server.port == 8765
     # The starting values of the specification, chapter 7.
+    assert config.classification.model_dump() == {
+        "good_max_loss": 0.05,
+        "inaccuracy_max_loss": 0.10,
+        "mistake_max_loss": 0.20,
+        "material_loss_points": 1,
+        "miss_material_gain": 3,
+        "material_horizon_plies": 6,
+        "min_depth": 14,
+        "book_min_games": 20,
+    }
     assert config.chess_com.username == "Test-Player"
     assert (
         config.chess_com.poll_seconds,
@@ -95,8 +111,12 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("server.port", 70000),
         ("data_dir", ""),
         ("data_dir", 5),
-        ("engine.threads", 1.5),
-        ("engine.hash_mb", 0),
+        ("engine.live", 4),
+        ("engine.live.threads", 1.5),
+        ("engine.live.threads", "4"),
+        ("engine.live.hash_mb", 0),
+        ("engine.background.threads", 0),
+        ("engine.background.hash_mb", "512"),
         ("engine.build_depth", True),
         ("engine.analysis_depth", 31),
         ("engine.analysis_lines", 11),
@@ -112,6 +132,17 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("repertoire.min_path_share", -0.01),
         ("repertoire.max_own_move_loss", "0.03"),
         ("repertoire.min_move_games", None),
+        ("catalog.position_move", 8.0),
+        ("catalog.position_move", "8"),
+        ("catalog.position_move", 0),
+        ("classification.good_max_loss", -0.05),
+        ("classification.inaccuracy_max_loss", "0.10"),
+        ("classification.mistake_max_loss", 1.5),
+        ("classification.material_loss_points", 0),
+        ("classification.miss_material_gain", 2.5),
+        ("classification.material_horizon_plies", 0),
+        ("classification.min_depth", 0),
+        ("classification.book_min_games", 0),
         ("openings", []),
         ("openings.0.id", "Partia angielska"),
         ("openings.0.name", ""),
@@ -162,6 +193,14 @@ def test_unknown_key_is_named(config_data, write_config):
     assert "  engine.thread: nieznany klucz" in rejection(write_config(config_data))
 
 
+@pytest.mark.parametrize("key", ["engine.threads", "engine.hash_mb"])
+def test_a_setting_of_a_single_engine_process_is_unknown(key, config_data, write_config):
+    container, last = locate(config_data, key)
+    container[last] = 4
+
+    assert f"  {key}: nieznany klucz" in rejection(write_config(config_data))
+
+
 def test_repeated_opening_id_is_rejected(config_data, write_config):
     config_data["openings"][1]["id"] = "english"
 
@@ -178,6 +217,40 @@ def test_minimum_line_longer_than_target_is_rejected(config_data, write_config):
 
     assert "  repertoire: " in message
     assert "min_move" in message
+
+
+@pytest.mark.parametrize("move", [6, 10], ids=["min_move", "target_move"])
+def test_the_catalog_position_may_be_at_either_end_of_the_main_lines(
+    move, config_data, write_config
+):
+    config_data["catalog"]["position_move"] = move
+
+    assert load_config(write_config(config_data)).catalog.position_move == move
+
+
+@pytest.mark.parametrize("move", [5, 11], ids=["before min_move", "after target_move"])
+def test_a_catalog_position_outside_the_main_lines_is_rejected(
+    move, config_data, write_config
+):
+    config_data["catalog"]["position_move"] = move
+
+    message = rejection(write_config(config_data))
+
+    assert "  catalog: " in message
+    assert "position_move" in message
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("good_max_loss", 0.11), ("mistake_max_loss", 0.09)],
+)
+def test_loss_thresholds_out_of_order_are_rejected(key, value, config_data, write_config):
+    config_data["classification"][key] = value
+
+    message = rejection(write_config(config_data))
+
+    assert "  classification: " in message
+    assert key in message
 
 
 def test_missing_engine_file_is_reported_with_its_path(tmp_path, config_data, write_config):

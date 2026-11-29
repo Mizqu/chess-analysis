@@ -45,8 +45,8 @@ def config_data(tmp_path: Path) -> dict:
         "data_dir": str(tmp_path / "data"),
         "engine": {
             "path": str(engine),
-            "threads": 8,
-            "hash_mb": 1024,
+            "live": {"threads": 4, "hash_mb": 512},
+            "background": {"threads": 4, "hash_mb": 512},
             "build_depth": 20,
             "analysis_depth": 20,
             "analysis_lines": 3,
@@ -70,6 +70,17 @@ def config_data(tmp_path: Path) -> dict:
             "opponent_mistake_loss": 0.05,
             "min_move_games": 100,
             "min_position_games": 50,
+        },
+        "catalog": {"position_move": 8},
+        "classification": {
+            "good_max_loss": 0.05,
+            "inaccuracy_max_loss": 0.10,
+            "mistake_max_loss": 0.20,
+            "material_loss_points": 1,
+            "miss_material_gain": 3,
+            "material_horizon_plies": 6,
+            "min_depth": 14,
+            "book_min_games": 20,
         },
         "openings": [
             {"id": "english", "name": "Partia angielska", "moves": ["c4"], "color": "white"},

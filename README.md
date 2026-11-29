@@ -2,7 +2,7 @@
 
 Lokalna aplikacja dla jednego użytkownika do nauki debiutów szachowych. Specyfikacja: [docs/opening-study-spec.md](docs/opening-study-spec.md), plan: [docs/opening-study-plan.md](docs/opening-study-plan.md).
 
-Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, ćwiczenie wariantów, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy pozycji (Stockfish), budowania repertuaru, ćwiczenia, eksportu PGN, czatu i wyjaśnień.
+Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i błędów przeciwnika, zmiana własnego ruchu, analiza pozycji, ćwiczenie wariantów, czat z Claude'em, wyjaśnienia wariantów, eksport PGN) oraz API pozycji (legalne ruchy i statystyki z Lichess Opening Explorer), analizy na żywo (Stockfish), budowania repertuaru, ćwiczenia, eksportu PGN, czatu i wyjaśnień.
 
 ## Wymagania
 
@@ -31,6 +31,10 @@ Potem otwórz `http://127.0.0.1:8765` (port z `server.port`). Aplikację zatrzym
 Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host` lub `Origin`.
 
 ## Strona
+
+U góry są sekcje `Repertuar`, `Partie` i `Katalog`; wybrana jest w adresie (`#repertoire`, `#games`, `#catalog`), więc odświeżenie strony do niej wraca. `Partie` i `Katalog` mają na razie tylko nagłówek. W Repertuarze po lewej są debiuty, warianty i czat, w środku szachownica, przyciski ruchów i plan wariantu, po prawej analiza, mój ruch oraz zakładki `Ruchy`, `Błędy przeciwnika` i `Co grają ludzie` z legendą kategorii ruchów. Układ działa od szerokości 1280 px.
+
+Wygląd to motyw „Klub szachowy”: wszystkie kolory, cienie, tekstury i czcionkę definiują zmienne CSS w `src/chess_analysis/web/static/theme.css`, a pozostałe arkusze tylko z nich korzystają (pilnują tego testy, razem z kontrastem tekstu WCAG AA). Drugi motyw to drugi zestaw wartości. Symbole i kolory kategorii ruchów to klasy `move-category` z `move_categories.css`.
 
 - **Debiuty:** `Zbuduj` buduje repertuar i pokazuje postęp; `Zbuduj ponownie` korzysta z cache, a `Odśwież dane` pobiera dane explorera od nowa. W trakcie budowania przyciski budowania i zmiany ruchu są wyłączone. Po nieudanym budowaniu zostaje poprzedni repertuar, a pod debiutem stoi przyczyna.
 - **Wariant:** ruchy przechodzi się przyciskami i strzałkami w lewo i w prawo; `Pozycja docelowa` prowadzi na koniec linii głównej. Błąd przeciwnika pokazuje na szachownicy ten ruch i linię karzącą.
@@ -61,9 +65,10 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `server.port` | port serwera (1-65535) |
 | `data_dir` | katalog na dane aplikacji |
 | `engine.path` | plik wykonywalny Stockfisha; musi istnieć |
-| `engine.threads`, `engine.hash_mb` | wątki i pamięć silnika |
+| `engine.live.threads`, `engine.live.hash_mb` | wątki i pamięć (MB) procesu na żywo, który analizuje wyświetlaną pozycję |
+| `engine.background.threads`, `engine.background.hash_mb` | wątki i pamięć (MB) procesu w tle: budowanie repertuaru i narzędzie analizy Claude'a |
 | `engine.build_depth` | głębokość analizy przy budowaniu repertuaru |
-| `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy pozycji |
+| `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy wyświetlanej pozycji |
 | `explorer.url` | adres Lichess Opening Explorer |
 | `explorer.ratings` | przedziały rankingowe Lichess: 0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500 |
 | `explorer.speeds` | tempa: `ultraBullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence` |
@@ -76,6 +81,13 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `repertoire.max_own_move_loss` | największa dopuszczalna strata własnego ruchu (0-1) |
 | `repertoire.min_mistake_share`, `repertoire.opponent_mistake_loss` | progi błędu przeciwnika: udział i strata (0-1) |
 | `repertoire.min_move_games`, `repertoire.min_position_games` | minimalna liczba partii dla ruchu i pozycji |
+| `catalog.position_move` | numer ruchu użytkownika, po którym linia główna daje pozycję katalogową; od `repertoire.min_move` do `repertoire.target_move` |
+| `classification.good_max_loss`, `classification.inaccuracy_max_loss`, `classification.mistake_max_loss` | największa strata (0-1) ruchu dobrego, niedokładności i błędu; muszą być niemalejące |
+| `classification.material_loss_points` | najmniejsza utrata materiału (w pionach), przy której duża strata jest poważnym błędem |
+| `classification.miss_material_gain` | najmniejszy niewykorzystany zysk materiału (w pionach), który daje przeoczenie |
+| `classification.material_horizon_plies` | liczba półruchów linii silnika, po której liczy się materiał (trwająca wymiana jest doliczana do końca) |
+| `classification.min_depth` | najmniejsza głębokość obu analiz przy klasyfikacji ruchu na szachownicy |
+| `classification.book_min_games` | najmniejsza liczba partii mistrzów, przy której ruch jest książkowy |
 | `openings` | lista debiutów: `id` (małe litery, cyfry, myślniki), `name`, `moves` (ruchy w SAN od pozycji początkowej), `color` (`white` lub `black`) |
 | `assistant.model` | model Claude'a |
 | `chess_com.username` | nazwa konta chess.com, którego partie trafiają do zbioru (litery, cyfry, `_`, `-`) |
@@ -88,17 +100,29 @@ Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zm
 
 ## Dane explorera
 
-Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają. Klucz wpisu obejmuje pozycję, `explorer.url`, `explorer.ratings` i `explorer.speeds`, więc po zmianie filtrów dane są pobierane od nowa. Zapytania idą po jednym; po statusie 429 aplikacja czeka 60 s i próbuje jeszcze raz.
+Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają. Klucz wpisu obejmuje pozycję, `explorer.url`, `explorer.ratings` i `explorer.speeds`, więc po zmianie filtrów dane są pobierane od nowa. Ruchy książkowe pochodzą z bazy partii mistrzów (`explorer.url` ze ścieżką `/masters`); jej wpisy leżą w tym samym katalogu i nie zależą od filtrów. Zapytania do obu baz idą po jednym, ze wspólnym odstępem i tym samym tokenem; po statusie 429 aplikacja czeka 60 s i próbuje jeszcze raz.
 
 `GET /api/positions?fen=<FEN>` zwraca legalne ruchy (z pozycją po każdym) i statystyki. Z parametrem `cached_only=true` odpowiada bez zapytania do explorera, a dla pozycji spoza cache `statistics` jest puste. Błąd explorera trafia do pola `error`, a legalne ruchy są zwracane mimo niego.
 
-## Analiza pozycji
+## Dwa procesy Stockfisha
 
-`POST /api/analysis` z polami `fen`, `depth` (8-30) i `lines` (1-10) zwraca linie Stockfisha, od najlepszej: ocenę z punktu widzenia białych (`cp` w setnych piona albo `mate`, liczbę ruchów do mata, ujemną, gdy matują czarne) oraz ruchy w UCI i SAN. Błędna pozycja daje 422, awaria silnika 503; następne żądanie uruchamia silnik ponownie. `GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji.
+Aplikacja uruchamia dwa procesy Stockfisha, każdy z własnymi wątkami i pamięcią. Proces na żywo obsługuje wyłącznie analizę wyświetlanej pozycji. Proces w tle obsługuje budowanie repertuaru i narzędzie `analyze_position` Claude'a, po jednej analizie naraz. Każdy proces startuje przy pierwszym użyciu, a po awarii uruchamia go ponownie następne użycie; awaria jednego nie zatrzymuje drugiego.
 
-Zerwanie żądania (zmiana pozycji na stronie) przerywa jego przeszukiwanie, a niedokończony wynik nie jest zapisywany. Silnik liczy jedną analizę naraz, więc w trakcie budowania repertuaru analiza czeka na swoją kolej; analizy budowania nie są przerywane.
+## Analiza na żywo
 
-Wyniki są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
+`GET /api/live?moves=<ruchy>&lines=<1-10>&depth=<0 lub 8-30>` analizuje coraz głębiej pozycję po ruchach `moves` od pozycji początkowej (UCI, rozdzielone przecinkami; bez ruchów pozycja początkowa) i odpowiada strumieniem zdarzeń SSE. `depth=0` to analiza bez limitu.
+
+| Zdarzenie | Dane |
+|---|---|
+| `analysis` | `fen`, `depth` (osiągnięta głębokość), `score` (ocena pierwszej linii), `lines` (od najlepszej: `score` i `moves` w UCI i SAN). Ocena jest z punktu widzenia białych: `cp` w setnych piona albo `mate`, liczba ruchów do mata, ujemna, gdy matują czarne |
+| `done` | `fen`, `reason` i `result`. `reason`: `completed` (osiągnięta żądana głębokość), `game_over` (brak legalnych ruchów; `result` to `1-0`, `0-1` albo `1/2-1/2`, poza tym `null`), `superseded` (przyszło nowsze żądanie) |
+| `error` | `message` dla użytkownika (awaria silnika); następne żądanie uruchamia proces ponownie |
+
+Liczy się tylko ostatnie żądanie: przerywa trwającą analizę, a poprzedni strumień kończy zdarzeniem `done` bez dalszych wyników. Przerywa ją też zamknięcie połączenia. Po `done` i `error` klient zamyka strumień (`EventSource` sam by go wznowił). Zdarzenia `analysis` przychodzą najwyżej 5 razy na sekundę, z rosnącą głębokością. Pozycja odwiedzona ponownie od startu aplikacji dostaje od razu ostatni najgłębszy wynik dla tej liczby linii, a analiza zaczyna się od nowa i kolejne wyniki przychodzą, gdy są głębsze. Analiza na żywo nie zapisuje cache na dysku. Błędny parametr i nielegalny ruch dają 422.
+
+`GET /api/analysis/defaults` zwraca wartości startowe `depth` i `lines` z konfiguracji.
+
+Wyniki analiz procesu w tle są zapisywane w `data_dir/cache/engine` i używane ponownie. Po zmianie wersji Stockfisha usuń ten katalog.
 
 ## Repertuar
 
@@ -137,7 +161,7 @@ Strumień kończy się jednym zdarzeniem `done` albo `error`. Wartości `kind`: 
 
 Rozmowa trwa do `DELETE /api/chat` albo zatrzymania aplikacji i nie jest zapisywana; po błędzie samej sesji (m.in. wygasłe logowanie) następna wiadomość zaczyna nową. Pytania są obsługiwane po jednym. Zamknięcie strumienia przez przeglądarkę przerywa odpowiedź, a rozmowa trwa dalej.
 
-Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i wariant z linią główną i błędami przeciwnika), `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica): bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
+Claude ma wyłącznie narzędzia `get_study_context` (wyświetlana pozycja i wariant z linią główną i błędami przeciwnika), `analyze_position` (Stockfish), `opening_statistics` (explorer) i `show_line` (szachownica), a przy [opisie katalogowym](#katalog-opisy-pozycji) dodatkowo `record_catalog_description`: bez plików, terminala, sieci, innych serwerów MCP i ustawień użytkownika. Działa na logowaniu zainstalowanego Claude Code, w pustym katalogu `data_dir/assistant`. Przed uruchomieniem Claude'a aplikacja usuwa ze swojego środowiska zmienne `ANTHROPIC_*` i `CLAUDE*` (poza `CLAUDE_CONFIG_DIR`), a bez logowania subskrypcją nie wysyła pytania. Korzystanie liczy się do limitów planu. Wersja `claude-agent-sdk` jest przypięta w `pyproject.toml`, bo zawarty w niej Claude Code egzekwuje te ograniczenia.
 
 ## Wyjaśnienia wariantów
 
@@ -165,6 +189,46 @@ Aplikacja zbiera partie konta `chess_com.username` z publicznego API chess.com (
 Stan synchronizacji (`sync`, `sync_status`): `checked_at`, `outcome` (`new_games`, `unchanged`, `error`; puste przed pierwszym sprawdzeniem), `added`, `message` i `next_check_at`. Błędy chess.com i brak sieci nie przeszkadzają reszcie aplikacji.
 
 Partie są zapisywane w `data_dir/games`: plik `RRRR-MM.json` z partiami zakończonymi w tym miesiącu (UTC) i `sync.json` z ETag-ami i ostatnim wynikiem. Pliku z partiami, którego nie można odczytać, aplikacja nie nadpisuje. Przy pliku z nieznaną `schema_version` nie startuje i podaje jego ścieżkę. Po zmianie `chess_com.username` partie poprzedniego konta zostają w zbiorze.
+
+## Katalog: opisy pozycji
+
+Pozycja katalogowa wariantu to pozycja linii głównej po ruchu użytkownika numer `catalog.position_move` (numer ruchu w partii), a w krótszej linii jej ostatnia pozycja. Opis katalogowy to motywy oraz silne i słabe figury obu kolorów w tej pozycji.
+
+| Żądanie | Działanie |
+|---|---|
+| `POST /api/catalog/{id}/variants/{variant_id}/description` z `{"regenerate": false}` | Claude pisze opis; odpowiedzią jest strumień zdarzeń czatu |
+| `PUT /api/catalog/{id}/variants/{variant_id}/description` z `{"motifs": [...], "pieces": [{"square": ..., "kind": ..., "note": ...}], "approved": false}` | zapis całej wersji użytkownika; odpowiada opisem: `motifs`, `pieces`, `state`, `outdated` |
+
+**Generowanie.** Każdy opis powstaje w osobnej rozmowie, w której Claude ma poza narzędziami czatu także `record_catalog_description` (`motifs`, `pieces`: `square`, `kind` = `strong` albo `weak`, `note`). Opis zapisuje wyłącznie to narzędzie, w całości; tekst odpowiedzi nie jest zapisywany. Narzędzie odrzuca puste listy i teksty, nieznane pola, nieistniejące lub powtórzone pole szachownicy i pole, na którym nic nie stoi, a Claude dostaje powód i może poprawić opis. Przerwany strumień niczego już nie zapisuje; opis zapisany przed przerwaniem lub błędem zostaje. Odpowiedź bez zapisanego opisu kończy się zdarzeniem `error` (`failed`, a `not_saved`, gdy poprawnego opisu nie dało się zapisać).
+
+Gdy wariant ma już opis, `false` nie pyta Claude'a: opis wygenerowany daje samo `done`, a zmieniony lub zatwierdzony 409. `true` zastępuje zapisany opis, także zmieniony i zatwierdzony (to potwierdzenie użytkownika). Zmiana zrobiona w trakcie generowania zostaje, a strumień kończy się błędem `not_saved`.
+
+**Zmiany użytkownika.** `state` to `generated` (od Claude'a), `edited` (zmieniony) albo `approved` (`approved: true`); zapis bez zmian i bez zatwierdzenia zostawia `generated`. Komentarz figury może być pusty, motyw nie. Błędne pole daje 422, a wariant bez opisu 404. Nieznany albo niezbudowany debiut i nieznany wariant dają 404 przy obu żądaniach.
+
+Opisy są zapisywane w `data_dir/catalog`, osobno dla każdego debiutu, razem z pozycją, której dotyczą. Gdy przebudowa zmieni pozycję katalogową, opis zostaje przy tamtej pozycji z `outdated: true` (figury są sprawdzane względem niej) aż do nowego generowania. Plik, którego nie można odczytać, nie jest nadpisywany (500), a plik z nieznaną `schema_version` zatrzymuje start aplikacji z jego nazwą.
+
+## Zapisane linie
+
+Linia to ruchy od pozycji checkpointu. Należy do kontekstu, w którym powstała: debiutu (`{"opening_id": ...}`) albo partii (`{"game_id": ...}`).
+
+| Żądanie | Działanie |
+|---|---|
+| `GET /api/saved-lines?opening_id=...` albo `?game_id=...` | linie kontekstu (`lines`): gwiazdkowane na górze, potem od najnowszej; potrzebny jest dokładnie jeden z parametrów, nieznany debiut daje 404 |
+| `POST /api/saved-lines` z `{"context": ..., "path": [...], "moves": [...]}` | nowa linia (201); `path` to ruchy UCI od pozycji początkowej partii do checkpointu, `moves` ruchy po nim (co najmniej jeden) |
+| `PATCH /api/saved-lines/{id}` z dowolnymi z `moves`, `name`, `note`, `starred` | zmiana podanych pól; `moves` zastępuje wszystkie ruchy po checkpoincie, a puste `name` przywraca nazwę domyślną |
+| `DELETE /api/saved-lines/{id}` | usunięcie (204) |
+
+Linia w odpowiedzi ma `id`, `context`, `path` i `moves` (każdy ruch z `uci`, `san` i `fen` po nim), `fen` pozycji checkpointu, `name`, `note`, `starred` i `created_at`. Nazwa domyślna to trzy pierwsze ruchy linii w SAN z numerami (`1...e5 2.Nc3 Nf6…`). Nielegalny ruch, linia bez ruchów i nieznany debiut w `context` dają 422, nieznana linia 404. Serwer zapisuje to, co dostał ostatnio, więc zmiany ruchów jednej linii wysyła się po kolei.
+
+Kontekst partii obejmuje linie tej partii. Kontekst debiutu obejmuje linie debiutu oraz te linie partii, których pozycja checkpointu (pierwsze cztery pola FEN) leży na linii głównej wariantu zbudowanego repertuaru albo ma w tym debiucie zapisany wybór użytkownika.
+
+Linie są zapisywane w `data_dir/saved-lines.json`.
+
+## Ustawienia silnika
+
+`GET /api/settings/engine` zwraca ostatnio wybraną liczbę linii `lines` (1-10) i głębokość `depth` (8-30 albo 0, czyli bez limitu), a `PUT /api/settings/engine` z oboma polami je zapisuje w `data_dir/settings.json`. Przed pierwszym zapisem obowiązują `engine.analysis_lines` i `engine.analysis_depth`.
+
+Gdy `saved-lines.json` albo `settings.json` ma nieznaną `schema_version`, aplikacja nie startuje i podaje plik.
 
 ## Testy
 

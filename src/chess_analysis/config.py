@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -86,10 +87,19 @@ class ServerConfig(_Section):
     port: Annotated[int, Field(ge=1, le=65535)]
 
 
-class EngineConfig(_Section):
-    path: Annotated[LocalPath, AfterValidator(_require_file)]
+class EngineProcessConfig(_Section):
+    """What one Stockfish process may use."""
+
     threads: PositiveInt
     hash_mb: PositiveInt
+
+
+class EngineConfig(_Section):
+    path: Annotated[LocalPath, AfterValidator(_require_file)]
+    # The process that analyses the position on display.
+    live: EngineProcessConfig
+    # The process behind every other analysis.
+    background: EngineProcessConfig
     build_depth: PositiveInt
     analysis_depth: AnalysisDepth
     analysis_lines: AnalysisLineCount
@@ -120,6 +130,30 @@ class RepertoireConfig(_Section):
     def _line_lengths_are_ordered(self) -> "RepertoireConfig":
         if self.min_move > self.target_move:
             raise ValueError("min_move nie może być większe niż target_move")
+        return self
+
+
+class CatalogConfig(_Section):
+    # The number of the user's move after which a main line shows the catalog position.
+    position_move: PositiveInt
+
+
+class ClassificationConfig(_Section):
+    good_max_loss: Share
+    inaccuracy_max_loss: Share
+    mistake_max_loss: Share
+    material_loss_points: PositiveInt
+    miss_material_gain: PositiveInt
+    material_horizon_plies: PositiveInt
+    min_depth: PositiveInt
+    book_min_games: PositiveInt
+
+    @model_validator(mode="after")
+    def _loss_thresholds_are_ordered(self) -> "ClassificationConfig":
+        if not self.good_max_loss <= self.inaccuracy_max_loss <= self.mistake_max_loss:
+            raise ValueError(
+                "progi muszą spełniać good_max_loss <= inaccuracy_max_loss <= mistake_max_loss"
+            )
         return self
 
 
@@ -161,9 +195,25 @@ class Config(_Section):
     engine: EngineConfig
     explorer: ExplorerConfig
     repertoire: RepertoireConfig
+    # After `repertoire`, whose line lengths bound it.
+    catalog: CatalogConfig
+    classification: ClassificationConfig
     openings: Annotated[list[Opening], Field(min_length=1)]
     assistant: AssistantConfig
     chess_com: ChessComConfig
+
+    @field_validator("catalog")
+    @classmethod
+    def _catalog_position_lies_on_the_main_lines(
+        cls, catalog: CatalogConfig, info: ValidationInfo
+    ) -> CatalogConfig:
+        # Absent when it is not valid itself.
+        lines: RepertoireConfig | None = info.data.get("repertoire")
+        if lines and not lines.min_move <= catalog.position_move <= lines.target_move:
+            raise ValueError(
+                "position_move musi być między repertoire.min_move a repertoire.target_move"
+            )
+        return catalog
 
     @field_validator("openings")
     @classmethod

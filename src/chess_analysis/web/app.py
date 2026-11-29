@@ -5,7 +5,7 @@ import os
 import random
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from chess_analysis.assistant import Assistant, ClientFactory
+from chess_analysis.catalog.descriptions import DescriptionStore
 from chess_analysis.chess_com import ChessCom
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
@@ -21,13 +22,17 @@ from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
 from chess_analysis.game_collection.events import GameFeed
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
+from chess_analysis.live_analysis import LiveAnalysis
 from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
 from chess_analysis.repertoire.explanations import ExplanationStore
 from chess_analysis.repertoire.storage import RepertoireStore
+from chess_analysis.saved_lines import SavedLineStore
+from chess_analysis.settings import EngineSettings, SettingsStore
 from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
+from chess_analysis.web.catalog import catalog_router
 from chess_analysis.web.chat import chat_router
 from chess_analysis.web.explanations import explanations_router
 from chess_analysis.web.games import games_router
@@ -36,6 +41,8 @@ from chess_analysis.web.openings import openings_router
 from chess_analysis.web.pgn import pgn_router
 from chess_analysis.web.positions import positions_router
 from chess_analysis.web.practice import practice_router
+from chess_analysis.web.saved_lines import saved_lines_router
+from chess_analysis.web.settings import settings_router
 
 _STATIC_DIR = Path(__file__).parent / "static"
 
@@ -57,8 +64,11 @@ def create_app(
 
     `explorer_transport` and `chess_com_transport` replace the network behind the
     explorer and chess.com, and `claude_client` the client that talks to Claude Code.
-    Raises `DataFileError` for a data file of an unknown schema version.
+    Raises `DataFileError` when a data file has a schema version that the application
+    does not know.
     """
+    descriptions = DescriptionStore(config.data_dir)
+    descriptions.check_versions()
     games = GameStore(config.data_dir)
     games.require_known_versions()
     game_feed = GameFeed()
@@ -71,6 +81,8 @@ def create_app(
         transport=explorer_transport,
     )
     engine = Engine(config.engine, config.data_dir)
+    # A process of its own, so that no other analysis makes the shown position wait.
+    live_analysis = LiveAnalysis(config.engine)
     repertoires = RepertoireStore(config.data_dir)
     # The same engine and explorer as the other routes: one analysis and one request at a time.
     builds = BuildJobs(
@@ -84,8 +96,23 @@ def create_app(
     explainer = Assistant(
         config, engine, explorer, create_client=claude_client, keep_conversation=False
     )
+    describer = Assistant(
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=False,
+        records_descriptions=True,
+    )
     progress = ProgressStore(config.data_dir)
     practice = PracticeSessions(repertoires, progress, chance=random.Random(), today=date.today)
+    saved_lines = SavedLineStore(config.data_dir, now=lambda: datetime.now(UTC))
+    settings = SettingsStore(
+        config.data_dir,
+        EngineSettings(
+            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
+        ),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -98,7 +125,9 @@ def create_app(
             try:
                 await chat.close()
                 await explainer.close()
+                await describer.close()
             finally:
+                live_analysis.close()
                 engine.close()
                 explorer.close()
                 synchronization.close()
@@ -114,12 +143,18 @@ def create_app(
     app.include_router(pgn_router(config.openings, repertoires, explanations))
     app.include_router(practice_router(config.openings, repertoires, practice))
     app.include_router(positions_router(explorer))
-    app.include_router(analysis_router(engine, config.engine))
+    app.include_router(saved_lines_router(config.openings, repertoires, saved_lines))
+    app.include_router(settings_router(settings))
+    app.include_router(analysis_router(live_analysis, config.engine))
     app.include_router(chat_router(chat, config.openings, repertoires))
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)
     )
     app.include_router(games_router(config.openings, games, synchronization, game_feed))
+
+    app.include_router(
+        catalog_router(config.openings, repertoires, descriptions, describer, config.catalog)
+    )
 
     @app.get("/")
     def page() -> FileResponse:
