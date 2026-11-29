@@ -184,93 +184,154 @@
                 </div>
             </div>
         </div>
-        <section data-section="games" class="games-page felt" aria-labelledby="games-title" hidden>
-            <h2 id="games-title">Partie</h2>
-            <div class="games-top">
-                <section id="synchronization" class="card" aria-labelledby="synchronization-title">
-                    <h2 id="synchronization-title">Synchronizacja z chess.com</h2>
-                    <p data-checked hidden></p>
-                    <p data-message hidden></p>
-                    <p data-next hidden></p>
-                    <p data-connection role="alert" hidden></p>
-                    <div class="actions">
-                        <button type="button" class="primary" data-check>Odśwież teraz</button>
-                        <span data-request role="status" hidden></span>
-                    </div>
-                    <p class="muted">chess.com udostępnia partię zwykle od kilkudziesięciu sekund do kilku
-                        minut po jej zakończeniu, czasem później.</p>
-                </section>
-                <section class="card" aria-labelledby="month-title">
-                    <h2 id="month-title">Wcześniejsze partie</h2>
-                    <form id="month-fetch">
-                        <label>Miesiąc <select name="month"></select></label>
-                        <label>Rok <input type="number" name="year" required></label>
-                        <button type="submit">Pobierz miesiąc</button>
-                    </form>
-                    <div id="month-result" role="status"></div>
-                    <p class="muted">Bieżący miesiąc synchronizuje się sam.</p>
-                </section>
-            </div>
-            <section class="card game-card" aria-label="Lista partii">
-                <form id="game-filters" aria-label="Filtry listy partii">
-                    <label>Tempo
-                        <select name="time_class">
-                            <option value="">wszystkie</option>
-                            <option value="bullet">bullet</option>
-                            <option value="blitz">blitz</option>
-                            <option value="rapid">rapid</option>
-                            <option value="daily">daily</option>
-                        </select>
-                    </label>
-                    <label>Kolor
-                        <select name="color">
-                            <option value="">oba</option>
-                            <option value="white">białe</option>
-                            <option value="black">czarne</option>
-                        </select>
-                    </label>
-                    <label>Wynik
-                        <select name="result">
-                            <option value="">wszystkie</option>
-                            <option value="win">wygrane</option>
-                            <option value="draw">remisy</option>
-                            <option value="loss">przegrane</option>
-                        </select>
-                    </label>
-                    <label>Debiut
-                        <!-- The configured openings are added before the last choice. -->
-                        <select name="opening_id">
-                            <option value="">wszystkie</option>
-                            <option value="none">poza repertuarem</option>
-                        </select>
-                    </label>
-                    <span class="game-count muted" data-count role="status"></span>
-                </form>
-                <p data-note role="status"></p>
-                <div class="game-table">
-                    <table aria-label="Partie od najnowszej" hidden>
-                        <thead>
-                            <tr>
-                                <th scope="col">Data</th>
-                                <th scope="col">Przeciwnik</th>
-                                <th scope="col">Kolor</th>
-                                <th scope="col">Wynik</th>
-                                <th scope="col">Tempo</th>
-                                <th scope="col">Debiut</th>
-                                <th scope="col" class="counted" title="Twoje przeoczenia">
-                                    <span class="move-category miss" aria-hidden="true"></span>Przeoczenia</th>
-                                <th scope="col" class="counted" title="Twoje błędy">
-                                    <span class="move-category mistake" aria-hidden="true"></span>Błędy</th>
-                                <th scope="col" class="counted" title="Twoje poważne błędy">
-                                    <span class="move-category blunder" aria-hidden="true"></span>Poważne błędy</th>
-                                <th scope="col">Analiza</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
+        <div data-section="games" hidden>
+            <section data-game-list class="games-page felt" aria-labelledby="games-title">
+                <h2 id="games-title">Partie</h2>
+                <div class="games-top">
+                    <section id="synchronization" class="card" aria-labelledby="synchronization-title">
+                        <h2 id="synchronization-title">Synchronizacja z chess.com</h2>
+                        <p data-checked hidden></p>
+                        <p data-message hidden></p>
+                        <p data-next hidden></p>
+                        <p data-connection role="alert" hidden></p>
+                        <div class="actions">
+                            <button type="button" class="primary" data-check>Odśwież teraz</button>
+                            <span data-request role="status" hidden></span>
+                        </div>
+                        <p class="muted">chess.com udostępnia partię zwykle od kilkudziesięciu sekund do kilku
+                            minut po jej zakończeniu, czasem później.</p>
+                    </section>
+                    <section class="card" aria-labelledby="month-title">
+                        <h2 id="month-title">Wcześniejsze partie</h2>
+                        <form id="month-fetch">
+                            <label>Miesiąc <select name="month"></select></label>
+                            <label>Rok <input type="number" name="year" required></label>
+                            <button type="submit">Pobierz miesiąc</button>
+                        </form>
+                        <div id="month-result" role="status"></div>
+                        <p class="muted">Bieżący miesiąc synchronizuje się sam.</p>
+                    </section>
                 </div>
+                <section class="card game-card" aria-label="Lista partii">
+                    <form id="game-filters" aria-label="Filtry listy partii">
+                        <label>Tempo
+                            <select name="time_class">
+                                <option value="">wszystkie</option>
+                                <option value="bullet">bullet</option>
+                                <option value="blitz">blitz</option>
+                                <option value="rapid">rapid</option>
+                                <option value="daily">daily</option>
+                            </select>
+                        </label>
+                        <label>Kolor
+                            <select name="color">
+                                <option value="">oba</option>
+                                <option value="white">białe</option>
+                                <option value="black">czarne</option>
+                            </select>
+                        </label>
+                        <label>Wynik
+                            <select name="result">
+                                <option value="">wszystkie</option>
+                                <option value="win">wygrane</option>
+                                <option value="draw">remisy</option>
+                                <option value="loss">przegrane</option>
+                            </select>
+                        </label>
+                        <label>Debiut
+                            <!-- The configured openings are added before the last choice. -->
+                            <select name="opening_id">
+                                <option value="">wszystkie</option>
+                                <option value="none">poza repertuarem</option>
+                            </select>
+                        </label>
+                        <span class="game-count muted" data-count role="status"></span>
+                    </form>
+                    <p data-note role="status"></p>
+                    <div class="game-table">
+                        <table aria-label="Partie od najnowszej" hidden>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Data</th>
+                                    <th scope="col">Przeciwnik</th>
+                                    <th scope="col">Kolor</th>
+                                    <th scope="col">Wynik</th>
+                                    <th scope="col">Tempo</th>
+                                    <th scope="col">Debiut</th>
+                                    <th scope="col" class="counted" title="Twoje przeoczenia">
+                                        <span class="move-category miss" aria-hidden="true"></span>Przeoczenia</th>
+                                    <th scope="col" class="counted" title="Twoje błędy">
+                                        <span class="move-category mistake" aria-hidden="true"></span>Błędy</th>
+                                    <th scope="col" class="counted" title="Twoje poważne błędy">
+                                        <span class="move-category blunder" aria-hidden="true"></span>Poważne błędy</th>
+                                    <th scope="col">Analiza</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </section>
             </section>
-        </section>
+            <div data-game-review class="layout" hidden>
+                <div class="sidebar wood">
+                    <div class="sidebar-lists">
+                        <p><a class="back-to-games" href="#games">← Lista partii</a></p>
+                        <p data-review-note role="status" hidden></p>
+                        <section class="card review-card" data-game aria-labelledby="review-title" hidden>
+                            <h2 id="review-title">Partia</h2>
+                            <div data-summary></div>
+                            <p data-analysis-state role="status"></p>
+                            <p class="muted" data-book-unknown hidden>Część ruchów oceniono bez danych o teorii.
+                                „Analizuj ponownie” spróbuje jeszcze raz.</p>
+                            <p class="error" data-request-problem role="alert" hidden></p>
+                            <div class="actions">
+                                <button type="button" data-analyse>Analizuj ponownie</button>
+                            </div>
+                        </section>
+                        <section class="card review-card" data-departure aria-labelledby="departure-title" hidden>
+                            <h2 id="departure-title">Repertuar</h2>
+                            <div data-content></div>
+                        </section>
+                        <section class="card saved-lines" data-saved-lines aria-labelledby="game-lines-title" hidden>
+                            <h2 id="game-lines-title">Zapisane linie</h2>
+                        </section>
+                    </div>
+                </div>
+                <div class="stage felt">
+                    <section class="board-row awaiting" aria-label="Szachownica partii">
+                        <div class="evaluation-slot"></div>
+                        <div class="board-frame wood">
+                            <div class="board"></div>
+                        </div>
+                    </section>
+                    <div class="controls" data-walk role="group" aria-label="Przechodzenie po ruchach partii" hidden>
+                        <button type="button" data-step="first" class="icon" title="Początek" aria-label="Początek">
+                            <svg aria-hidden="true"><use href="#icon-first"/></svg>
+                        </button>
+                        <button type="button" data-step="back" class="icon" title="Wstecz (strzałka w lewo)" aria-label="Wstecz">
+                            <svg aria-hidden="true"><use href="#icon-previous"/></svg>
+                        </button>
+                        <button type="button" data-step="forward" class="icon" title="Dalej (strzałka w prawo)" aria-label="Dalej">
+                            <svg aria-hidden="true"><use href="#icon-next"/></svg>
+                        </button>
+                        <button type="button" data-step="last" class="icon" title="Koniec partii" aria-label="Koniec partii">
+                            <svg aria-hidden="true"><use href="#icon-last"/></svg>
+                        </button>
+                        <button type="button" data-step="return">Wróć do partii</button>
+                    </div>
+                    <p class="stage-panel" data-position role="status" hidden></p>
+                </div>
+                <div class="side-panel wood">
+                    <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section class="card record-card" data-record aria-labelledby="game-moves-title" hidden>
+                        <h2 id="game-moves-title">Ruchy partii <span class="muted">Twoje są wyróżnione</span></h2>
+                        <div class="tab-panel game-moves">
+                            <div data-moves></div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+        </div>
         <section data-section="catalog" class="empty-section felt" aria-labelledby="catalog-title" hidden>
             <h2 id="catalog-title">Katalog</h2>
         </section>

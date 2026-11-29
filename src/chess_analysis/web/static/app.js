@@ -51,8 +51,6 @@ const shownPaths = new Map()
 const section = (id) => document.getElementById(id)
 const statusLine = section("status")
 const sections = createSections(document)
-const games = createGamesView(document.querySelector('[data-section="games"]'))
-sections.follow((name) => games.show(name === "games"))
 // What is listed beside the board: the moves, the mistakes or the statistics.
 const record = createTabs(section("record"))
 const positions = createPositions(render)
@@ -83,6 +81,9 @@ const renderVariants = createVariantList(section("variants"), {
 const lineStore = createSavedLineStore()
 const savedLines = createSavedLines(section("saved-lines"),
     {store: lineStore, onOpen: showSavedLine, keeping: ["Początek", "Wróć do wariantu"]})
+const games = createGamesView(document.querySelector('[data-section="games"]'),
+    {settings: engineSettings, categories, lineStore})
+sections.follow((name, detail) => games.show(name === "games", detail))
 // Takes the place of the study page, which would give the moves away.
 const practice = createPracticeView(section("practice"), {
     study: section("study"),
@@ -432,9 +433,17 @@ document.addEventListener("keydown", (event) => {
     const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
     // In a field the arrows move the cursor or change the value.
     const inField = event.target.matches("input:not([type=checkbox]), select, textarea")
-    // The moves belong to the boards of this section.
-    const ignored = modified || inField || sections.shown() !== "repertoire"
-    if (name === undefined || ignored) {
+    if (name === undefined || modified || inField) {
+        return
+    }
+    // The moves belong to the board of the shown section.
+    if (sections.shown() === "games") {
+        if (games.step(name)) {
+            event.preventDefault()
+        }
+        return
+    }
+    if (sections.shown() !== "repertoire") {
         return
     }
     // The practice view takes the board of the study page off the screen.

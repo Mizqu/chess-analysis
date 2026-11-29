@@ -1,6 +1,6 @@
 // Where the user is: a position of a variant's main line, of a line that punishes
-// a mistake, of a line shown from outside the repertoire (one of Claude's or a saved
-// one), or of moves tried from any of them.
+// a mistake, of a game, of a line shown from outside them (one of Claude's, a saved
+// one or one that answers a move of a game), or of moves tried from any of them.
 //
 // A place holds the `line` that is followed, the `index` of a position in it and
 // the moves `explored` from that position. `lead` is the way to the first position
@@ -31,6 +31,19 @@ export function pathOf(place) {
     return {
         start: place.lead.start,
         moves: [...place.lead.moves, ...followed.map((entry) => entry.move.uci)],
+    }
+}
+
+// A game, shown before its first move: `moves` `{uci, san, fen}` from the initial
+// position.
+export function gamePlace(moves) {
+    return {
+        variantId: null,
+        mistake: null,
+        line: [{fen: INITIAL_FEN, move: null}, ...moves.map(position)],
+        lead: fromInitialPosition([]),
+        index: 0,
+        explored: [],
     }
 }
 
@@ -69,6 +82,14 @@ export function claudePlace(previous, {fen, moves, caption}, known) {
     const places = [previous, previous.outside?.origin ?? previous]
     const lead = leadTo(fen, {...known, places})
     const shown = {title: "Linia Claude'a", caption, start: "początku linii Claude'a"}
+    return outsidePlace(previous, {fen, moves, lead, index: 1}, shown)
+}
+
+// Follows a line that answers a move of a game, with its first move played. `path`
+// are the UCI moves from the initial position to the position `fen`.
+export function replyPlace(previous, {path, fen, moves, title, caption}) {
+    const shown = {title, caption, start: "pozycji po ruchu przeciwnika"}
+    const lead = fromInitialPosition(path)
     return outsidePlace(previous, {fen, moves, lead, index: 1}, shown)
 }
 
@@ -112,7 +133,7 @@ export function repertoirePath(repertoire, fen) {
     return null
 }
 
-// Whether the board shows something else than a main line.
+// Whether the board shows something else than a main line or a game.
 export function isOffVariant(place) {
     return place.outside !== undefined || place.mistake !== null || place.explored.length > 0
 }
@@ -149,7 +170,8 @@ export function play(place, move) {
     return {...place, explored: [...place.explored, position(move)]}
 }
 
-// Back to the main line, to the position where it was left.
+// Back to the main line or the game, to the position where it was left. A game needs
+// no repertoire: it is given as null.
 export function returnToVariant(repertoire, place) {
     if (place.outside !== undefined) {
         return returnToVariant(repertoire, place.outside.origin)

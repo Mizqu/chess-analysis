@@ -47,6 +47,44 @@ export function createCategoryMemory() {
     }
 }
 
+// The categories on a board that shows a game: of the game's moves those of its
+// analysis, which `fix` gives, and of any other move what `memory` knows. Used like
+// a memory of its own.
+export function createGameCategories(memory) {
+    // The UCI moves of the game from the initial position, and their categories as
+    // `of` gives them, null where the analysis has none.
+    let game = {moves: [], categories: []}
+    const listeners = new Set()
+
+    function notify() {
+        for (const listener of listeners) {
+            listener()
+        }
+    }
+
+    // Whether `path` leads to a position of the game, past its first move at least.
+    function inGame({start, moves}) {
+        return start === null && moves.length > 0
+            && moves.every((move, index) => move === game.moves[index])
+    }
+
+    memory.subscribe(notify)
+
+    return {
+        fix(moves, categories) {
+            game = {moves, categories}
+            notify()
+        },
+
+        remember: memory.remember,
+        of: (path) => (inGame(path) ? game.categories[path.moves.length - 1] : memory.of(path)),
+
+        subscribe(listener) {
+            listeners.add(listener)
+        },
+    }
+}
+
 export function describeCategory({category, bookUnknown}) {
     return bookUnknown ? `${NAMES[category]}, bez danych o teorii` : NAMES[category]
 }
@@ -75,6 +113,7 @@ export function createMoveMarks(container, memory) {
         const {path, name} = marked.get(button)
         const known = memory.of(path)
         if (known === null) {
+            button.querySelector(".move-category")?.remove()
             button.setAttribute("aria-label", name)
             return
         }

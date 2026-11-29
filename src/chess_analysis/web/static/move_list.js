@@ -1,4 +1,4 @@
-// The moves of the followed line, with the position on the board marked.
+// The moves of the followed line or game, with the position on the board marked.
 
 import {
     INITIAL_FEN, formatLine, formatShare, numberedMove, samePosition, sideToMove,
@@ -64,6 +64,68 @@ export function createMoveList(container, {categories, onGoTo, onExplored}) {
     })
 }
 
+// The moves of a game, with the user's moves and the one that leaves the repertoire
+// marked, and the moves tried on the board under the row of the move after which they
+// leave the game. A line from outside the game takes the place of its moves. As
+// `createMoveList` otherwise; the rendered `game` is as the server gives it, and the
+// parent of `container` scrolls to keep the shown move in sight.
+export function createGameMoveList(container, {categories, onGoTo, onExplored}) {
+    const mark = createMoveMarks(container, categories)
+    const actions = {mark, onGoTo, onExplored}
+
+    function gameMoves(game, place) {
+        const onTried = place.explored.length > 0
+        const departed = game.departure === null || game.departure.kind === "followed"
+            ? null
+            : game.departure.ply + 1
+        const start = button("move", "Pozycja początkowa", () => onGoTo(0))
+        // The button of the position in which the board is, or left the game.
+        let reached = start
+        const moves = place.line.slice(1).map((entry, previous) => {
+            const index = previous + 1
+            const before = place.line[previous].fen
+            const note = index === departed ? "zejście z repertuaru" : null
+            const move = lineMove(place, index, "move", entry.move.san, actions, note)
+            move.classList.toggle("own", sideToMove(before) === game.color)
+            if (note !== null) {
+                move.classList.add("departure")
+                move.title = "Zejście z repertuaru"
+            }
+            if (index === place.index) {
+                reached = move
+            }
+            return {before, move: markCurrent(move, !onTried && place.index === index)}
+        })
+        const sheet = scoreSheet(markCurrent(start, !onTried && place.index === 0), moves)
+        if (onTried) {
+            reached.closest("li").after(element("li", "variation",
+                ...triedMoves(place, INITIAL_FEN, actions, "Poza partią")))
+        }
+        return [sheet]
+    }
+
+    return whenChanged((game, place) => {
+        container.replaceChildren(...(place.outside === undefined
+            ? gameMoves(game, place)
+            : outsideLine(place, INITIAL_FEN, actions)))
+        const current = container.querySelector("[aria-current=step]")
+        if (current !== null) {
+            keepInSight(container.parentElement, current)
+        }
+    })
+}
+
+// Scrolls `panel`, and nothing around it, as little as shows the whole of `target`.
+function keepInSight(panel, target) {
+    const room = panel.getBoundingClientRect()
+    const wanted = target.getBoundingClientRect()
+    if (wanted.top < room.top) {
+        panel.scrollTop -= room.top - wanted.top
+    } else if (wanted.bottom > room.bottom) {
+        panel.scrollTop += wanted.bottom - room.bottom
+    }
+}
+
 // A line from outside the repertoire: one of Claude's or a saved one.
 function outsideLine(place, startFen, actions) {
     const {onGoTo} = actions
@@ -83,7 +145,8 @@ function outsideLine(place, startFen, actions) {
     ]
 }
 
-function triedMoves(place, startFen, {mark, onExplored}) {
+// `left` says what the tried moves have left.
+function triedMoves(place, startFen, {mark, onExplored}, left = "Poza linią") {
     if (place.explored.length === 0) {
         return []
     }
@@ -100,7 +163,7 @@ function triedMoves(place, startFen, {mark, onExplored}) {
     const base = place.index === 0
         ? `od ${describeLineStart(place, startFen)}`
         : `po ${numberedMove(place.line[place.index - 1].fen, place.line[place.index].move.san)}`
-    return [element("p", "muted", `Poza linią, ${base}:`), scoreSheet(null, moves)]
+    return [element("p", "muted", `${left}, ${base}:`), scoreSheet(null, moves)]
 }
 
 // What the first position of the followed line is, in the genitive.
@@ -111,11 +174,14 @@ function describeLineStart(place, startFen) {
     return place.outside === undefined ? "pokazanej pozycji" : place.outside.start
 }
 
-// The move of the followed line that leads to its position `index`, shown as `san`.
-function lineMove(place, index, className, san, {mark, onGoTo}) {
+// The move of the followed line that leads to its position `index`, shown as `san`;
+// `note`, unless null, is said after its name.
+function lineMove(place, index, className, san, {mark, onGoTo}, note = null) {
     const before = place.line[index - 1].fen
     const move = moveButton(className, before, san, () => onGoTo(index))
-    mark(move, pathOf({...place, index, explored: []}), numberedMove(before, san))
+    const name = numberedMove(before, san)
+    mark(move, pathOf({...place, index, explored: []}),
+        note === null ? name : `${name}, ${note}`)
     return move
 }
 

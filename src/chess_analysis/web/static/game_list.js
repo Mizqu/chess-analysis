@@ -7,9 +7,9 @@ const MOMENT = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium", timeStyle:
 const NUMBER = new Intl.NumberFormat("pl-PL")
 const SECONDS_PER_MINUTE = 60
 const SECONDS_PER_DAY = 86400
-const COLORS = {white: "białe", black: "czarne"}
+export const COLORS = {white: "białe", black: "czarne"}
 // The label and the badge class of the user's result.
-const RESULTS = {
+export const RESULTS = {
     win: ["wygrana", "won"],
     draw: ["remis", "drawn"],
     loss: ["przegrana", "lost"],
@@ -41,6 +41,15 @@ function formatTimeControl(timeControl) {
     return increment === undefined ? `${minutes} min` : `${minutes}+${increment}`
 }
 
+// When a game ended.
+export function formatEnd(game) {
+    return MOMENT.format(new Date(game.end_time * 1000))
+}
+
+export function formatTempo(game) {
+    return `${game.time_class} · ${formatTimeControl(game.time_control)}`
+}
+
 // What the application says about the analysis of a game, in an entry of the list
 // and in an event about its progress. A game that it has said nothing about waits
 // for its analysis.
@@ -61,7 +70,11 @@ export function withProgress(game, progress) {
 // `openingName` is null for a game of no configured opening.
 function gameRow(game, openingName) {
     const opponent = game.color === "white" ? game.black : game.white
-    const name = element("th", "", opponent.username, " ",
+    const review = element("a", "game-link", opponent.username)
+    // The address of the review of the game, see games_view.js.
+    review.href = `#games/${game.uuid}`
+    review.title = "Przegląd partii"
+    const name = element("th", "", review, " ",
         element("span", "muted", `(${opponent.rating})`))
     name.scope = "row"
     const [result, badge] = RESULTS[game.result]
@@ -72,12 +85,12 @@ function gameRow(game, openingName) {
         return element("td", count > 0 ? "number" : "number muted", String(count ?? "–"))
     })
     return element("tr", "",
-        element("td", "game-date", MOMENT.format(new Date(game.end_time * 1000))),
+        element("td", "game-date", formatEnd(game)),
         name,
         element("td", "",
             element("span", `side-mark ${game.color}`), COLORS[game.color]),
         element("td", "", element("span", `badge ${badge}`, result)),
-        element("td", "", `${game.time_class} · ${formatTimeControl(game.time_control)}`),
+        element("td", "", formatTempo(game)),
         element("td", openingName === null ? "muted" : "",
             openingName ?? "poza repertuarem"),
         ...cells,
@@ -85,10 +98,18 @@ function gameRow(game, openingName) {
     )
 }
 
-// Renders games into the body of a table, in the order given.
+// Renders games into the body of a table, in the order given. A click on a row opens
+// the review of its game.
 export function createGameList(body) {
     // uuid -> `{described, row}`; a row is built again only when what it says changed.
     let rows = new Map()
+
+    body.addEventListener("click", (event) => {
+        // A link acts by itself, and selecting text in a row opens nothing.
+        if (!event.target.closest("a") && window.getSelection().isCollapsed) {
+            event.target.closest("tr")?.querySelector("a").click()
+        }
+    })
 
     // `openingNames` maps the id of a configured opening to its name.
     return function render(games, openingNames) {
