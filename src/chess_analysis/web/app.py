@@ -114,7 +114,9 @@ def create_app(
         explorer,
         engine,
         repertoires,
-        own_games=lambda opening_id: played_games(games.games(), opening_id),
+        own_games=lambda opening_id: played_games(
+            games.games(), opening_id, config.repertoire.split_move
+        ),
         min_own_games=config.catalog.min_own_games,
     )
     explanations = ExplanationStore(config.data_dir)
@@ -201,7 +203,13 @@ def create_app(
 
     app.include_router(
         catalog_router(
-            config.openings, repertoires, descriptions, describer, games, config.catalog
+            config.openings,
+            repertoires,
+            descriptions,
+            describer,
+            games,
+            config.catalog,
+            config.repertoire.split_move,
         )
     )
 

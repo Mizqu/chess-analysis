@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -218,7 +218,8 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | Baza mistrzów niedostępna | 4.4.2: bez kategorii książkowej, znacznik "bez danych o teorii" |
 | Debiut niezbudowany | partie przypisane do debiutu, ale bez zejścia z repertuaru; katalog pokazuje przycisk budowania |
 | Opis katalogowy: Claude niedostępny | komunikat jak w spec nauki 4.7; zapisane opisy widoczne |
-| Plik danych z nieznaną `schema_version` | aplikacja nie startuje i podaje plik |
+| Plik danych z nieznaną `schema_version` (poza plikiem repertuaru) | aplikacja nie startuje i podaje plik |
+| Plik repertuaru z nieznaną `schema_version` | wyjątek od wiersza wyżej, bo repertuar można zbudować ponownie: aplikacja startuje, wpis w logu podaje plik, debiut liczy się jako niezbudowany, a następne budowanie zastępuje plik |
 
 ## 6. Interfejsy
 
@@ -261,7 +262,7 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | `saved-lines.json` | zapisane linie (4.6) |
 | `settings.json` | ostatnie ustawienia silnika (4.7) |
 | `catalog/{opening_id}.json` | opisy katalogowe wariantów z pozycją, której dotyczą, i stanem |
-| repertuar | `schema_version` 3: warianty mogą mieć oznaczenie "z Twoich partii"; wersja 2 wczytuje się bez tego oznaczenia |
+| repertuar | `schema_version` 3: warianty mogą mieć oznaczenie "z Twoich partii"; wersja 2 wczytuje się bez tego oznaczenia; nieznana wersja nie zatrzymuje startu (rozdz. 5) |
 
 ## 7. Konfiguracja i sekrety
 

@@ -57,13 +57,14 @@ def catalog_of(
     games: Iterable[Game],
     descriptions: Mapping[str, Description],
     settings: CatalogConfig,
+    split_move: int,
 ) -> Catalog:
     """The catalog of `opening`, whose built repertoire is `repertoire`.
 
     `games` are the games of the collection, and `descriptions` the saved ones by
-    variant id.
+    variant id. `split_move` is the configured `repertoire.split_move`.
     """
-    by_key = games_by_key(games, opening.id)
+    by_key = games_by_key(games, opening.id, split_move)
     cards = []
     for variant in repertoire.variants:
         taken = by_key.get(variant.name, [])

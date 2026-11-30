@@ -66,8 +66,12 @@ def catalog_router(
     describer: Assistant,
     games: GameStore,
     settings: CatalogConfig,
+    split_move: int,
 ) -> APIRouter:
-    """`describer` records descriptions, each in a conversation of its own."""
+    """`describer` records descriptions, each in a conversation of its own.
+
+    `split_move` is the configured `repertoire.split_move`.
+    """
     router = APIRouter(prefix="/api/catalog/{opening_id}")
 
     def find(opening_id: str, variant_id: str) -> tuple[Opening, Variant, chess.Board]:
@@ -88,7 +92,9 @@ def catalog_router(
             saved = descriptions.descriptions(opening.id)
         except DataFileError as error:
             raise HTTPException(500, detail=str(error)) from error
-        return catalog_of(opening, repertoire, games.games(), saved, settings)
+        return catalog_of(
+            opening, repertoire, games.games(), saved, settings, split_move
+        )
 
     @router.post("/variants/{variant_id}/description")
     async def generate(
