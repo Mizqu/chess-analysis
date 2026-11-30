@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 
 # Partie z tą pozycją, czat w katalogu i nowe kategorie ruchów: specyfikacja
@@ -12,7 +12,7 @@ Rozszerza aplikację z [games-and-catalog-spec.md](games-and-catalog-spec.md) (d
 2. Claude jest dostępny także przy szachownicy katalogu, a we wszystkich czatach potrafi sięgnąć po te partie.
 3. Kategorie ruchów zyskują "genialny", "wspaniały" i "bardzo dobry".
 
-Ustalenia z rozmowy z użytkownikiem 2026-11-30.
+Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1).
 
 ## 2. Zakres
 
@@ -128,6 +128,7 @@ Zmienia spec partii 4.4.3 i usuwa "genialny" i "świetny" z jej listy poza zakre
 - Po ruchu `m` strony `s` ofiarowana jest figura `s` (skoczek, goniec, wieża, hetman), gdy zysk bicia przeciwnika na jej polu, pomniejszony o wartość figury zbitej ruchem `m`, wynosi co najmniej `classification.brilliant_min_sacrifice` (2), oraz:
   - to figura przestawiona ruchem `m`, albo
   - jest znana pozycja po poprzednim ruchu `s` (przed ostatnim ruchem przeciwnika) i w niej przeciwnik nie miał na tym polu takiego zysku z bicia tej figury. Dzięki temu figura wisząca od poprzedniego ruchu nie liczy się drugi raz.
+- W ruchu promującym figura powstała z promocji nie jest ofiarowana; pozostałe figury ocenia się jak wyżej.
 - `m` jest poświęceniem, gdy po nim ofiarowana jest co najmniej jedna figura.
 
 #### 4.8.2 Genialny

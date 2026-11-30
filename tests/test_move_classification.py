@@ -866,6 +866,72 @@ def test_a_move_that_mates_gives_nothing_up(category):
     assert category(quiet) == Category.BRILLIANT
 
 
+# 1.a8=Q puts the new queen where the rook takes it; no other piece of White is left.
+PROMOTION = Case(
+    fen="1r5k/P7/8/8/8/8/8/6K1 w - - 0 1",
+    move="a7a8q",
+    best="a7a8q b8a8",
+    before=Cp(0),
+    after=Cp(0),
+    reply="b8a8 g1f2",
+    two_lines=(("a7a8q", Cp(0)), ("g1f2", Cp(0))),
+)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(PROMOTION, id="a queen that can be taken"),
+        pytest.param(
+            replace(PROMOTION, move="a7a8n", best="a7a8n b8a8"), id="a knight that can be taken"
+        ),
+        # axb8=Q Rxb8: the new queen on the square of the bishop that it takes.
+        pytest.param(
+            replace(
+                PROMOTION,
+                fen="1b5r/P6k/8/8/8/8/8/6K1 w - - 0 1",
+                move="a7b8q",
+                best="a7b8q h8b8",
+                reply="h8b8 g1f2",
+                two_lines=(("a7b8q", Cp(0)), ("g1f2", Cp(0))),
+            ),
+            id="a capture that promotes",
+        ),
+        # With a previous move, before which nothing stood on the square.
+        pytest.param(
+            replace(PROMOTION, fen="1r4k1/P7/8/8/8/8/8/6K1 b - - 0 1", last="g8h8"),
+            id="after a move of the opponent",
+        ),
+    ],
+)
+def test_the_piece_that_a_pawn_promotes_to_is_not_sacrificed_by_that_move(case, category):
+    assert category(case, brilliant_min_sacrifice=1) == Category.BEST
+    arguments = _arguments(case, False)
+    settings = ClassificationConfig(**{**SETTINGS, "brilliant_min_sacrifice": 1})
+    # Too little result to be great, so that only a sacrifice would ask for two lines.
+    strict = settings.model_copy(update={"great_min_gap": 0.99})
+    assert needs_second_line(*arguments, strict, book=case.book) is False
+
+
+# 1.a8=Q leaves the knight, to which a pawn has just come, to be taken.
+PROMOTION_BESIDE_A_PIECE = Case(
+    fen="8/P2p3k/8/4N3/8/8/8/6K1 b - - 0 1",
+    last="d7d6",
+    move="a7a8q",
+    best="a7a8q h7h6",
+    before=Cp(0),
+    after=Cp(0),
+    two_lines=(("a7a8q", Cp(0)), ("g1f2", Cp(0))),
+)
+
+
+def test_another_piece_left_by_a_promoting_move_is_still_sacrificed(category):
+    assert category(PROMOTION_BESIDE_A_PIECE) == Category.BRILLIANT
+    arguments = _arguments(PROMOTION_BESIDE_A_PIECE, False)
+    strict = ClassificationConfig(**{**SETTINGS, "great_min_gap": 0.99})
+    assert needs_second_line(*arguments, strict, book=BookStatus.OUT_OF_BOOK) is True
+
+
 # Brilliant (4.8.2)
 
 
