@@ -122,12 +122,33 @@ def create_app(
         min_own_games=config.catalog.min_own_games,
     )
     explanations = ExplanationStore(config.data_dir)
+    settings = SettingsStore(
+        config.data_dir,
+        engine=EngineSettings(
+            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
+        ),
+        position_search=PositionSearchSettings(
+            days=config.position_search.days, max_move=config.position_search.max_move
+        ),
+    )
+    position_search = PositionSearch(games, settings, now=lambda: datetime.now(UTC))
+    # The chats can search the user's games; the explainer and the describer cannot.
     chat = Assistant(
-        config, engine, explorer, create_client=claude_client, keep_conversation=True
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
     )
     # Apart from the chat, so that nothing of a game gets into the study of the openings.
     game_chat = Assistant(
-        config, engine, explorer, create_client=claude_client, keep_conversation=True
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
     )
     # Apart from the chat, so that an explanation depends on its variant alone.
     explainer = Assistant(
@@ -144,16 +165,6 @@ def create_app(
     progress = ProgressStore(config.data_dir)
     practice = PracticeSessions(repertoires, progress, chance=random.Random(), today=date.today)
     saved_lines = SavedLineStore(config.data_dir, now=lambda: datetime.now(UTC))
-    settings = SettingsStore(
-        config.data_dir,
-        engine=EngineSettings(
-            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
-        ),
-        position_search=PositionSearchSettings(
-            days=config.position_search.days, max_move=config.position_search.max_move
-        ),
-    )
-    position_search = PositionSearch(games, settings, now=lambda: datetime.now(UTC))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

@@ -20,6 +20,13 @@ to, co użytkownik widzi w chwili pytania. "Ta pozycja" i "tutaj" oznaczają tę
 - Pisz zwięźle, zwykłym tekstem bez Markdown: aplikacja pokazuje go bez formatowania.
 """
 
+# Of a conversation in which Claude can search the user's games for a position.
+_POSITION_GAMES_RULE = """\
+- Partie użytkownika, w których wystąpiła wyświetlana pozycja (ile ich było, co w niej \
+grano i z jakim wynikiem), bierz wyłącznie z narzędzia find_position_games. Nie podawaj \
+ich z pamięci ani nie zgaduj. Nazw przeciwników w nim nie ma.
+"""
+
 # Of every conversation that is not about a game.
 _REPERTOIRE_PROMPT = """\
 Jesteś trenerem debiutów szachowych w lokalnej aplikacji do nauki. Rozmawiasz z graczem \
@@ -33,7 +40,7 @@ analyze_position (silnik Stockfish) i opening_statistics (partie z Lichess). Nie
 ich z pamięci ani na wyczucie. Jeśli narzędzie zwróci błąd, powiedz o tym i nie zgaduj.
 - Gdy omawiasz konkretną linię, pokaż ją na szachownicy narzędziem show_line. Jeśli \
 narzędzie odrzuci ruch, popraw linię i wywołaj je ponownie.
-""" + _ANSWER_RULES
+"""
 
 # Of a conversation about one game.
 _GAME_PROMPT = """\
@@ -55,7 +62,7 @@ show_line. Tak samo pokazuj każdą inną omawianą linię. Jeśli narzędzie od
 popraw linię i wywołaj je ponownie.
 - Wywołań narzędzi masz niewiele: sprawdzaj tylko pozycje, które rozstrzygają o \
 odpowiedzi, najwyżej trzy.
-""" + _ANSWER_RULES
+"""
 
 # Asked about a variant in a conversation of its own; the answer is saved as it is.
 EXPLANATION_REQUEST = """\
@@ -120,9 +127,13 @@ class StudyContext:
         return None if self.game is None else self.game.entry.uuid
 
 
-def instructions(context: StudyContext) -> str:
-    """The system prompt of a conversation that begins with a question about `context`."""
-    return _REPERTOIRE_PROMPT if context.game is None else _GAME_PROMPT
+def instructions(context: StudyContext, *, searches_games: bool) -> str:
+    """The system prompt of a conversation that begins with a question about `context`.
+
+    `searches_games` says whether Claude can search the user's games for a position.
+    """
+    role = _REPERTOIRE_PROMPT if context.game is None else _GAME_PROMPT
+    return role + (_POSITION_GAMES_RULE if searches_games else "") + _ANSWER_RULES
 
 
 def question(message: str, context: StudyContext) -> str:

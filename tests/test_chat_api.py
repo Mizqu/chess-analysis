@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -839,3 +839,109 @@ def test_the_whole_of_a_long_game_reaches_claude(start, config_data):
     # Above its default limit Claude Code puts a result in a file, which Claude cannot
     # read; a tool declares the size up to which its result reaches the model.
     assert asyncio.run(declared()).get("anthropic/maxResultSizeChars", 0) >= len(told)
+
+
+FIND_GAMES = CallTool("find_position_games", {})
+
+
+def played(number: int, pgn: str, **facts):
+    """A collected game that ended `number` hours ago, analysed so that it is left alone."""
+    ended = datetime.now(UTC) - timedelta(hours=number)
+    entry = archive_game(number, ended=ended, **facts) | {"pgn": f"{pgn} *"}
+    [game] = select_games([entry], USERNAME).games
+    plies = len([word for word in pgn.split() if not word.endswith(".")])
+    analysis = {
+        "state": "ready",
+        "depth": 16,
+        "moves": [{"uci": "d2d4", "category": "good", "loss": 0.0, "clock": None}] * plies,
+        "positions": [{"cp": 0, "mate": None, "best": None}] * (plies + 1),
+    }
+    # With the opening and the key that the application would give it, as in `games`.
+    belongs = {}
+    if game.color == "black":
+        belongs = {"opening_id": "caro-kann", "variant_key": "a", "variant_split_move": 5}
+    return type(game).model_validate(game.model_dump() | {"analysis": analysis} | belongs)
+
+
+@pytest.fixture
+def caro_kann_games(config_data) -> None:
+    """Games that reached the position after 1.e4 c6: two as Black and one as White."""
+    GameStore(Path(config_data["data_dir"])).add(
+        [
+            played(1, "1. e4 c6 2. d4", color="white"),
+            played(2, "1. e4 c6 2. Nc3", color="black", result="loss"),
+            played(3, "1. e4 c6 2. d4 d5", color="black"),
+        ]
+    )
+
+
+def found_games(client_of_claude) -> dict:
+    """What `find_position_games` told Claude, with nothing of any opponent in it."""
+    [(reply, failed)] = client_of_claude.tool_results
+    assert not failed, reply
+    for secret in ("opponent-", USERNAME, "chess.com", "00000000-0000"):
+        assert secret not in reply
+    return json.loads(reply)
+
+
+def test_the_repertoire_chat_finds_the_games_of_the_opening_s_colour(
+    start, caro_kann_games
+):
+    claude = ClaudeSubstitute([init(), FIND_GAMES, *answer("Dwie.")[1:]])
+
+    assert ask(start(claude)) == [said("Dwie."), DONE]
+
+    result = found_games(claude.clients[0])
+    assert result["fen"] == CARO_KANN
+    assert result["record"] == {"wins": 1, "draws": 0, "losses": 1}
+    assert [
+        (game["next_move"], game["next_move_category"]) for game in result["games"]
+    ] == [("Nc3", "good"), ("d4", "good")]
+
+
+def test_the_game_chat_leaves_the_reviewed_game_out(start, caro_kann_games):
+    claude = ClaudeSubstitute([init(), FIND_GAMES, *answer("Jedna.")[1:]])
+
+    ask_about(start(claude), 2, fen=CARO_KANN)
+
+    result = found_games(claude.clients[0])
+    assert [game["next_move"] for game in result["games"]] == ["d4"]
+    assert result["record"] == {"wins": 1, "draws": 0, "losses": 0}
+
+
+def test_a_search_follows_the_position_of_each_question(start, caro_kann_games):
+    turn = [init(), FIND_GAMES, *answer("Tak.")[1:]]
+    claude = ClaudeSubstitute(turn, turn, turn)
+    client = start(claude)
+
+    ask(client)
+    ask(client, fen=AFTER_D4)
+    ask(client, opening_id=None)
+
+    [first, second, third] = claude.clients[0].tool_results
+    assert [json.loads(reply)["fen"] for reply, _ in (first, second)] == [CARO_KANN, AFTER_D4]
+    assert [len(json.loads(reply)["games"]) for reply, _ in (first, second)] == [2, 1]
+    # Without an opening and without a game there is no colour to search with.
+    assert third[1]
+
+
+def test_the_games_of_a_common_position_all_reach_claude(start, config_data):
+    # So many games are longer than what Claude Code passes on by default.
+    GameStore(Path(config_data["data_dir"])).add(
+        played(number, "1. e4 c6 2. d4", color="black") for number in range(1, 401)
+    )
+    claude = ClaudeSubstitute([init(), FIND_GAMES, *answer("Dużo.")[1:]])
+
+    ask(start(claude))
+
+    [(reply, failed)] = claude.clients[0].tool_results
+    assert not failed, reply
+    assert len(json.loads(reply)["games"]) == 400
+    assert len(reply) > 50_000
+
+    async def declared() -> dict:
+        async with Client(claude.clients[0].options.mcp_servers["chess"]["instance"]) as server:
+            tools = (await server.list_tools()).tools
+        return next(tool for tool in tools if tool.name == "find_position_games").meta or {}
+
+    assert asyncio.run(declared()).get("anthropic/maxResultSizeChars", 0) >= len(reply)
