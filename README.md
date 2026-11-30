@@ -111,7 +111,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `chess_com.idle_poll_seconds` | dłuższy odstęp w sekundach, gdy od dawna nie ma nowej partii (liczba całkowita od 1) |
 | `chess_com.idle_after_minutes` | po ilu minutach bez nowej partii obowiązuje dłuższy odstęp (liczba całkowita od 1) |
 | `games.analysis_depth` | głębokość analizy każdej pozycji zebranej partii (liczba całkowita od 1) |
-| `position_search.days` (1-90), `position_search.max_move` (1-20) | wartości startowe [wyszukiwania pozycji w partiach](#wyszukiwanie-pozycji-w-partiach): ile dni wstecz i do którego ruchu partii |
+| `position_search.days` (1-90), `position_search.max_move` (1-20) | wartości startowe [wyszukiwania pozycji w partiach](#wyszukiwanie-pozycji-w-partiach): ile dni wstecz i do którego ruchu partii; dni wstecz to też zasięg, którego [miesiące aplikacja pobiera](#zbiór-partii) |
 
 Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zmiennej środowiskowej `LICHESS_TOKEN` (token bez żadnych uprawnień, tworzony w ustawieniach konta Lichess). Bez tokenu aplikacja startuje i odpowiada z cache, a pytanie o nową pozycję kończy się komunikatem o tokenie.
 
@@ -199,10 +199,11 @@ Wyjaśnienia są zapisywane w `data_dir/explanations`, razem z linią główną,
 
 Aplikacja zbiera partie konta `chess_com.username` z publicznego API chess.com (archiwa miesięczne), bez logowania i bez tokenu. Specyfikacja: [docs/games-and-catalog-spec.md](docs/games-and-catalog-spec.md), rozdział 4.8.
 
-- Po starcie, dopóki aplikacja działa, sprawdzany jest bieżący miesiąc (UTC) co `chess_com.poll_seconds`; po `chess_com.idle_after_minutes` bez nowej partii co `chess_com.idle_poll_seconds`. Nowa partia albo `POST /api/games/sync` przywraca krótki odstęp. W pierwszej dobie miesiąca sprawdzany jest też poprzedni.
-- Sprawdzenie wysyła `If-None-Match`, więc niezmieniony miesiąc kosztuje odpowiedź 304. Zapytania idą po jednym; po statusie 429 przez 60 s nic nie jest wysyłane.
+- Po starcie, dopóki aplikacja działa, sprawdzany jest bieżący miesiąc (UTC) co `chess_com.poll_seconds`; po `chess_com.idle_after_minutes` bez nowej partii co `chess_com.idle_poll_seconds`. Nowa partia z bieżącego miesiąca (w jego pierwszej dobie także z poprzedniego) albo `POST /api/games/sync` przywraca krótki odstęp. W pierwszej dobie miesiąca sprawdzany jest też poprzedni.
+- **Miesiące zasięgu** ([specyfikacja](docs/position-games-and-categories-spec.md), rozdział 4.4) to miesiące UTC, które nachodzą na ostatnie dni wstecz z [ustawień](#ustawienia). Miesiąc jest kompletny, gdy został pomyślnie pobrany co najmniej 24 h po swoim końcu (także na żądanie; odpowiedź 404 to miesiąc bez partii). Każde sprawdzenie pobiera po bieżącym miesiącu także niekompletne miesiące zasięgu, od najnowszego, więc po starcie i po zmianie dni (która zleca sprawdzenie od razu) dociągane są brakujące, a kompletnych aplikacja już nie pobiera. Nieudany miesiąc czeka na następne sprawdzenie, a jego błąd widać w stanie synchronizacji. Partie ze starszych miesięcy nie skracają odstępu; zmniejszenie zasięgu niczego nie usuwa. Przy nieczytelnym pliku ustawień starsze miesiące czekają na następny wybór zasięgu.
+- Sprawdzenie wysyła `If-None-Match`, więc niezmieniony miesiąc kosztuje odpowiedź 304. Zapytania idą po jednym; po statusie 429 przez 60 s nic nie jest wysyłane, a dalsze miesiące czekają na następne sprawdzenie.
 - Do zbioru trafiają partie z `rules = chess` rozpoczęte od zwykłej pozycji; partie się nie powtarzają (klucz `uuid`) i nie znikają.
-- Wcześniejsze miesiące, także te z przerwy w działaniu aplikacji, dociąga `POST /api/games/months`.
+- Miesiące sprzed zasięgu, także te z przerwy w działaniu aplikacji, dociąga `POST /api/games/months`.
 
 Sekcja `Partie` pokazuje te partie od najnowszej: datę, przeciwnika z rankingiem, kolor i wynik użytkownika, tempo, debiut z konfiguracji albo „poza repertuarem”, liczbę przeoczeń, błędów i poważnych błędów użytkownika (po gotowej analizie) oraz stan analizy: w kolejce (także partia, o której analizie aplikacja nic nie mówi), w toku, gotowa, błąd albo bez analizy. Filtry tempa, koloru, wyniku i debiutu się łączą. Nad listą stoi stan synchronizacji (ostatnie sprawdzenie, wynik, następne sprawdzenie) z informacją o opóźnieniu chess.com, `Odśwież teraz` oraz `Pobierz miesiąc`. Dopóki sekcja jest na ekranie, strona słucha `GET /api/games/events`: nowe partie pojawiają się bez przeładowania, a po utracie połączenia strona łączy się ponownie i wczytuje listę jeszcze raz. Zdarzenie `analysis_progress` (`uuid`, `analysis_state`, `error_counts`) zmienia stan i liczniki w wierszu partii bez wczytywania listy. Strona nie odpytuje serwera cyklicznie.
 
@@ -217,7 +218,7 @@ Sekcja `Partie` pokazuje te partie od najnowszej: datę, przeciwnika z rankingie
 
 Stan synchronizacji (`sync`, `sync_status`): `checked_at`, `outcome` (`new_games`, `unchanged`, `error`; puste przed pierwszym sprawdzeniem), `added`, `message` i `next_check_at`. Błędy chess.com i brak sieci nie przeszkadzają reszcie aplikacji.
 
-Partie są zapisywane w `data_dir/games`: plik `RRRR-MM.json` z partiami zakończonymi w tym miesiącu (UTC), razem z debiutem, wariantem i analizą każdej, i `sync.json` z ETag-ami i ostatnim wynikiem. Pliki z partiami mają `schema_version` 2 (nowe kategorie ruchów i `categories_version`, numer wersji reguł, w analizie; analiza bez niego pochodzi z wersji 1). Pliki wersji 1 aplikacja wczytuje, a pierwszy zapis tworzy wersję 2. Pliku z partiami, którego nie można odczytać, aplikacja nie nadpisuje. Przy pliku z nieznaną `schema_version` nie startuje i podaje jego ścieżkę. Po zmianie `chess_com.username` partie poprzedniego konta zostają w zbiorze.
+Partie są zapisywane w `data_dir/games`: plik `RRRR-MM.json` z partiami zakończonymi w tym miesiącu (UTC), razem z debiutem, wariantem i analizą każdej, i `sync.json` z ETag-ami, kompletnością miesięcy (`completed`) i ostatnim wynikiem. `sync.json` ma `schema_version` 2; w pliku wersji 1 żaden miesiąc nie jest kompletny, a pierwszy zapis tworzy wersję 2. Pliki z partiami mają `schema_version` 2 (nowe kategorie ruchów i `categories_version`, numer wersji reguł, w analizie; analiza bez niego pochodzi z wersji 1). Pliki wersji 1 aplikacja wczytuje, a pierwszy zapis tworzy wersję 2. Pliku z partiami, którego nie można odczytać, aplikacja nie nadpisuje. Przy pliku z nieznaną `schema_version` nie startuje i podaje jego ścieżkę. Po zmianie `chess_com.username` partie poprzedniego konta zostają w zbiorze.
 
 ## Analiza partii
 
@@ -261,7 +262,7 @@ Które zebrane partie przeszły przez daną pozycję (specyfikacja [partii z poz
 |---|---|
 | `state` | `searched`; `initial_position` (pozycji początkowej się nie szuka) albo `out_of_range` (liczniki FEN stawiają pozycję za ruchem `max_move`), obie bez partii |
 | `days`, `max_move` | użyty zasięg |
-| `missing_months` | miesiące zasięgu (`RRRR-MM`), w których partii może brakować; na razie zawsze puste |
+| `missing_months` | miesiące zasięgu (`RRRR-MM`), od najstarszego, które nie są jeszcze [kompletne](#zbiór-partii), więc partii może w nich brakować; bieżący jest wśród nich zawsze, bo się nie skończył |
 | `record` | bilans `wins`, `draws`, `losses` zwróconych partii |
 | `games` | od najnowszej: `uuid`, `end_time`, `time_class`, `opponent` (`username`, `rating`), `result` (Twój), `ply` i `move_number` pierwszego dojścia do pozycji, `next_move` (`san` i `category` z analizy partii, pusta bez gotowej analizy) i `ended` |
 
@@ -326,7 +327,7 @@ Linie są zapisywane w `data_dir/saved-lines.json`.
 
 **Silnik.** `GET /api/settings/engine` zwraca ostatnio wybraną liczbę linii `lines` (1-10) i głębokość `depth` (8-30 albo 0, czyli bez limitu), a `PUT /api/settings/engine` z oboma polami je zapisuje w `data_dir/settings.json`. Przed pierwszym zapisem obowiązują `engine.analysis_lines` i `engine.analysis_depth`.
 
-**Zasięg wyszukiwania pozycji.** `GET /api/settings/position-search` zwraca `days` (1-90) i `max_move` (1-20), a `PUT /api/settings/position-search` z oboma polami zapisuje je w tym samym pliku. Przed pierwszym zapisem obowiązują `position_search.days` i `position_search.max_move`.
+**Zasięg wyszukiwania pozycji.** `GET /api/settings/position-search` zwraca `days` (1-90) i `max_move` (1-20), a `PUT /api/settings/position-search` z oboma polami zapisuje je w tym samym pliku. Przed pierwszym zapisem obowiązują `position_search.days` i `position_search.max_move`. Zmiana `days` zleca od razu sprawdzenie [synchronizacji](#zbiór-partii), bez skracania jej odstępu.
 
 Oba wybory leżą w `settings.json` (`schema_version` 2; plik w wersji 1, z samymi ustawieniami silnika, jest nadal czytany, a zapis tworzy wersję 2). Nieczytelny plik daje błąd, dopóki następny wybór go nie zastąpi.
 

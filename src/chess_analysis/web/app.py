@@ -101,13 +101,29 @@ def create_app(
         depth=config.games.analysis_depth,
     )
     game_analyses = AnalysisQueue(games, game_feed, analyser, config.openings)
+    settings = SettingsStore(
+        config.data_dir,
+        engine=EngineSettings(
+            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
+        ),
+        position_search=PositionSearchSettings(
+            days=config.position_search.days, max_move=config.position_search.max_move
+        ),
+    )
     synchronization = Synchronization(
         config.chess_com,
         chess_com,
         games,
         game_feed,
+        range_days=lambda: settings.position_search().days,
         prepare=game_analyses.prepared,
         on_new_games=game_analyses.wake,
+    )
+    position_search = PositionSearch(
+        games,
+        settings,
+        now=lambda: datetime.now(UTC),
+        incomplete_months=synchronization.incomplete_months,
     )
     # The same engine and explorer as the other routes: one analysis and one request at a time.
     builds = BuildJobs(
@@ -202,7 +218,9 @@ def create_app(
     app.include_router(practice_router(config.openings, repertoires, practice))
     app.include_router(positions_router(explorer))
     app.include_router(saved_lines_router(config.openings, repertoires, saved_lines))
-    app.include_router(settings_router(settings))
+    app.include_router(
+        settings_router(settings, on_search_days_change=synchronization.request_range_check)
+    )
     app.include_router(position_games_router(position_search))
     app.include_router(
         analysis_router(live_analysis, live_classification, config.engine)

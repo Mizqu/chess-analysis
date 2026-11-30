@@ -1,4 +1,6 @@
-"""The synchronisation with chess.com (specification 4.8 and chapter 5)."""
+"""The synchronisation with chess.com (specification 4.8 and chapter 5), and the months
+of the range of the position search (position games specification 4.4).
+"""
 
 import json
 import logging
@@ -43,16 +45,27 @@ class Time:
 
 
 class Collection:
-    """A synchronisation on the data directory of the test, as one run of the application."""
+    """A synchronisation on the data directory of the test, as one run of the application.
+
+    `days` is the range of the position search. One day stays within the current month,
+    apart from the first day of a month, so a test of the months of a range sets more.
+    """
 
     def __init__(self, config_data, answer, passing: Time, data_dir) -> None:
+        self.days = 1
         settings = ChessComConfig(**config_data["chess_com"])
         self.store = GameStore(data_dir)
         feed = GameFeed()
         self.events = feed.subscribe()
         client = ChessCom(settings, transport=httpx.MockTransport(answer), clock=passing.clock)
         self.sync = Synchronization(
-            settings, client, self.store, feed, clock=passing.clock, now=passing.now
+            settings,
+            client,
+            self.store,
+            feed,
+            range_days=lambda: self.days,
+            clock=passing.clock,
+            now=passing.now,
         )
 
     def uuids(self) -> list[str]:
@@ -166,7 +179,7 @@ def test_the_state_file_records_each_month(collection, substitute, tmp_path):
 
     state = json.loads((tmp_path / "games" / "sync.json").read_text(encoding="utf-8"))
 
-    assert state["schema_version"] == 1
+    assert state["schema_version"] == 2
     assert state["months"]["2026-11"]["etag"].startswith('W/"')
     assert datetime.fromisoformat(state["months"]["2026-11"]["checked_at"]) == START
     assert state["last"]["outcome"] == "unchanged"
@@ -537,6 +550,7 @@ def test_new_games_are_stored_prepared_and_announced_after_their_news(
         ),
         store,
         feed,
+        range_days=lambda: 1,
         clock=passing.clock,
         now=passing.now,
         prepare=lambda game: game.model_copy(update={"opening_id": "english"}),
@@ -553,3 +567,394 @@ def test_new_games_are_stored_prepared_and_announced_after_their_news(
     assert [game.opening_id for game in store.games()] == ["english"]
     # Once, for the first import, after the news of it.
     assert announced == [["game_added", "sync_status"]]
+
+
+# The months of the range of the position search (position games specification 4.4).
+
+# From START, 90 days reach back to 17 August.
+RANGE = ["2026-11", "2026-10", "2026-09", "2026-08"]
+
+
+def in_month(number: int, month: int) -> dict:
+    return archive_game(number, ended=datetime(2026, month, 20, number, tzinfo=UTC))
+
+
+def asked_by_a_check(collection, substitute) -> list[str]:
+    """The months that a check asks for, in order."""
+    before = len(substitute.asked_months())
+    collection.sync.check()
+    return substitute.asked_months()[before:]
+
+
+def test_the_first_check_of_an_empty_collection_imports_every_month_of_the_range(
+    collection, substitute
+):
+    collection.days = 90
+    substitute.months = {
+        "2026-11": [game_at(1)],
+        "2026-10": [in_month(2, 10)],
+        "2026-08": [in_month(3, 8)],
+        # Ends before the range starts.
+        "2026-07": [in_month(4, 7)],
+    }
+
+    asked = asked_by_a_check(collection, substitute)
+
+    # The current month first, so that no older one holds it up.
+    assert asked == RANGE
+    assert collection.uuids() == uuids(1, 2, 3)
+    status = collection.sync.status()
+    assert (status.outcome, status.added, status.message) == ("new_games", 3, None)
+
+
+@pytest.mark.parametrize(
+    ("moment", "days", "months"),
+    [
+        # The range starts with the first second of November.
+        (datetime(2026, 11, 15, tzinfo=UTC), 14, ["2026-11"]),
+        # A second earlier is in October.
+        (datetime(2026, 11, 14, 23, 59, 59, tzinfo=UTC), 14, ["2026-11", "2026-10"]),
+        (datetime(2027, 1, 20, tzinfo=UTC), 30, ["2027-01", "2026-12"]),
+        # A whole February lies between the two ends.
+        (datetime(2027, 3, 2, tzinfo=UTC), 31, ["2027-03", "2027-02", "2027-01"]),
+        # The first day of a month, whose previous month is asked for once.
+        (datetime(2026, 12, 1, 12, tzinfo=UTC), 40, ["2026-12", "2026-11", "2026-10"]),
+    ],
+)
+def test_the_months_of_the_range_are_those_that_it_overlaps(
+    moment, days, months, collection, substitute, passing
+):
+    passing.moment = moment
+    collection.days = days
+
+    assert asked_by_a_check(collection, substitute) == months
+
+
+def test_a_complete_month_is_not_asked_for_again(run, substitute, passing):
+    collection = run()
+    collection.days = 90
+    collection.sync.check()
+
+    for _ in range(3):
+        passing.pass_(20)
+        assert asked_by_a_check(collection, substitute) == ["2026-11"]
+
+    restarted = run()
+    restarted.days = 90
+    assert asked_by_a_check(restarted, substitute) == ["2026-11"]
+
+
+@pytest.mark.parametrize("reply", ["games", "404"])
+@pytest.mark.parametrize(
+    ("moment", "complete"),
+    [
+        (datetime(2026, 12, 1, 23, 59, 59, tzinfo=UTC), False),
+        (datetime(2026, 12, 2, 0, 0, 0, tzinfo=UTC), True),
+    ],
+)
+def test_a_month_is_complete_when_fetched_a_day_after_its_end(
+    moment, complete, reply, collection, substitute, passing
+):
+    passing.moment = moment
+    collection.days = 5
+    if reply == "404":
+        substitute.month_replies["2026-11"] = httpx.Response(404)
+    assert asked_by_a_check(collection, substitute) == ["2026-12", "2026-11"]
+    assert collection.sync.status().message is None
+
+    # Past the first day, so only a month that is not complete is asked for beside December.
+    passing.moment = datetime(2026, 12, 2, 6, tzinfo=UTC)
+    passing.seconds += 20
+
+    again = ["2026-12"] if complete else ["2026-12", "2026-11"]
+    assert asked_by_a_check(collection, substitute) == again
+    # Now it is complete either way.
+    assert asked_by_a_check(collection, substitute) == ["2026-12"]
+
+
+def test_a_month_fetched_before_its_end_is_asked_for_again_with_its_etag(
+    run, substitute, passing
+):
+    substitute.months["2026-11"] = [game_at(1)]
+    run().sync.check()
+    assert "If-None-Match" not in substitute.requests[-1].headers
+    passing.moment = datetime(2026, 12, 10, tzinfo=UTC)
+    restarted = run()
+    restarted.days = 30
+
+    assert asked_by_a_check(restarted, substitute) == ["2026-12", "2026-11"]
+
+    assert substitute.requests[-1].headers["If-None-Match"].startswith('W/"')
+    # Unchanged since, and complete by that answer.
+    assert restarted.sync.status().outcome == "unchanged"
+    assert asked_by_a_check(restarted, substitute) == ["2026-12"]
+
+
+def test_the_month_that_just_ended_is_completed_by_a_running_application(
+    collection, substitute, passing
+):
+    passing.moment = datetime(2026, 11, 30, 23, 59, 50, tzinfo=UTC)
+    collection.days = 30
+    collection.sync.check()
+    # Into the second day of December.
+    passing.pass_(24 * 3600 + 20)
+
+    assert asked_by_a_check(collection, substitute) == ["2026-12", "2026-11"]
+    assert asked_by_a_check(collection, substitute) == ["2026-12"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.ConnectError("no network"),
+        httpx.Response(500),
+        httpx.Response(200, json={"games": None}),
+    ],
+    ids=["offline", "status 500", "unexpected shape"],
+)
+def test_a_month_that_is_not_given_is_asked_for_again_with_the_next_check(
+    reply, collection, substitute, passing
+):
+    collection.days = 90
+    substitute.months = {"2026-11": [game_at(1)], "2026-09": [in_month(3, 9)]}
+    substitute.month_replies["2026-10"] = reply
+
+    assert asked_by_a_check(collection, substitute) == RANGE
+
+    # Neither the current month nor a further one waits for it.
+    assert collection.uuids() == uuids(1, 3)
+    status = collection.sync.status()
+    assert (status.outcome, status.added) == ("error", 2)
+    assert "chess.com" in status.message
+    assert status.next_check_at == passing.moment + timedelta(seconds=20)
+
+    passing.pass_(20)
+    assert asked_by_a_check(collection, substitute) == ["2026-11", "2026-10"]
+    assert collection.sync.status().outcome == "error"
+
+    del substitute.month_replies["2026-10"]
+    substitute.months["2026-10"] = [in_month(2, 10)]
+    passing.pass_(20)
+    assert asked_by_a_check(collection, substitute) == ["2026-11", "2026-10"]
+
+    assert collection.uuids() == uuids(1, 2, 3)
+    assert collection.sync.status().message is None
+    assert asked_by_a_check(collection, substitute) == ["2026-11"]
+
+
+def test_a_month_that_cannot_be_stored_is_not_complete(collection, substitute, tmp_path):
+    broken = tmp_path / "games" / "2026-10.json"
+    broken.parent.mkdir()
+    broken.write_text("half a fi", encoding="utf-8")
+    collection.days = 30
+    substitute.months["2026-10"] = [in_month(1, 10)]
+    collection.sync.check()
+    assert "2026-10.json" in collection.sync.status().message
+
+    broken.unlink()
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11", "2026-10"]
+    assert collection.uuids() == uuids(1)
+    assert asked_by_a_check(collection, substitute) == ["2026-11"]
+
+
+def test_a_month_with_a_game_that_cannot_be_read_counts_as_fetched(collection, substitute):
+    broken = in_month(2, 10)
+    del broken["white"]
+    collection.days = 30
+    substitute.months["2026-10"] = [in_month(1, 10), broken]
+    collection.sync.check()
+    assert "2026-10: 1" in collection.sync.status().message
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11"]
+
+
+def test_a_429_ends_the_check_and_the_months_follow_after_the_pause(
+    collection, substitute, passing
+):
+    collection.days = 90
+    substitute.month_replies["2026-10"] = httpx.Response(429)
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11", "2026-10"]
+
+    status = collection.sync.status()
+    assert status.outcome == "error"
+    # One reason, however many months wait.
+    assert status.message.count("429") == 1
+    assert status.next_check_at == passing.moment + timedelta(seconds=60)
+    collection.sync.request_range_check()
+    assert collection.sync.seconds_until_due() == 60
+
+    del substitute.month_replies["2026-10"]
+    passing.pass_(60)
+    assert asked_by_a_check(collection, substitute) == RANGE
+    assert collection.sync.status().outcome == "unchanged"
+
+
+def test_an_unknown_user_is_asked_about_once_in_a_check_of_several_months(
+    collection, substitute
+):
+    substitute.known_user = False
+    collection.days = 90
+
+    collection.sync.check()
+
+    assert len(substitute.requests) == 1
+
+
+def test_older_months_do_not_shorten_the_interval(collection, substitute, passing):
+    collection.days = 30
+    substitute.months["2026-10"] = [in_month(1, 10)]
+    passing.pass_(IDLE_AFTER)
+
+    collection.sync.check()
+
+    assert collection.sync.status().outcome == "new_games"
+    assert collection.sync.seconds_until_due() == 300
+
+
+def test_a_game_of_the_previous_month_still_shortens_the_interval_on_the_first_day(
+    collection, substitute, passing
+):
+    passing.moment = datetime(2026, 12, 1, 8, tzinfo=UTC)
+    substitute.months["2026-11"] = [game_at(1, day=30)]
+    passing.pass_(IDLE_AFTER)
+
+    collection.sync.check()
+
+    assert collection.sync.seconds_until_due() == 20
+
+
+def test_a_changed_range_is_checked_at_once_without_shortening_the_interval(
+    collection, substitute, passing
+):
+    passing.pass_(IDLE_AFTER)
+    collection.sync.check()
+    assert collection.sync.seconds_until_due() == 300
+    substitute.months["2026-09"] = [in_month(1, 9)]
+    collection.days = 90
+
+    collection.sync.request_range_check()
+
+    assert collection.sync.seconds_until_due() == 0
+    assert asked_by_a_check(collection, substitute) == RANGE
+    assert collection.uuids() == uuids(1)
+    assert collection.sync.seconds_until_due() == 300
+
+
+def test_a_narrower_range_removes_nothing(collection, substitute):
+    collection.days = 90
+    substitute.months["2026-08"] = [in_month(1, 8)]
+    collection.sync.check()
+    collection.days = 1
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11"]
+
+    assert collection.uuids() == uuids(1)
+
+
+def test_a_month_fetched_by_hand_is_complete(collection, substitute):
+    collection.sync.fetch_month(Month(2026, 10))
+    collection.days = 30
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11"]
+
+
+def test_a_month_fetched_by_hand_too_early_is_not_complete(collection, substitute, passing):
+    passing.moment = datetime(2026, 11, 1, 23, 0, tzinfo=UTC)
+    collection.sync.fetch_month(Month(2026, 10))
+    passing.moment = datetime(2026, 11, 15, tzinfo=UTC)
+    collection.days = 30
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11", "2026-10"]
+
+
+def test_a_month_that_could_not_be_fetched_by_hand_is_not_complete(collection, substitute):
+    substitute.month_replies["2026-10"] = httpx.Response(500)
+    with pytest.raises(ChessComError):
+        collection.sync.fetch_month(Month(2026, 10))
+    del substitute.month_replies["2026-10"]
+    collection.days = 30
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11", "2026-10"]
+
+
+def test_a_complete_month_stays_complete_when_fetching_it_again_fails(collection, substitute):
+    collection.sync.fetch_month(Month(2026, 10))
+    substitute.month_replies["2026-10"] = httpx.Response(500)
+    with pytest.raises(ChessComError):
+        collection.sync.fetch_month(Month(2026, 10))
+    collection.days = 30
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11"]
+
+
+def test_the_state_file_says_which_months_are_complete(collection, tmp_path):
+    collection.days = 30
+
+    collection.sync.check()
+
+    months = json.loads((tmp_path / "games" / "sync.json").read_text(encoding="utf-8"))["months"]
+    assert {month: record["completed"] for month, record in months.items()} == {
+        "2026-11": False,
+        "2026-10": True,
+    }
+
+
+def test_no_month_of_a_state_file_of_the_first_version_is_complete(run, substitute, tmp_path):
+    path = tmp_path / "games" / "sync.json"
+    path.parent.mkdir()
+    # Fetched well after its end, which the first version did not record.
+    record = {"etag": 'W/"old"', "checked_at": "2026-11-10T08:00:00Z", "problem": None}
+    first = {"schema_version": 1, "months": {"2026-10": record}, "last": None}
+    path.write_text(json.dumps(first), encoding="utf-8")
+    collection = run()
+    collection.days = 30
+
+    assert asked_by_a_check(collection, substitute) == ["2026-11", "2026-10"]
+
+    assert substitute.requests[-1].headers["If-None-Match"] == 'W/"old"'
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["schema_version"] == 2
+    assert stored["months"]["2026-10"]["completed"] is True
+
+
+def test_the_incomplete_months_of_a_range_are_named_oldest_first(collection, substitute):
+    since = START - timedelta(days=90)
+
+    def incomplete() -> list[str]:
+        return [str(month) for month in collection.sync.incomplete_months(since, START)]
+
+    assert incomplete() == ["2026-08", "2026-09", "2026-10", "2026-11"]
+    collection.days = 90
+    substitute.month_replies["2026-09"] = httpx.Response(500)
+
+    collection.sync.check()
+
+    # The current month is never complete: it has not ended.
+    assert incomplete() == ["2026-09", "2026-11"]
+
+
+def test_a_range_that_cannot_be_read_leaves_the_current_month_checked(
+    config_data, substitute, passing, tmp_path, caplog
+):
+    settings = ChessComConfig(**config_data["chess_com"])
+
+    def unreadable() -> int:
+        raise DataFileError("Nie można odczytać pliku danych settings.json")
+
+    sync = Synchronization(
+        settings,
+        ChessCom(settings, transport=httpx.MockTransport(substitute), clock=passing.clock),
+        GameStore(tmp_path),
+        GameFeed(),
+        range_days=unreadable,
+        clock=passing.clock,
+        now=passing.now,
+    )
+
+    sync.check()
+
+    assert substitute.asked_months() == ["2026-11"]
+    assert sync.status().outcome == "unchanged"
+    assert "settings.json" in caplog.text

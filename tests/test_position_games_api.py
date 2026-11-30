@@ -8,6 +8,7 @@ import pytest
 from chess_com_substitute import USERNAME, ChessComSubstitute, archive_game
 from fastapi.testclient import TestClient
 
+from chess_analysis.chess_com import Month
 from chess_analysis.config import load_config
 from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
@@ -93,6 +94,13 @@ def client(config_data, write_config, substitute) -> TestClient:
     return TestClient(app, base_url=OWN_ADDRESS)
 
 
+def months_back(days: int) -> list[str]:
+    """The months that the last `days` days overlap, oldest first. While none of them
+    has been fetched a day after its end, all of them are missing.
+    """
+    return sorted({f"{NOW - timedelta(days=back):%Y-%m}" for back in range(days + 1)})
+
+
 def search(client: TestClient, moves: str, color: str = "white", **params) -> dict:
     response = client.get(
         "/api/position-games", params={"fen": fen_after(moves), "color": color, **params}
@@ -125,7 +133,7 @@ def test_a_found_game_is_described(client, store):
         "state": "searched",
         "days": 30,
         "max_move": 15,
-        "missing_months": [],
+        "missing_months": months_back(30),
         "record": {"wins": 1, "draws": 0, "losses": 0},
         "games": [
             {
@@ -237,7 +245,9 @@ def test_the_range_starts_exactly_the_days_back(
         engine=EngineSettings(lines=3, depth=20),
         position_search=PositionSearchSettings(days=days, max_move=15),
     )
-    positions = PositionSearch(store, settings, now=lambda: now)
+    positions = PositionSearch(
+        store, settings, now=lambda: now, incomplete_months=lambda since, until: ()
+    )
 
     result = positions.find(chess.Board(fen_after("c4")), "white")
 
@@ -281,7 +291,7 @@ def test_a_position_beyond_the_move_number_is_out_of_range(client, store):
         "state": "out_of_range",
         "days": 30,
         "max_move": 2,
-        "missing_months": [],
+        "missing_months": months_back(30),
         "record": NOTHING,
         "games": [],
     }
@@ -308,7 +318,7 @@ def test_the_initial_position_is_not_searched(client, store):
             "state": "initial_position",
             "days": 30,
             "max_move": 15,
-            "missing_months": [],
+            "missing_months": months_back(30),
             "record": NOTHING,
             "games": [],
         }
@@ -474,6 +484,45 @@ def test_the_games_of_an_unreadable_month_are_left_out(client, store, tmp_path):
     (tmp_path / "data" / "games" / f"{month:%Y-%m}.json").write_text("half", encoding="utf-8")
 
     assert found(search(client, "c4")) == [(uuid_of(1), 1)]
+
+
+def test_the_months_of_the_range_that_are_not_complete_are_named(client):
+    choose(client, days=90)
+    months = months_back(90)
+    # It ended more than a day ago.
+    past = months[1]
+    assert search(client, "c4")["missing_months"] == months
+
+    year, month = past.split("-")
+    fetched = client.post("/api/games/months", json={"year": int(year), "month": int(month)})
+    assert fetched.status_code == 200, fetched.text
+
+    result = search(client, "c4")
+
+    assert result["missing_months"] == [name for name in months if name != past]
+
+
+def test_the_search_names_the_months_of_its_own_range(store, tmp_path):
+    now = datetime(2026, 11, 15, 12, tzinfo=UTC)
+    settings = SettingsStore(
+        tmp_path / "data",
+        engine=EngineSettings(lines=3, depth=20),
+        position_search=PositionSearchSettings(days=40, max_move=15),
+    )
+    asked = []
+
+    def incomplete_months(since: datetime, until: datetime):
+        asked.append((since, until))
+        return (Month(2026, 10), Month(2026, 11))
+
+    positions = PositionSearch(
+        store, settings, now=lambda: now, incomplete_months=incomplete_months
+    )
+
+    result = positions.find(chess.Board(fen_after("c4")), "white")
+
+    assert result.missing_months == ("2026-10", "2026-11")
+    assert asked == [(now - timedelta(days=40), now)]
 
 
 def test_an_unreadable_settings_file_is_reported(client, tmp_path):

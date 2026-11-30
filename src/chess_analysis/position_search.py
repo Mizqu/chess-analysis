@@ -2,7 +2,8 @@
 
 A position is the first four fields of a FEN, a capture in passing counting only
 while it is legal, so the order of the moves does not matter. The search reads the
-collected games alone: it asks neither the network nor the engine.
+collected games alone: it asks neither the network nor the engine. It names the
+months of its range that may still lack games.
 
 The moves of a collected game never change, so its positions are worked out once,
 when a search first meets it, and are kept in memory. The games themselves are read
@@ -10,7 +11,7 @@ anew for every search, so that it knows the new ones and the finished analyses.
 """
 
 import threading
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -18,12 +19,13 @@ from typing import Literal
 import chess
 
 from chess_analysis.catalog.variant_games import Record, record
+from chess_analysis.chess_com import Month
 from chess_analysis.config import MAX_SEARCH_DAYS, MAX_SEARCH_MOVE
 from chess_analysis.game_analysis.game_moves import read_game
 from chess_analysis.game_collection.games import Color, Game
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.move_classification import Category
-from chess_analysis.settings import PositionSearchSettings, SettingsStore
+from chess_analysis.settings import SettingsStore
 
 # "initial_position" and "out_of_range": the position is one that is not searched.
 SearchState = Literal["searched", "initial_position", "out_of_range"]
@@ -110,15 +112,22 @@ class _Positions:
 class PositionSearch:
     """Safe to share between threads.
 
-    `now` gives the time from which the days of the range are counted back.
+    `now` gives the time from which the days of the range are counted back, and
+    `incomplete_months` the months between two times that may still lack games.
     """
 
     def __init__(
-        self, games: GameStore, settings: SettingsStore, *, now: Callable[[], datetime]
+        self,
+        games: GameStore,
+        settings: SettingsStore,
+        *,
+        now: Callable[[], datetime],
+        incomplete_months: Callable[[datetime, datetime], Iterable[Month]],
     ) -> None:
         self._games = games
         self._settings = settings
         self._now = now
+        self._incomplete_months = incomplete_months
         # By the uuid of the game.
         self._positions: dict[str, _Positions] = {}
         # So that searches that run at once do not work out the same positions.
@@ -133,6 +142,11 @@ class PositionSearch:
         range that the user chose cannot be read.
         """
         chosen = self._settings.position_search()
+        now = self._now()
+        since = now - timedelta(days=chosen.days)
+        # Before the games are read, so that no month whose games the search missed,
+        # because it was completed meanwhile, counts as complete.
+        missing = tuple(str(month) for month in self._incomplete_months(since, now))
         state: SearchState = "searched"
         matches: tuple[Match, ...] = ()
         if _position(board) == _INITIAL_POSITION:
@@ -140,12 +154,12 @@ class PositionSearch:
         elif board.ply() > 2 * chosen.max_move:
             state = "out_of_range"
         else:
-            matches = self._matches(board, color, chosen, exclude)
+            matches = self._matches(board, color, chosen.max_move, now, since, exclude)
         return SearchResult(
             state=state,
             days=chosen.days,
             max_move=chosen.max_move,
-            missing_months=(),
+            missing_months=missing,
             record=record(match.game for match in matches),
             games=matches,
         )
@@ -154,25 +168,28 @@ class PositionSearch:
         self,
         board: chess.Board,
         color: Color,
-        chosen: PositionSearchSettings,
+        max_move: int,
+        now: datetime,
+        since: datetime,
         exclude: str | None,
     ) -> tuple[Match, ...]:
-        """The matches of the position of `board` in the chosen range, newest first."""
+        """The matches of the position of `board` in the games that ended from `since`
+        to `now` and up to Black's move `max_move`, newest first.
+        """
         position = _position(board)
-        now = self._now()
         # Every game that any range reaches, so that a later search with another colour
         # or more days has no positions of these games left to work out.
         reachable = self._games.games(since=now - timedelta(days=MAX_SEARCH_DAYS))
         worked_out = self._positions_of(reachable)
-        since = (now - timedelta(days=chosen.days)).timestamp()
+        earliest = since.timestamp()
         return tuple(
             _match(game, positions, ply, board)
             for game, positions in zip(reachable, worked_out, strict=True)
             if game.color == color
-            and game.end_time >= since
+            and game.end_time >= earliest
             and game.uuid != exclude
             and (ply := positions.first_plies.get(position)) is not None
-            and ply <= 2 * chosen.max_move
+            and ply <= 2 * max_move
         )
 
     def _positions_of(self, games: list[Game]) -> list[_Positions]:

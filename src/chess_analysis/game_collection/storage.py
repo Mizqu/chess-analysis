@@ -27,7 +27,9 @@ _SYNC_FILE = "sync.json"
 # the version of the rules that gave the categories of an analysis.
 _GAMES_SCHEMA_VERSION = 2
 _EARLIER_GAMES_SCHEMA_VERSION = 1
-_SYNC_SCHEMA_VERSION = 1
+# Of the state of the synchronisation. Version 2 added which months are complete.
+_SYNC_SCHEMA_VERSION = 2
+_EARLIER_SYNC_SCHEMA_VERSION = 1
 
 Outcome = Literal["new_games", "unchanged", "error"]
 
@@ -44,6 +46,9 @@ class MonthRecord(BaseModel):
     checked_at: datetime
     # What was left out of that content, written for the user.
     problem: str | None
+    # The month was fetched late enough after its end to lack no game. Absent from
+    # a file of version 1, so none of its months is complete.
+    completed: bool = False
 
 
 class LastCheck(BaseModel):
@@ -71,7 +76,7 @@ class _MonthFile(BaseModel):
 
 
 class _SyncFile(SyncState):
-    schema_version: Literal[_SYNC_SCHEMA_VERSION]
+    schema_version: Literal[_EARLIER_SYNC_SCHEMA_VERSION, _SYNC_SCHEMA_VERSION]
 
 
 class GameStore:
@@ -87,7 +92,10 @@ class GameStore:
         self._months: dict[Path, DataDocument[_MonthFile]] = {}
         self._month_documents = threading.Lock()
         self._sync = DataDocument(
-            self._directory / _SYNC_FILE, _SyncFile, version=_SYNC_SCHEMA_VERSION
+            self._directory / _SYNC_FILE,
+            _SyncFile,
+            version=_SYNC_SCHEMA_VERSION,
+            earlier_versions=(_EARLIER_SYNC_SCHEMA_VERSION,),
         )
         for path in self._month_files():
             self._month(path)
