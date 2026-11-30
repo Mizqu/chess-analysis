@@ -1,15 +1,21 @@
 """Analyse the collected games in the background, one after another (specification 4.9).
 
-The games without a stored analysis are the queue, newest first; a game that the
-user asked to analyse again goes before them. A game that arrives gets its opening
-at once. One that is too short to analyse is stored as skipped.
+The games without a stored analysis and those whose analysis earlier rules made
+are the queue, newest first; a game that the user asked to analyse again goes
+before them. A game that arrives gets its opening at once. One that is too short
+to analyse is stored as skipped.
 
 An analysis that fails is stored as failed and tried again after a restart. One
 whose result cannot be stored counts as failed until then. Stopping the queue
 leaves the game in analysis as it was.
 
+A game of earlier rules is recalculated (position games specification 4.9): it
+stays ready with its old analysis until the new one is stored. A recalculation
+that fails, or whose result cannot be stored, leaves the old analysis and is
+tried again after a restart.
+
 An analysed game whose variant the explorer could not name has it looked for once
-after the next start, while no game waits for its analysis.
+after the next start, while the queue is empty.
 
 A key that another `repertoire.split_move` gave is removed at the start and looked
 for again before the queued games, without analysing the game. When the explorer
@@ -20,12 +26,17 @@ import logging
 import threading
 import traceback
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from pydantic import BaseModel
 
 from chess_analysis.config import Opening
 from chess_analysis.engine import Abandonment, AnalysisAbandoned, EngineError
-from chess_analysis.game_analysis.analyser import AnalysedGame, GameAnalyser
+from chess_analysis.game_analysis.analyser import (
+    AnalysedGame,
+    GameAnalyser,
+    TheoryUnavailable,
+)
 from chess_analysis.game_analysis.game_moves import UnreadableGame, read_game
 from chess_analysis.game_analysis.opening_assignment import assigned_opening
 from chess_analysis.game_collection.analyses import (
@@ -61,6 +72,16 @@ class AnalysisProgress(BaseModel):
     total_positions: int | None = None
 
 
+@dataclass(frozen=True)
+class _Running:
+    """The game that the queue works on."""
+
+    uuid: str
+    abandonment: Abandonment
+    # Of a ready analysis, so the game stays ready meanwhile.
+    recalculation: bool
+
+
 class AnalysisQueue:
     """Safe to share between threads.
 
@@ -85,14 +106,16 @@ class AnalysisQueue:
         self._unnamed: list[Game] = []
         # Ends the wait for a build before the search for such a key.
         self._naming = Abandonment()
-        # Guards the three fields below, and the choice of the next game.
+        # Guards the four fields below, and the choice of the next game.
         self._lock = threading.RLock()
-        # The game in analysis, with what ends its analysis.
-        self._running: tuple[str, Abandonment] | None = None
+        # The game in analysis or recalculation.
+        self._running: _Running | None = None
         # The games that the user asked to analyse again, in the order of asking.
         self._requested: list[str] = []
         # Why the result of a game could not be stored.
         self._unsaved: dict[str, str] = {}
+        # The games whose recalculation failed: they keep their analysis until a restart.
+        self._kept: set[str] = set()
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
@@ -107,7 +130,7 @@ class AnalysisQueue:
         self._naming.abandon()
         with self._lock:
             if self._running is not None:
-                self._running[1].abandon()
+                self._running.abandonment.abandon()
         self._wake.set()
         if self._thread is not None:
             self._thread.join(_STOP_TIMEOUT_SECONDS)
@@ -141,7 +164,9 @@ class AnalysisQueue:
         if game.analysis is not None:
             return entry
         with self._lock:
-            if self._running is not None and self._running[0] == game.uuid:
+            running = self._running_on(game.uuid)
+            # A recalculation that still ends after the analysis was removed is not one.
+            if running is not None and not running.recalculation:
                 return entry.model_copy(update={"analysis_state": "running"})
             if game.uuid in self._unsaved:
                 return entry.model_copy(update={"analysis_state": "failed"})
@@ -155,23 +180,28 @@ class AnalysisQueue:
     def reanalyse(self, uuid: str) -> ListedGame | None:
         """Analyse the game again, before the queued ones; None for an unknown game.
 
-        The stored analysis is removed. A game in analysis, and one too short to
-        analyse, stays as it is. Raises `DataFileError`.
+        The stored analysis is removed, also while it is recalculated, which ends
+        then. A game in analysis, and one too short to analyse, stays as it is.
+        Raises `DataFileError`.
         """
         game = self._store.game(uuid)
         if game is None:
             return None
         with self._lock:
-            if self._running is not None and self._running[0] == uuid:
+            running = self._running_on(uuid)
+            if running is not None and not running.recalculation:
                 return self.listed(game)
             changed = self._store.change(game, _without_result)
             if changed is None:
                 return None
             if changed.analysis is None:
+                if running is not None:
+                    running.abandonment.abandon()
                 self._unsaved.pop(uuid, None)
                 if uuid not in self._requested:
                     self._requested.append(uuid)
-        self._publish(self.listed(changed))
+            # Held back from the queue until it is told, so that "running" comes after.
+            self._publish(self.listed(changed))
         self._wake.set()
         return self.listed(changed)
 
@@ -229,19 +259,25 @@ class AnalysisQueue:
         ]
 
     def _analyse_next(self) -> bool:
-        """Analyse the next game of the queue; False when there is none."""
+        """Analyse or recalculate the next game of the queue; False when there is none."""
         with self._lock:
             if self._stopping.is_set() or (game := self._next_game()) is None:
                 return False
-            abandonment = Abandonment()
-            self._running = game.uuid, abandonment
+            running = _Running(
+                game.uuid, Abandonment(), recalculation=game.analysis is not None
+            )
+            self._running = running
         stored = None
         try:
-            stored = self._analyse(game, abandonment)
+            if running.recalculation:
+                self._recalculate(game, running.abandonment)
+            else:
+                stored = self._analyse(game, running.abandonment)
         finally:
             with self._lock:
                 self._running = None
-        if not self._stopping.is_set():
+        # A recalculation tells of its end itself.
+        if not running.recalculation and not self._stopping.is_set():
             self._publish(self.listed(stored or game))
         return True
 
@@ -276,12 +312,52 @@ class AnalysisQueue:
             game.uuid: game
             # Newest first.
             for game in self._store.games()
-            if game.analysis is None and game.uuid not in self._unsaved
+            if self._waits(game)
         }
         self._requested = [uuid for uuid in self._requested if uuid in waiting]
         if self._requested:
             return waiting[self._requested[0]]
         return next(iter(waiting.values()), None)
+
+    def _waits(self, game: Game) -> bool:
+        """Whether `game` is in the queue, to be analysed or recalculated."""
+        if game.analysis is None:
+            return game.uuid not in self._unsaved
+        return game.analysis.of_earlier_rules and game.uuid not in self._kept
+
+    def _running_on(self, uuid: str) -> _Running | None:
+        """What the queue works on, when that is the game `uuid`. Take the lock first."""
+        running = self._running
+        return running if running is not None and running.uuid == uuid else None
+
+    def _recalculate(self, game: Game, abandonment: Abandonment) -> None:
+        """Replace the analysis of `game` with one by the rules as they are now."""
+        try:
+            analysis = self._analyser.recalculate(game, abandonment)
+            with self._lock:
+                # Not when the queue stops or a new analysis was asked for meanwhile.
+                abandonment.check()
+                stored = self._store.change(
+                    game, lambda stored: stored.model_copy(update={"analysis": analysis})
+                )
+                if stored is not None:
+                    self._publish(self.listed(stored))
+            return
+        except AnalysisAbandoned:
+            return
+        except (UnreadableGame, EngineError, TheoryUnavailable, DataFileError) as error:
+            problem = str(error)
+        except OSError as error:
+            problem = f"Nie można zapisać danych aplikacji: {error}"
+        except Exception as error:
+            _log_failure(f"Przeliczenie analizy partii {game.uuid} nie powiodło się", error)
+            problem = f"błąd programu ({type(error).__name__})"
+        # The engine fails when the application closes it, which is no failure of the game.
+        if self._stopping.is_set():
+            return
+        _log.warning("Partia %s zachowuje wcześniejszą analizę: %s", game.uuid, problem)
+        with self._lock:
+            self._kept.add(game.uuid)
 
     def _analyse(self, game: Game, abandonment: Abandonment) -> Game | None:
         """Analyse `game` and store the result; None when nothing was stored."""
