@@ -1,10 +1,11 @@
 // A catalog position on a board of its own, with the live analysis and the checkpoint:
 // the user walks the main line of the variant, tries moves from it and reads the
-// description of the position beside the board.
+// description of the position beside the board. The board also shows the lines of
+// Claude's from the conversation of the catalog.
 
 import {createAnalysedBoard} from "./analysed_board.js"
 import {descriptionMarks, descriptionParts} from "./catalog_description.js"
-import {INITIAL_FEN, formatLine, samePosition} from "./formatting.js"
+import {INITIAL_FEN, formatLine, positionKey, samePosition} from "./formatting.js"
 import {categoryLegend} from "./move_categories.js"
 import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
@@ -31,6 +32,9 @@ export function createCatalogBoard(
     // catalog gives it, the place of its position on the main line of the repertoire
     // and the place of the board, see navigation.js. Null while the view is closed.
     let shown = null
+    // Position -> a path to it from the initial position, for the positions that the
+    // board has shown.
+    const shownPaths = new Map()
     const positions = createPositions(render, {askExplorer: false})
     const savedLines = createSavedLines(part("saved-lines"), {
         store: lineStore,
@@ -93,10 +97,14 @@ export function createCatalogBoard(
             root.querySelector(`[data-step="${name}"]`).disabled = !control.enabled(place)
         }
         renderMoves(repertoire, place, opening.fen)
+        const path = navigation.boardPath(place)
+        if (path !== null) {
+            shownPaths.set(positionKey(fen), path)
+        }
         savedLines.show({
             context: {opening_id: opening.id},
             subject: `catalog/${opening.id}/${variant.id}`,
-            path: navigation.boardPath(place),
+            path,
             canMove: legalMoves.length > 0,
         })
         marks.show(opening.color, samePosition(fen, variant.fen)
@@ -140,8 +148,9 @@ export function createCatalogBoard(
 
     return {
         // Shows the catalog position of `variant`, a variant of the catalog of
-        // `opening`, whose repertoire is `repertoire`. Throws when the repertoire no
-        // longer leads to that position. The view must be on the screen.
+        // `opening`, whose repertoire is `repertoire`, in place of what the view
+        // shows. Throws when the repertoire no longer leads to that position, and
+        // then changes nothing. The view must be on the screen.
         open({opening, repertoire, variant}) {
             const built = navigation.findVariant(repertoire, variant.id)
             const catalogIndex = variant.moves.length - repertoire.opening_moves.length
@@ -162,6 +171,8 @@ export function createCatalogBoard(
             })
             // Over the board, which is in its container by now.
             marks ??= createPieceMarks(root.querySelector(".board"), {passive: true})
+            // A recording of what was shown before keeps its moves.
+            savedLines.end()
             shown = {opening, repertoire, variant, catalogIndex, place}
             title.textContent = variant.name
             line.textContent = `${opening.name} · `
@@ -190,5 +201,30 @@ export function createCatalogBoard(
         },
 
         isOpen: () => shown !== null,
+
+        // What a question about the board tells Claude besides its message, or null
+        // while the view is closed.
+        question() {
+            if (shown === null) {
+                return null
+            }
+            return {
+                catalog: true,
+                opening_id: shown.opening.id,
+                variant_id: shown.variant.id,
+                fen: navigation.currentPosition(shown.place).fen,
+            }
+        },
+
+        // Whether the view shows the variant that the question `asked` was about.
+        shows({opening_id: openingId, variant_id: variantId}) {
+            return shown?.opening.id === openingId && shown.variant.id === variantId
+        },
+
+        // Puts a line of Claude's on the board of the shown variant.
+        showLine(line) {
+            const known = {shownPaths, repertoire: shown.repertoire}
+            replace(navigation.claudePlace(shown.place, line, known))
+        },
     }
 }

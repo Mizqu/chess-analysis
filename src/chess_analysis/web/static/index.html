@@ -369,6 +369,21 @@
                 <ol data-cards class="catalog-cards" aria-label="Warianty debiutu"></ol>
             </div>
             <div data-board-view class="layout catalog-board-layout" hidden>
+                <div class="sidebar wood">
+                    <section data-chat class="chat wood-dark" aria-labelledby="catalog-chat-title">
+                        <h2 id="catalog-chat-title">Czat z Claude'em</h2>
+                        <ol data-messages></ol>
+                        <form>
+                            <textarea name="message" rows="2" aria-label="Wiadomość do Claude'a w katalogu"
+                                placeholder="Zapytaj o ten wariant"></textarea>
+                            <div class="actions">
+                                <button type="submit" class="primary">Wyślij</button>
+                                <button type="button" data-stop hidden>Przerwij</button>
+                                <button type="button" data-new>Nowa rozmowa</button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
                 <div class="stage felt">
                     <section class="board-row" aria-label="Szachownica katalogu">
                         <div class="evaluation-slot"></div>

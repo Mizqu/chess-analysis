@@ -13,6 +13,7 @@ from chess_analysis.assistant.events import (
 from chess_analysis.assistant.prompt import (
     CATALOG_DESCRIPTION_REQUEST,
     EXPLANATION_REQUEST,
+    CatalogContext,
     StudyContext,
 )
 
@@ -25,6 +26,7 @@ __all__ = [
     "AnswerFailed",
     "AnswerText",
     "Assistant",
+    "CatalogContext",
     "ClientFactory",
     "LineMove",
     "ShownLine",

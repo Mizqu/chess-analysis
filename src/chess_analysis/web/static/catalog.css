@@ -281,8 +281,11 @@
 
 /* ---------- A catalog position on its board ---------- */
 
-.layout.catalog-board-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 392px);
+/* The chat has its column to itself: it stands at its foot and grows up to the whole
+   of it. */
+.catalog-board-layout .chat {
+    max-height: calc(100% - 24px);
+    margin-top: auto;
 }
 
 .catalog-position,
@@ -312,10 +315,6 @@
 }
 
 @media (max-width: 1360px) {
-    .layout.catalog-board-layout {
-        grid-template-columns: minmax(0, 1fr) 352px;
-    }
-
     .catalog-card {
         --diagram-size: 264px;
     }

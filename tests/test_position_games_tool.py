@@ -109,8 +109,8 @@ def call(tool, arguments: dict | None = None) -> tuple[str, bool]:
     return reply["content"][0]["text"], reply["is_error"]
 
 
-def told(tool) -> dict:
-    answer, failed = call(tool)
+def told(tool, arguments: dict | None = None) -> dict:
+    answer, failed = call(tool, arguments)
     assert not failed, answer
     return json.loads(answer)
 
@@ -131,22 +131,123 @@ def moved(result: dict) -> list[tuple[str, str | None]]:
     return [(entry["date"], entry["next_move"]) for entry in result["games"]]
 
 
-def test_the_tool_has_no_input(asked):
+def test_the_only_input_of_the_tool_is_an_optional_page(asked):
     tool = asked(studied("c4"))
 
     assert tool.name == "find_position_games"
     assert tool.input_schema["type"] == "object"
-    assert tool.input_schema["properties"] == {}
+    assert list(tool.input_schema["properties"]) == ["page"]
+    page = tool.input_schema["properties"]["page"]
+    assert (page["type"], page["minimum"], page["default"]) == ("integer", 1, 1)
+    assert "required" not in tool.input_schema
     assert tool.input_schema["additionalProperties"] is False
 
 
 @pytest.mark.parametrize(
-    "arguments", [{"fen": fen_after("c4")}, {"color": "black"}, {"days": 90}]
+    "arguments",
+    [
+        {"fen": fen_after("c4")},
+        {"color": "black"},
+        {"days": 90},
+        {"page": 1, "page_size": 100},
+    ],
 )
 def test_claude_cannot_choose_what_is_searched(asked, arguments):
     _, failed = call(asked(studied("c4")), arguments)
 
     assert failed
+
+
+@pytest.mark.parametrize("page", [0, -1, 1.5, "druga", None])
+def test_a_page_that_is_not_a_whole_number_from_1_is_an_error_result(asked, store, page):
+    store.add([game(1, "c4 e5")])
+
+    _, failed = call(asked(studied("c4 e5")), {"page": page})
+
+    assert failed
+
+
+# The fields of every result (4.6, 6.2).
+RESULT_FIELDS = {
+    "fen",
+    "settings",
+    "state",
+    "missing_months",
+    "record",
+    "matching_games",
+    "page",
+    "has_next_page",
+    "games",
+}
+NEXT_MOVES = ("Nc3", "g3", "Nf3", "d4", "e3")
+
+
+def many_games(count: int) -> tuple[list[Game], list[tuple[str, str]]]:
+    """`count` games with the position after 1.c4 e5, the 50 newest of them won and the
+    others lost, and what tells each apart, newest first.
+
+    At most five end on one day, each with another next move.
+    """
+    games, told_apart = [], []
+    for number in range(1, count + 1):
+        ended = NOW - timedelta(hours=5 * number)
+        next_move = NEXT_MOVES[number % len(NEXT_MOVES)]
+        result = "win" if number <= 50 else "loss"
+        games.append(game(number, f"c4 e5 {next_move}", ended=ended, result=result))
+        told_apart.append((ended.date().isoformat(), next_move))
+    assert len(set(told_apart)) == count
+    return games, told_apart
+
+
+@pytest.mark.parametrize(
+    ("count", "sizes"),
+    [
+        (0, [0]),
+        (50, [50]),
+        (51, [50, 1]),
+        (101, [50, 50, 1]),
+        (120, [50, 50, 20]),
+    ],
+)
+def test_the_pages_hold_every_game_once_newest_first(asked, store, count, sizes):
+    games, expected = many_games(count)
+    store.add(games)
+    tool = asked(studied("c4 e5"))
+
+    pages = [told(tool)]
+    while pages[-1]["has_next_page"]:
+        assert len(pages) < len(sizes)
+        pages.append(told(tool, {"page": len(pages) + 1}))
+
+    assert [len(page["games"]) for page in pages] == sizes
+    assert [entry for page in pages for entry in moved(page)] == expected
+    # The record and the count are those of all the matching games, on every page.
+    record = {"wins": min(count, 50), "draws": 0, "losses": max(count - 50, 0)}
+    for number, page in enumerate(pages, start=1):
+        assert set(page) == RESULT_FIELDS
+        assert (page["page"], page["matching_games"], page["record"]) == (
+            number,
+            count,
+            record,
+        )
+    # Without a page it is the first one.
+    assert told(tool, {"page": 1}) == pages[0]
+
+
+@pytest.mark.parametrize(
+    ("count", "page"),
+    [(0, 2), (50, 2), (51, 3), (120, 4), (51, 10**30)],
+)
+def test_a_page_beyond_the_last_one_is_empty(asked, store, count, page):
+    games, _ = many_games(count)
+    store.add(games)
+    tool = asked(studied("c4 e5"))
+
+    result = told(tool, {"page": page})
+
+    assert set(result) == RESULT_FIELDS
+    assert (result["page"], result["has_next_page"], result["games"]) == (page, False, [])
+    assert (result["matching_games"], result["record"]) == (count, told(tool)["record"])
 
 
 def test_the_result_holds_exactly_what_the_specification_names(asked, store):
@@ -185,8 +286,12 @@ def test_the_result_holds_exactly_what_the_specification_names(asked, store):
         "fen": fen_after("c4 e5"),
         "settings": {"days": 30, "max_move": 15},
         "state": "searched",
-        "missing_months": ["2026-10", "2026-11"],
+        # November, the current month, is not named.
+        "missing_months": ["2026-10"],
         "record": {"wins": 1, "draws": 1, "losses": 2},
+        "matching_games": 4,
+        "page": 1,
+        "has_next_page": False,
         "games": [
             found("2026-11-28", "win", "rapid", 1, "Nc3", "inaccuracy", False),
             found("2026-11-27", "loss", "blitz", 1, None, None, True),
@@ -232,6 +337,7 @@ def test_a_reviewed_game_gives_the_colour_and_is_left_out(
 
     assert moved(result) == [("2026-11-28", "g3")]
     assert result["record"] == {"wins": 0, "draws": 0, "losses": 1}
+    assert result["matching_games"] == 1
 
 
 @pytest.mark.parametrize(
@@ -257,6 +363,7 @@ def test_the_initial_position_is_not_searched(asked, store):
         NOTHING,
         [],
     )
+    assert (result["matching_games"], result["has_next_page"]) == (0, False)
 
 
 @pytest.mark.parametrize(

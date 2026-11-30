@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import chess
 
-from chess_analysis.catalog.descriptions import RecordedContent
+from chess_analysis.catalog.descriptions import DescriptionView, RecordedContent
 from chess_analysis.config import Opening
 from chess_analysis.game_analysis.review import ReviewedGame
 from chess_analysis.repertoire.model import Variant
@@ -25,6 +25,18 @@ _POSITION_GAMES_RULE = """\
 - Partie użytkownika, w których wystąpiła wyświetlana pozycja (ile ich było, co w niej \
 grano i z jakim wynikiem), bierz wyłącznie z narzędzia find_position_games. Nie podawaj \
 ich z pamięci ani nie zgaduj. Nazw przeciwników w nim nie ma.
+- find_position_games daje partie stronami, od najnowszej; liczba pasujących partii \
+(matching_games) i bilans obejmują wszystkie. Gdy has_next_page jest true, a odpowiedź \
+wymaga starszych partii, pobierz następną stronę: wywołaj narzędzie ponownie z page o 1 \
+większym. Nie przedstawiaj jednej strony jako wszystkich partii.
+"""
+
+# Of a conversation in the opening catalog.
+_CATALOG_RULE = """\
+- Rozmowa toczy się w katalogu debiutów: użytkownik ogląda tam pozycje swoich wariantów i \
+między pytaniami może przejść do innego wariantu albo debiutu. get_study_context podaje też \
+opis katalogowy pokazanego wariantu (catalog_description). Nie możesz zmieniać opisów: \
+użytkownik robi to sam w katalogu.
 """
 
 # Of every conversation that is not about a game.
@@ -105,12 +117,22 @@ przekażesz temu narzędziu, dlatego:
 
 
 @dataclass(frozen=True)
+class CatalogContext:
+    """What the catalog holds about the variant that the user looks at in it."""
+
+    # The saved description of the variant, shown with its catalog position; None
+    # when the variant has none.
+    description: DescriptionView | None
+
+
+@dataclass(frozen=True)
 class StudyContext:
     """What the user is looking at: the position and, if any, the opening and variant
     or the reviewed game.
 
     A variant comes with the opening whose repertoire holds it, and a game with the
-    opening that it belongs to.
+    opening that it belongs to. A variant looked at in the catalog also comes with
+    what the catalog holds about it.
     """
 
     board: chess.Board
@@ -120,6 +142,8 @@ class StudyContext:
     record_description: Callable[[RecordedContent], None] | None = None
     # Present when the user reviews a game, as it was when the question was asked.
     game: ReviewedGame | None = None
+    # Present when the user is in the catalog, as it was when the question was asked.
+    catalog: CatalogContext | None = None
 
     @property
     def subject(self) -> str | None:
@@ -133,6 +157,8 @@ def instructions(context: StudyContext, *, searches_games: bool) -> str:
     `searches_games` says whether Claude can search the user's games for a position.
     """
     role = _REPERTOIRE_PROMPT if context.game is None else _GAME_PROMPT
+    if context.catalog is not None:
+        role += _CATALOG_RULE
     return role + (_POSITION_GAMES_RULE if searches_games else "") + _ANSWER_RULES
 
 
