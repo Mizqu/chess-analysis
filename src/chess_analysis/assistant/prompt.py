@@ -25,6 +25,10 @@ _POSITION_GAMES_RULE = """\
 - Partie użytkownika, w których wystąpiła wyświetlana pozycja (ile ich było, co w niej \
 grano i z jakim wynikiem), bierz wyłącznie z narzędzia find_position_games. Nie podawaj \
 ich z pamięci ani nie zgaduj. Nazw przeciwników w nim nie ma.
+- find_position_games daje partie stronami, od najnowszej; liczba pasujących partii \
+(matching_games) i bilans obejmują wszystkie. Gdy has_next_page jest true, a odpowiedź \
+wymaga starszych partii, pobierz następną stronę: wywołaj narzędzie ponownie z page o 1 \
+większym. Nie przedstawiaj jednej strony jako wszystkich partii.
 """
 
 # Of a conversation in the opening catalog.

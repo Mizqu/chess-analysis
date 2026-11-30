@@ -233,6 +233,7 @@ def test_the_list_counts_the_user_s_errors(store, start, engine):
     categories = ["miss", "blunder", "blunder", "miss", "mistake", "blunder", "mistake"]
     analysis = {
         "state": "ready",
+        "categories_version": 2,
         "depth": 16,
         "moves": [
             {"uci": "e2e4", "category": category, "loss": 0.3, "clock": None}
@@ -330,6 +331,47 @@ def test_a_game_broken_off_is_listed_as_skipped(store, start, engine):
     response = client.post(f"/api/games/{uuid(1)}/analysis")
     assert (response.status_code, response.json()["analysis_state"]) == (202, "skipped")
     assert engine.positions == []
+
+
+def test_an_analysis_of_earlier_rules_is_replaced_while_the_game_stays_ready(
+    store, start, engine
+):
+    # Stored without a version of the rules, as the first rules did: White blundered once.
+    [game] = select_games([entry(1, "1. e4 e5 *")], USERNAME).games
+    analysis = {
+        "state": "ready",
+        "depth": 12,
+        "moves": [
+            {"uci": "e2e4", "category": "blunder", "loss": 0.3, "clock": None},
+            {"uci": "e7e5", "category": "good", "loss": 0.0, "clock": None},
+        ],
+        "positions": [{"cp": 0, "mate": None, "best": "a2a3"}] * 3,
+    }
+    store.add([type(game).model_validate(game.model_dump() | {"analysis": analysis})])
+    engine.paused.set()
+    client = start()
+
+    [listed] = client.get("/api/games").json()["games"]
+    assert (listed["analysis_state"], listed["error_counts"]["blunder"]) == ("ready", 1)
+    reviewed = get(client, 1)
+    assert [move["category"] for move in reviewed["moves"]] == ["blunder", "good"]
+
+    with client.stream("GET", "/api/games/events") as response:
+        events = events_of(response.iter_lines())
+        next(events)
+        engine.paused.clear()
+        name, told = next(event for event in events if event[0] == "analysis_progress")
+
+    assert told == {
+        "uuid": uuid(1),
+        "analysis_state": "ready",
+        "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "analysed_positions": None,
+        "total_positions": None,
+    }
+    recalculated = get(client, 1)
+    assert (recalculated["analysis_state"], recalculated["depth"]) == ("ready", 12)
+    assert [move["category"] for move in recalculated["moves"]] == ["excellent", "excellent"]
 
 
 def test_a_failed_analysis_states_why(store, start, engine):

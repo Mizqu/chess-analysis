@@ -173,6 +173,9 @@ def test_each_kind_of_session_has_exactly_its_tools(start, stored, session):
     # The instructions name the search of the games where, and only where, it exists.
     searches = "mcp__chess__find_position_games" in tools
     assert ("find_position_games" in made.options.system_prompt) == searches
+    # The instructions say how to get the next page of the games (4.6).
+    for name in ("has_next_page", "page"):
+        assert (name in made.options.system_prompt) == searches
 
 
 @pytest.mark.parametrize("session", ["explanation", "description"])
