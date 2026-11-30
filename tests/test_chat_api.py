@@ -626,6 +626,7 @@ def games(config_data) -> None:
     second = archive_game(2, color="black", result="loss") | {"pgn": "1. e4 c6 *"}
     analysis = {
         "state": "ready",
+        "categories_version": 2,
         "depth": 16,
         "moves": [
             {"uci": "e2e4", "category": "book", "loss": 0.0, "clock": None},
@@ -816,6 +817,7 @@ def test_the_whole_of_a_long_game_reaches_claude(start, config_data):
     moves = [{"uci": "g1f3", "category": "inaccuracy", "loss": 0.0723, "clock": 590.5}] * 320
     analysis = {
         "state": "ready",
+        "categories_version": 2,
         "depth": 16,
         "moves": moves,
         "positions": [{"cp": None, "mate": None, "best": None}] * 321,
@@ -854,6 +856,7 @@ def played(number: int, pgn: str, *, ended: datetime | None = None, **facts):
     plies = len([word for word in pgn.split() if not word.endswith(".")])
     analysis = {
         "state": "ready",
+        "categories_version": 2,
         "depth": 16,
         "moves": [{"uci": "d2d4", "category": "good", "loss": 0.0, "clock": None}] * plies,
         "positions": [{"cp": 0, "mate": None, "best": None}] * (plies + 1),
