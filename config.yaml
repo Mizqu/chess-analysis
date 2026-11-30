@@ -91,3 +91,11 @@ chess_com:
 games:
   # Głębokość analizy każdej pozycji zebranej partii.
   analysis_depth: 16
+
+position_search:
+  # Wartości startowe zasięgu wyszukiwania pozycji w Twoich partiach; potem obowiązuje
+  # ostatni wybór zapisany w data_dir.
+  # Dni wstecz (1-90).
+  days: 30
+  # Do którego ruchu partii (1-20), razem z ruchem czarnych.
+  max_move: 15

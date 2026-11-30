@@ -92,14 +92,24 @@ class GameStore:
         for path in self._month_files():
             self._month(path)
 
-    def games(self) -> list[Game]:
-        """Every game, newest first; the games of an unreadable file are left out."""
+    def games(self, *, since: datetime | None = None) -> list[Game]:
+        """Every game, newest first; the games of an unreadable file are left out.
+
+        With `since`, a time with its zone, only the games that ended then or later,
+        and no file of an earlier month is read.
+        """
+        paths = self._month_files()
+        if since is not None:
+            first = str(Month.of(since.astimezone(UTC)))
+            paths = [path for path in paths if path.stem >= first]
         found = []
-        for path in self._month_files():
+        for path in paths:
             try:
                 found.extend(_games(self._month(path)))
             except DataFileError as error:
                 _log.warning("%s", error)
+        if since is not None:
+            found = [game for game in found if game.end_time >= since.timestamp()]
         return sorted(found, key=lambda game: game.end_time, reverse=True)
 
     def game(self, uuid: str) -> Game | None:

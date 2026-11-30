@@ -110,6 +110,7 @@ def config_data(tmp_path: Path) -> dict:
             "idle_after_minutes": 30,
         },
         "games": {"analysis_depth": 16},
+        "position_search": {"days": 30, "max_move": 15},
     }
 
 

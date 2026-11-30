@@ -111,6 +111,7 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `chess_com.idle_poll_seconds` | dłuższy odstęp w sekundach, gdy od dawna nie ma nowej partii (liczba całkowita od 1) |
 | `chess_com.idle_after_minutes` | po ilu minutach bez nowej partii obowiązuje dłuższy odstęp (liczba całkowita od 1) |
 | `games.analysis_depth` | głębokość analizy każdej pozycji zebranej partii (liczba całkowita od 1) |
+| `position_search.days` (1-90), `position_search.max_move` (1-20) | wartości startowe [wyszukiwania pozycji w partiach](#wyszukiwanie-pozycji-w-partiach): ile dni wstecz i do którego ruchu partii |
 
 Token Lichess nie należy do konfiguracji: aplikacja czyta go przy starcie ze zmiennej środowiskowej `LICHESS_TOKEN` (token bez żadnych uprawnień, tworzony w ustawieniach konta Lichess). Bez tokenu aplikacja startuje i odpowiada z cache, a pytanie o nową pozycję kończy się komunikatem o tokenie.
 
@@ -248,6 +249,22 @@ Wiersz listy otwiera przegląd partii (`#games/<uuid>`, więc odświeżenie stro
 - **Zapisane linie** w karcie po lewej należą do tej partii. Linia, której checkpoint leży w repertuarze debiutu, jest widoczna także w Repertuarze.
 - **Czat z Claude'em** pod nimi dotyczy tej partii i wyświetlanej pozycji (np. „Gdzie przegrałem tę partię?”) i działa jak w Repertuarze. Linia, którą pokazuje Claude, trafia na szachownicę partii (kończy nagrywanie), a `Wróć do partii` wraca tam, skąd się na nią przeszło. Czat widać przy partii, o której jest rozmowa: pytanie o inną partię zaczyna nową i zastępuje poprzednią, a otwarcie innej partii przerywa odpowiedź w toku. Rozmowa o partiach jest osobna od rozmowy w Repertuarze.
 
+## Wyszukiwanie pozycji w partiach
+
+Które zebrane partie przeszły przez daną pozycję (specyfikacja [partii z pozycją](docs/position-games-and-categories-spec.md), rozdział 4.1). Pozycja to pierwsze cztery pola FEN: figury, strona na ruchu, prawa roszad i bicie w przelocie, gdy jest legalne, więc kolejność ruchów nie ma znaczenia. Wyszukiwanie czyta tylko zebrane partie: nie pyta sieci ani silnika.
+
+`GET /api/position-games?fen=<FEN>&color=<white|black>` z opcjonalnym `exclude=<uuid>` (partia do pominięcia) przeszukuje partie, w których miałeś kolor `color`, zakończone najwyżej `days` razy 24 h temu, po półruchach od 1 do `2 * max_move`; `days` i `max_move` to [ustawienia zasięgu](#ustawienia). Odpowiada polami:
+
+| Pole | Treść |
+|---|---|
+| `state` | `searched`; `initial_position` (pozycji początkowej się nie szuka) albo `out_of_range` (liczniki FEN stawiają pozycję za ruchem `max_move`), obie bez partii |
+| `days`, `max_move` | użyty zasięg |
+| `missing_months` | miesiące zasięgu (`RRRR-MM`), w których partii może brakować; na razie zawsze puste |
+| `record` | bilans `wins`, `draws`, `losses` zwróconych partii |
+| `games` | od najnowszej: `uuid`, `end_time`, `time_class`, `opponent` (`username`, `rating`), `result` (Twój), `ply` i `move_number` pierwszego dojścia do pozycji, `next_move` (`san` i `category` z analizy partii, pusta bez gotowej analizy) i `ended` |
+
+`next_move` jest puste, gdy partia skończyła się na tej pozycji (`ended: true`) albo jej zapisu nie da się dalej odczytać (`ended: false`). Błędny FEN i nieznany kolor dają 422, a nieczytelny plik ustawień 500. Pozycje partii aplikacja liczy przy pierwszym wyszukiwaniu, które je obejmuje, i trzyma w pamięci do zatrzymania.
+
 ## Katalog
 
 Sekcja `Katalog` pokazuje po jednym debiucie, wybieranym u góry (specyfikacja [partii i katalogu](docs/games-and-catalog-spec.md), rozdział 4.14). Debiut niezbudowany ma tu przycisk `Zbuduj`. Gdy po ostatnim budowaniu wariant zebrał dość Twoich partii, nad kartami stoi `Przebuduj, aby dodać wariant X (N partii)` z przyciskiem `Przebuduj`.
@@ -303,9 +320,13 @@ Kontekst partii obejmuje linie tej partii. Kontekst debiutu obejmuje linie debiu
 
 Linie są zapisywane w `data_dir/saved-lines.json`.
 
-## Ustawienia silnika
+## Ustawienia
 
-`GET /api/settings/engine` zwraca ostatnio wybraną liczbę linii `lines` (1-10) i głębokość `depth` (8-30 albo 0, czyli bez limitu), a `PUT /api/settings/engine` z oboma polami je zapisuje w `data_dir/settings.json`. Przed pierwszym zapisem obowiązują `engine.analysis_lines` i `engine.analysis_depth`.
+**Silnik.** `GET /api/settings/engine` zwraca ostatnio wybraną liczbę linii `lines` (1-10) i głębokość `depth` (8-30 albo 0, czyli bez limitu), a `PUT /api/settings/engine` z oboma polami je zapisuje w `data_dir/settings.json`. Przed pierwszym zapisem obowiązują `engine.analysis_lines` i `engine.analysis_depth`.
+
+**Zasięg wyszukiwania pozycji.** `GET /api/settings/position-search` zwraca `days` (1-90) i `max_move` (1-20), a `PUT /api/settings/position-search` z oboma polami zapisuje je w tym samym pliku. Przed pierwszym zapisem obowiązują `position_search.days` i `position_search.max_move`.
+
+Oba wybory leżą w `settings.json` (`schema_version` 2; plik w wersji 1, z samymi ustawieniami silnika, jest nadal czytany, a zapis tworzy wersję 2). Nieczytelny plik daje błąd, dopóki następny wybór go nie zastąpi.
 
 Gdy `saved-lines.json` albo `settings.json` ma nieznaną `schema_version`, aplikacja nie startuje i podaje plik.
 

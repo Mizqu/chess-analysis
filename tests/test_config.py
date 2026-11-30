@@ -36,6 +36,7 @@ assistant assistant.model
 chess_com chess_com.username chess_com.user_agent chess_com.poll_seconds
 chess_com.idle_poll_seconds chess_com.idle_after_minutes
 games games.analysis_depth
+position_search position_search.days position_search.max_move
 """.split()
 
 
@@ -100,6 +101,7 @@ def test_repository_configuration_is_valid(config_data, write_config):
         config.chess_com.idle_after_minutes,
     ) == (20, 60, 30)
     assert config.games.analysis_depth == 16
+    assert config.position_search.model_dump() == {"days": 30, "max_move": 15}
     assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
         ("Partia angielska", "white", AFTER_C4),
         ("Obrona Caro-Kann", "black", AFTER_E4_C6),
@@ -185,6 +187,12 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("games.analysis_depth", 0),
         ("games.analysis_depth", 16.0),
         ("games.analysis_depth", "16"),
+        ("position_search.days", 0),
+        ("position_search.days", 91),
+        ("position_search.days", "30"),
+        ("position_search.max_move", 0),
+        ("position_search.max_move", 21),
+        ("position_search.max_move", 15.0),
     ],
 )
 def test_wrong_value_names_the_key(key, value, config_data, write_config):
@@ -263,6 +271,15 @@ def test_a_catalog_position_outside_the_main_lines_is_rejected(
 
     assert "  catalog: " in message
     assert "position_move" in message
+
+
+@pytest.mark.parametrize(("days", "max_move"), [(1, 1), (90, 20)])
+def test_the_search_range_may_be_at_either_bound(days, max_move, config_data, write_config):
+    config_data["position_search"] = {"days": days, "max_move": max_move}
+
+    loaded = load_config(write_config(config_data)).position_search
+
+    assert (loaded.days, loaded.max_move) == (days, max_move)
 
 
 @pytest.mark.parametrize(
