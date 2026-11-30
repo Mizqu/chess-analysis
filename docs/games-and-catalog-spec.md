@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -218,8 +218,8 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | Baza mistrzów niedostępna | 4.4.2: bez kategorii książkowej, znacznik "bez danych o teorii" |
 | Debiut niezbudowany | partie przypisane do debiutu, ale bez zejścia z repertuaru; katalog pokazuje przycisk budowania |
 | Opis katalogowy: Claude niedostępny | komunikat jak w spec nauki 4.7; zapisane opisy widoczne |
-| Plik danych z nieznaną `schema_version` (poza plikiem repertuaru) | aplikacja nie startuje i podaje plik |
-| Plik repertuaru z nieznaną `schema_version` | wyjątek od wiersza wyżej, bo repertuar można zbudować ponownie: aplikacja startuje, wpis w logu podaje plik, debiut liczy się jako niezbudowany, a następne budowanie zastępuje plik |
+| Plik danych wprowadzony przez ten dokument (6.3: `games/RRRR-MM.json`, `games/sync.json`, `saved-lines.json`, `settings.json`, `catalog/{opening_id}.json`) z nieznaną `schema_version` | aplikacja nie startuje i podaje plik. Reguła nie obejmuje plików ze spec nauki: plik repertuaru opisuje wiersz niżej, pozostałe zachowują dotychczasowe zachowanie |
+| Plik repertuaru z nieznaną `schema_version` | wyjątek, choć plik jest w tabeli 6.3: repertuar można zbudować ponownie, więc aplikacja startuje, wpis w logu podaje plik, debiut liczy się jako niezbudowany, a następne budowanie zastępuje plik |
 
 ## 6. Interfejsy
 
