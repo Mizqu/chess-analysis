@@ -208,10 +208,13 @@ def test_games_come_newest_first_with_their_record(client, store):
 
 def test_games_that_ended_before_the_days_back_are_left_out(client, store):
     boundary, minute = timedelta(days=7), timedelta(minutes=1)
+    # The application counts the days back from its own clock, so the time is taken
+    # here: `NOW` is as old as the run of the tests so far.
+    now = datetime.now(UTC)
     store.add(
         [
-            game(1, "c4 e5", ended=NOW - boundary + minute),
-            game(2, "c4 e5", ended=NOW - boundary - minute),
+            game(1, "c4 e5", ended=now - boundary + minute),
+            game(2, "c4 e5", ended=now - boundary - minute),
         ]
     )
     choose(client, days=7)

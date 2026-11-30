@@ -138,16 +138,6 @@ def create_app(
         min_own_games=config.catalog.min_own_games,
     )
     explanations = ExplanationStore(config.data_dir)
-    settings = SettingsStore(
-        config.data_dir,
-        engine=EngineSettings(
-            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
-        ),
-        position_search=PositionSearchSettings(
-            days=config.position_search.days, max_move=config.position_search.max_move
-        ),
-    )
-    position_search = PositionSearch(games, settings, now=lambda: datetime.now(UTC))
     # The chats can search the user's games; the explainer and the describer cannot.
     chat = Assistant(
         config,

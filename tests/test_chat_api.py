@@ -945,3 +945,32 @@ def test_the_games_of_a_common_position_all_reach_claude(start, config_data):
         return next(tool for tool in tools if tool.name == "find_position_games").meta or {}
 
     assert asyncio.run(declared()).get("anthropic/maxResultSizeChars", 0) >= len(reply)
+
+
+def test_both_chats_search_the_range_of_the_page_and_name_its_missing_months(
+    start, caro_kann_games
+):
+    turn = [init(), FIND_GAMES, *answer("Tak.")[1:]]
+    claude = ClaudeSubstitute(turn, turn)
+    client = start(claude)
+    chosen = {"days": 90, "max_move": 12}
+    assert client.put("/api/settings/position-search", json=chosen).status_code == 200
+
+    def page_names_missing() -> list[str]:
+        params = {"fen": CARO_KANN, "color": "black"}
+        return client.get("/api/position-games", params=params).json()["missing_months"]
+
+    # The application fetches the months of the range, the newest first.
+    oldest = f"{datetime.now(UTC) - timedelta(days=90):%Y-%m}"
+    wait_for(lambda: oldest not in page_names_missing())
+
+    ask(client)
+    ask_about(client, 2, fen=CARO_KANN)
+
+    missing = page_names_missing()
+    # The current month cannot be complete.
+    assert missing
+    repertoire_chat, game_chat = claude.clients
+    for client_of_claude in (repertoire_chat, game_chat):
+        told = found_games(client_of_claude)
+        assert (told["settings"], told["missing_months"]) == (chosen, missing)

@@ -3,7 +3,6 @@
 """
 
 import asyncio
-import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,17 +14,18 @@ from repertoire_fakes import CARO_KANN, ENGLISH
 
 from chess_analysis.assistant.prompt import StudyContext
 from chess_analysis.assistant.tools import position_games_tool
+from chess_analysis.chess_com import Month
 from chess_analysis.game_analysis.review import review_game
 from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
-from chess_analysis.position_search import PositionSearch, SearchResult
+from chess_analysis.position_search import PositionSearch
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
 
 RECORDED_ARCHIVE = Path(__file__).parent / "fixtures" / "chess_com" / "month_archive.json"
 NOW = datetime(2026, 11, 30, 12, tzinfo=UTC)
-# The months that the search of these tests says it may still lack games of.
-LACKING = ("2026-10", "2026-11")
+# The months that the search of these tests is told it may still lack games of.
+LACKING = (Month(2026, 10), Month(2026, 11))
 NOTHING = {"wins": 0, "draws": 0, "losses": 0}
 
 
@@ -71,14 +71,6 @@ def game(
     return Game.model_validate(collected.model_dump() | {"analysis": analysis})
 
 
-class SearchWithLackingMonths(PositionSearch):
-    """The real search, which reports `LACKING` whatever is known about the months."""
-
-    def find(self, *args, **options) -> SearchResult:
-        found = super().find(*args, **options)
-        return dataclasses.replace(found, missing_months=LACKING)
-
-
 @pytest.fixture
 def data_dir(tmp_path) -> Path:
     return tmp_path / "data"
@@ -101,7 +93,9 @@ def settings(data_dir) -> SettingsStore:
 @pytest.fixture
 def asked(store, settings):
     """The tool, as it answers a question about `context`."""
-    search = SearchWithLackingMonths(store, settings, now=lambda: NOW)
+    search = PositionSearch(
+        store, settings, now=lambda: NOW, incomplete_months=lambda since, until: LACKING
+    )
 
     def make(context: StudyContext | None):
         return position_games_tool(search, lambda: context)
@@ -317,7 +311,12 @@ def test_a_recorded_game_is_found_without_anything_of_its_players(data_dir, sett
     store = GameStore(data_dir)
     store.add([played])
     ended = datetime.fromtimestamp(played.end_time, UTC)
-    search = PositionSearch(store, settings, now=lambda: ended + timedelta(days=1))
+    search = PositionSearch(
+        store,
+        settings,
+        now=lambda: ended + timedelta(days=1),
+        incomplete_months=lambda since, until: (),
+    )
     context = studied("e4", CARO_KANN)
 
     answer, failed = call(position_games_tool(search, lambda: context))
