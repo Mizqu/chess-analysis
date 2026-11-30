@@ -26,6 +26,7 @@ from chess_analysis.assistant.prompt import StudyContext, instructions
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import Explorer
+from chess_analysis.position_search import PositionSearch
 
 if TYPE_CHECKING:
     from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
@@ -47,8 +48,9 @@ class Assistant:
     it that are about the same subject (`StudyContext.subject`); without it each question has a conversation of its own, which ends with the
     answer. `create_client` replaces the client that talks to Claude Code. With
     `records_descriptions` Claude also gets the tool that saves a catalog description,
-    for the questions whose context takes one. Belongs to one event loop. `close` ends
-    the Claude Code process.
+    for the questions whose context takes one. With `position_search` it also gets the
+    tool that finds the user's games with the displayed position. Belongs to one event
+    loop. `close` ends the Claude Code process.
     """
 
     def __init__(
@@ -60,6 +62,7 @@ class Assistant:
         create_client: ClientFactory | None,
         keep_conversation: bool,
         records_descriptions: bool = False,
+        position_search: PositionSearch | None = None,
     ) -> None:
         self._config = config
         self._engine = engine
@@ -67,6 +70,7 @@ class Assistant:
         self._create_client = create_client
         self._keep_conversation = keep_conversation
         self._records_descriptions = records_descriptions
+        self._position_search = position_search
         # Held while a question is answered and while the session is ended.
         self._turn = asyncio.Lock()
         self._session: ClaudeSession | None = None
@@ -146,8 +150,11 @@ class Assistant:
                 self._engine,
                 self._explorer,
                 self._create_client,
-                system_prompt=instructions(context),
+                system_prompt=instructions(
+                    context, searches_games=self._position_search is not None
+                ),
                 records_descriptions=self._records_descriptions,
+                position_search=self._position_search,
             )
             try:
                 await session.connect()
