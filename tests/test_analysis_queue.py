@@ -105,7 +105,9 @@ class Application:
 
 
 def answer(search) -> None:
-    move = min(search.board.legal_moves, key=lambda move: move.uci())
+    # A move that no game of these tests plays: a move of the engine would take a
+    # second search of its position.
+    move = max(search.board.legal_moves, key=lambda move: move.uci())
     search.report(search.limit.depth, (move.uci(), 0))
     search.end()
 
@@ -322,7 +324,6 @@ def test_an_unexpected_error_fails_the_game_without_naming_the_players(
     monkeypatch.setattr(application.explorer, "master_statistics", broken)
     application.add(collected(1))
     application.queue.start()
-    application.answer(POSITIONS)
 
     wait_for(lambda: application.state(1) == "failed")
     assert "RuntimeError" in application.game(1).analysis.problem

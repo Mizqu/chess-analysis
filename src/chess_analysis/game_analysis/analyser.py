@@ -1,10 +1,12 @@
 """Analyse one collected game (games specification 4.9).
 
-The engine analyses every position of the game once, with one line, in its disk
-cache and after every other analysis that waits. The categories of the moves of
-both sides follow from those analyses and the opening book, and a game of a
-configured opening gets the key of its variant. While a build holds deferrable
-analyses back, the explorer is not asked either.
+The engine analyses every position of the game once, with one line, and the
+position before a move whose category can depend on it also with two lines
+(position games specification 4.8.4), as deep, in its disk cache and after every
+other analysis that waits. The categories of the moves of both sides follow from
+those analyses and the opening book, and a game of a configured opening gets the
+key of its variant. While a build holds deferrable analyses back, the explorer is
+not asked either.
 """
 
 import logging
@@ -23,11 +25,17 @@ from chess_analysis.game_collection.analyses import (
     PositionEvaluation,
 )
 from chess_analysis.game_collection.games import Game
-from chess_analysis.move_classification import CATEGORIES_VERSION, classify_move
+from chess_analysis.move_classification import (
+    CATEGORIES_VERSION,
+    classify_move,
+    needs_second_line,
+)
 from chess_analysis.opening_book import BookStatus, OpeningBook
 from chess_analysis.repertoire.variants import game_variant_key
 
 _LINES = 1
+# For the moves whose category depends on how good the second best move is.
+_SECOND_LINES = 2
 
 # Receives how many positions are analysed, of how many.
 Report = Callable[[int, int], None]
@@ -95,9 +103,8 @@ class GameAnalyser:
         if record.too_short_to_analyse:
             return AnalysedGame(GameAnalysis(state="skipped"))
         record.require_complete()
-        analyses = self._analyse_positions(record, abandonment, report)
         explorer = _ExplorerBetweenBuilds(self._explorer, self._engine, abandonment)
-        analysis = self._judge(record, analyses, explorer)
+        analysis = self._analyse_moves(record, explorer, abandonment, report)
         return AnalysedGame(analysis, self._variant_key(game, record, explorer))
 
     def variant_key(self, game: Game, abandonment: Abandonment) -> str | None:
@@ -111,38 +118,43 @@ class GameAnalyser:
         explorer = _ExplorerBetweenBuilds(self._explorer, self._engine, abandonment)
         return self._variant_key(game, read_game(game.pgn), explorer)
 
-    def _analyse_positions(
-        self, record: GameRecord, abandonment: Abandonment, report: Report
-    ) -> list[Analysis]:
-        """One analysis for each position, from the initial one to the last."""
-        board = chess.Board()
-        total = len(record.moves) + 1
-        analyses = []
-        for move in [*(played.move for played in record.moves), None]:
-            analyses.append(
-                self._engine.analyse(board, self._depth, _LINES, abandonment, deferrable=True)
-            )
-            report(len(analyses), total)
-            if move is not None:
-                board.push(move)
-        return analyses
-
-    def _judge(
-        self, record: GameRecord, analyses: list[Analysis], explorer: _ExplorerBetweenBuilds
+    def _analyse_moves(
+        self,
+        record: GameRecord,
+        explorer: _ExplorerBetweenBuilds,
+        abandonment: Abandonment,
+        report: Report,
     ) -> GameAnalysis:
+        """The analysis of every position, from the initial one to the last, and the
+        category of every move.
+        """
         book = OpeningBook(explorer, self._classification.book_min_games)
+        # Before the engine: which moves need a second line depends on the theory.
         statuses = book.statuses([played.move for played in record.moves])
+        total = len(record.moves) + 1
         board = chess.Board()
+        analyses = [self._analyse_position(board, _LINES, abandonment)]
+        report(1, total)
         moves = []
         for index, (played, status) in enumerate(zip(record.moves, statuses, strict=True)):
+            following = board.copy()
+            following.push(played.move)
+            analyses.append(self._analyse_position(following, _LINES, abandonment))
+            before, after = analyses[index], analyses[index + 1]
+            two_lines = None
+            if needs_second_line(
+                board, played.move, before, after, self._classification, book=status
+            ):
+                two_lines = self._analyse_position(board, _SECOND_LINES, abandonment)
             judged = classify_move(
                 board,
                 played.move,
-                analyses[index],
-                analyses[index + 1],
+                before,
+                after,
                 self._classification,
                 book=status,
                 earlier=analyses[index - 1] if index else None,
+                two_lines=two_lines,
             )
             moves.append(
                 AnalysedMove(
@@ -152,7 +164,8 @@ class GameAnalyser:
                     clock=played.clock,
                 )
             )
-            board.push(played.move)
+            report(len(analyses), total)
+            board = following
         return GameAnalysis(
             state="ready",
             depth=self._depth,
@@ -161,6 +174,11 @@ class GameAnalyser:
             positions=tuple(_evaluation(analysis) for analysis in analyses),
             book_unknown=BookStatus.UNKNOWN in statuses,
         )
+
+    def _analyse_position(
+        self, board: chess.Board, lines: int, abandonment: Abandonment
+    ) -> Analysis:
+        return self._engine.analyse(board, self._depth, lines, abandonment, deferrable=True)
 
     def _variant_key(
         self, game: Game, record: GameRecord, explorer: _ExplorerBetweenBuilds
