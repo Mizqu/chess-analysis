@@ -263,7 +263,7 @@ Które zebrane partie przeszły przez daną pozycję (specyfikacja [partii z poz
 |---|---|
 | `state` | `searched`; `initial_position` (pozycji początkowej się nie szuka) albo `out_of_range` (liczniki FEN stawiają pozycję za ruchem `max_move`), obie bez partii |
 | `days`, `max_move` | użyty zasięg |
-| `missing_months` | miesiące zasięgu (`RRRR-MM`), od najstarszego, które nie są jeszcze [kompletne](#zbiór-partii), więc partii może w nich brakować; bieżący jest wśród nich zawsze, bo się nie skończył |
+| `missing_months` | miesiące zasięgu (`RRRR-MM`) sprzed bieżącego, od najstarszego, które nie są jeszcze [kompletne](#zbiór-partii), więc partii może w nich brakować; bieżącego nie ma wśród nich nigdy, a poprzedni jest do upływu 24 h od końca i pomyślnego pobrania po nim |
 | `record` | bilans `wins`, `draws`, `losses` zwróconych partii |
 | `games` | od najnowszej: `uuid`, `end_time`, `time_class`, `opponent` (`username`, `rating`), `result` (Twój), `ply` i `move_number` pierwszego dojścia do pozycji, `next_move` (`san` i `category` z analizy partii, pusta bez gotowej analizy) i `ended` |
 

@@ -286,7 +286,8 @@ def test_the_result_holds_exactly_what_the_specification_names(asked, store):
         "fen": fen_after("c4 e5"),
         "settings": {"days": 30, "max_move": 15},
         "state": "searched",
-        "missing_months": ["2026-10", "2026-11"],
+        # November, the current month, is not named.
+        "missing_months": ["2026-10"],
         "record": {"wins": 1, "draws": 1, "losses": 2},
         "matching_games": 4,
         "page": 1,

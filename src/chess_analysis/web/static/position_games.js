@@ -124,11 +124,10 @@ export function createPositionGames(section, {settings, onSelect}) {
         timer = null
     }
 
-    // A past month that lacks games may be complete after the next check of
-    // chess.com, even if that brings no game. The current month stays as it is.
-    function lacksPastMonths() {
-        const current = new Date().toISOString().slice(0, "YYYY-MM".length)
-        return answer?.result?.missing_months.some((month) => month < current) ?? false
+    // A month that lacks games may be complete after the next check of chess.com,
+    // even if that brings no game.
+    function lacksMonths() {
+        return answer?.result?.missing_months.length > 0
     }
 
     function follow() {
@@ -155,7 +154,7 @@ export function createPositionGames(section, {settings, onSelect}) {
             onStatus: ({checked_at: latest}) => {
                 const before = checkedAt
                 checkedAt = latest
-                if (before !== undefined && before !== latest && lacksPastMonths()) {
+                if (before !== undefined && before !== latest && lacksMonths()) {
                     refreshSoon()
                 }
             },
