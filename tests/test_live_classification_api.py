@@ -199,7 +199,7 @@ def test_the_category_follows_the_first_result_that_is_deep_enough(client, proce
     assert summary([shallow]) == [("analysis", MIN_DEPTH - 1)]
     assert summary(deep[:1]) == [("analysis", MIN_DEPTH)]
     # The move keeps the evaluation of the best one, so nothing is lost.
-    assert deep[1] == classification(1, "good", 0.0)
+    assert deep[1] == classification(1, "excellent", 0.0)
     assert summary(rest) == [("done", "completed")]
 
 
@@ -218,7 +218,7 @@ def test_the_category_changes_as_the_analysis_deepens(client, processes):
         shown.end()
         rest = list(stream)
 
-    assert first[1] == classification(1, "good", 0.0)
+    assert first[1] == classification(1, "excellent", 0.0)
     # 1 / (1 + exp(-0.00368208 * cp)) falls from 0.52759 to 0.24887.
     assert second[1] == classification(1, "mistake", 0.27872)
     assert summary([third]) == [("analysis", 16)]
@@ -256,7 +256,7 @@ def test_a_search_without_a_limit_judges_the_move_too(client, processes):
 
         sent = [next(stream), next(stream)]
 
-    assert sent[1] == classification(1, "good", 0.0)
+    assert sent[1] == classification(1, "excellent", 0.0)
 
 
 def test_a_requested_depth_below_the_minimum_still_gives_the_category(client, processes):
@@ -491,7 +491,7 @@ def test_a_superseded_stream_stops_waiting_and_its_category_reaches_no_other(
     # 1. d4 is not among the masters' moves here.
     assert summary([first, *rest]) == [
         ("analysis", MIN_DEPTH),
-        ("classification", "good"),
+        ("classification", "excellent"),
         ("done", "completed"),
     ]
     assert rest[0][1]["ply"] == 1

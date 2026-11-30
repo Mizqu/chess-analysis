@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from chess_analysis.move_classification import Category
+
 STATIC = Path(__file__).parents[1] / "src" / "chess_analysis" / "web" / "static"
 THEME = STATIC / "theme.css"
 # The style sheets of the application; those of vendored libraries are not its own.
@@ -115,6 +117,17 @@ def test_the_theme_only_defines_variables():
     assert [name for name in names if not name.startswith("--")] == []
 
 
+def test_every_move_category_has_a_colour_of_its_own():
+    categories = [
+        value
+        for name, value in declarations(THEME.read_text(encoding="utf-8"))
+        if name.startswith("--category-") and name != "--category-ring"
+    ]
+
+    assert len(categories) == len(Category)
+    assert len(set(categories)) == len(categories)
+
+
 def test_every_used_variable_is_defined():
     text = "".join(path.read_text(encoding="utf-8") for path in STYLE_SHEETS)
     defined = {name for name, _ in declarations(text) if name.startswith("--")}
@@ -223,7 +236,18 @@ TEXT_ON_GROUNDS = {
     "badge-text": [("badge-background",)],
     "badge-positive-text": [("badge-positive-background",)],
     "on-category": [
-        (f"category-{name}",) for name in ("book", "best", "good", "mistake", "blunder", "miss")
+        (f"category-{name}",)
+        for name in (
+            "book",
+            "brilliant",
+            "great",
+            "best",
+            "excellent",
+            "good",
+            "mistake",
+            "blunder",
+            "miss",
+        )
     ],
     "on-category-light": [("category-inaccuracy",)],
     "on-piece-mark": [("piece-strong",), ("piece-weak",)],

@@ -1023,7 +1023,7 @@ button.variant {
 .record-card {
     display: flex;
     /* Keeps room for a few rows when the cards above take most of the panel. */
-    min-height: 20rem;
+    min-height: 23rem;
     flex: 1 0 0;
     flex-direction: column;
     padding: 0;

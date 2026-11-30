@@ -24,6 +24,7 @@
 /* A drawn symbol takes the colour of the badge's text through its shape. */
 .move-category.book::before,
 .move-category.best::before,
+.move-category.excellent::before,
 .move-category.good::before,
 .move-category.miss::before {
     width: 0.8rem;
@@ -38,9 +39,30 @@
     --category-symbol: url("icons/book.svg");
 }
 
+.move-category.brilliant {
+    --category-colour: var(--category-brilliant);
+}
+
+.move-category.brilliant::before {
+    content: "!!";
+}
+
+.move-category.great {
+    --category-colour: var(--category-great);
+}
+
+.move-category.great::before {
+    content: "!";
+}
+
 .move-category.best {
     --category-colour: var(--category-best);
     --category-symbol: url("icons/star.svg");
+}
+
+.move-category.excellent {
+    --category-colour: var(--category-excellent);
+    --category-symbol: url("icons/thumbs-up.svg");
 }
 
 .move-category.good {
@@ -99,6 +121,7 @@
 
 [data-marked-move] > .move-category.book::before,
 [data-marked-move] > .move-category.best::before,
+[data-marked-move] > .move-category.excellent::before,
 [data-marked-move] > .move-category.good::before,
 [data-marked-move] > .move-category.miss::before {
     width: 0.68rem;
@@ -133,6 +156,7 @@
 
 .square-badge > .move-category.book::before,
 .square-badge > .move-category.best::before,
+.square-badge > .move-category.excellent::before,
 .square-badge > .move-category.good::before,
 .square-badge > .move-category.miss::before {
     width: 1rem;

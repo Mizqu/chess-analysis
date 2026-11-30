@@ -1,14 +1,15 @@
 """Keep a data file of the user: one JSON document with a `schema_version`.
 
 A document is read and written as a whole, and every write replaces its file in
-one step, so a file is either the previous version or the new one. Messages about
-a file that cannot be read say what is wrong without repeating its values, which
-can name people (the players of a game).
+one step, so a file is either the previous version or the new one. A file of an
+earlier version that is still supported is read as it is, and the next write
+stores the current one. Messages about a file that cannot be read say what is
+wrong without repeating its values, which can name people (the players of a game).
 """
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,16 +22,25 @@ from chess_analysis.repertoire.storage import DataFileError
 class DataDocument[Content: BaseModel]:
     """The file at `path`, holding `content` in its schema version `version`.
 
+    `content` also accepts the `earlier_versions`, and is written in `version`.
     Safe to share between threads. Raises `DataFileError` at once when the file
-    states another version, because the application must not start on such data.
+    states a version that is neither, because the application must not start on
+    such data.
     """
 
-    def __init__(self, path: Path, content: type[Content], *, version: int) -> None:
+    def __init__(
+        self,
+        path: Path,
+        content: type[Content],
+        *,
+        version: int,
+        earlier_versions: Collection[int] = (),
+    ) -> None:
         self._path = path
         self._content = content
         # Windows cannot replace a file while it is open for reading.
         self._file = threading.RLock()
-        self._require_known_version(version)
+        self._require_known_version((*earlier_versions, version))
 
     def read(self) -> Content | None:
         """The content, or None while there is no file. Raises `DataFileError`."""
@@ -62,17 +72,18 @@ class DataDocument[Content: BaseModel]:
         with self._file:
             yield
 
-    def _require_known_version(self, version: int) -> None:
+    def _require_known_version(self, known: tuple[int, ...]) -> None:
         # A file that is no JSON object states no version: reading it reports the
         # problem, and the rest of the application keeps working.
         try:
             stored = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if isinstance(stored, dict) and stored.get("schema_version") != version:
+        if isinstance(stored, dict) and stored.get("schema_version") not in known:
             raise DataFileError(
                 f"Plik danych {self._path} ma nieznaną schema_version "
-                f"{stored.get('schema_version')!r} (obsługiwana: {version})."
+                f"{stored.get('schema_version')!r} (obsługiwane: "
+                f"{', '.join(map(str, known))})."
             )
 
 

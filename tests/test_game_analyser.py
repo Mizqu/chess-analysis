@@ -80,9 +80,9 @@ def test_every_move_of_both_sides_gets_its_category_and_loss(analyser):
         Category.BOOK,
         # Out of the book, and level with every other move: the first in the alphabet is
         # the engine's best, and this one loses nothing.
-        Category.GOOD,
+        Category.EXCELLENT,
         Category.BEST,
-        Category.GOOD,
+        Category.EXCELLENT,
         Category.BLUNDER,
         Category.BEST,
     ]
@@ -91,6 +91,8 @@ def test_every_move_of_both_sides_gets_its_category_and_loss(analyser):
     assert blunder.loss == pytest.approx(0.5)
     assert [move.loss for move in analysis.moves[:2]] == [0, 0]
     assert analysis.book_unknown is False
+    # Of the rules that gave the categories (position games specification 4.9).
+    assert analysis.categories_version == 2
 
 
 def test_a_chance_that_the_opponent_s_mistake_gave_and_the_move_missed(analyser, engine):

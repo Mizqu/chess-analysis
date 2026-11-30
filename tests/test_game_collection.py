@@ -201,7 +201,7 @@ def test_games_are_stored_by_the_month_in_utc_in_which_they_ended(store, tmp_pat
 
     for month, number in (("2026-10", 1), ("2026-11", 2)):
         stored = json.loads((tmp_path / "games" / f"{month}.json").read_text(encoding="utf-8"))
-        assert stored["schema_version"] == 1
+        assert stored["schema_version"] == 2
         assert [game["uuid"] for game in stored["games"]] == [archive_game(number)["uuid"]]
 
 
@@ -247,8 +247,84 @@ def test_a_file_that_cannot_be_read_is_never_written_over(store, tmp_path, caplo
     assert store.games() == other
 
 
-@pytest.mark.parametrize("name", ["2026-11.json", "sync.json"])
-@pytest.mark.parametrize("content", ['{"schema_version": 99}', "{}"])
+def month_file(tmp_path: Path, version: int, **analysis) -> Path:
+    """A month file of one analysed game, written as that version of the file holds it."""
+    [game] = collected(archive_game(1))
+    stored = game.model_dump(mode="json")
+    stored["analysis"] = {
+        "state": "ready",
+        "depth": 16,
+        "moves": [
+            {"uci": "e2e4", "category": "good", "loss": 0.01, "clock": None},
+        ],
+        "positions": [],
+        "book_unknown": False,
+        "problem": None,
+    } | analysis
+    path = tmp_path / "games" / "2026-11.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        json.dumps({"schema_version": version, "games": [stored]}), encoding="utf-8"
+    )
+    return path
+
+
+def test_a_file_of_the_first_version_is_read_and_written_in_the_second(tmp_path):
+    path = month_file(tmp_path, 1)
+    content = path.read_bytes()
+
+    store = GameStore(tmp_path)
+    [game] = store.games()
+
+    assert [move.category for move in game.analysis.moves] == ["good"]
+    # An analysis that says nothing about the rules was made by the first ones.
+    assert game.analysis.categories_version == 1
+    assert path.read_bytes() == content
+
+    store.change_all(with_variant("A"))
+
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["schema_version"] == 2
+    [kept] = written["games"]
+    assert kept["variant_key"] == "A"
+    assert kept["analysis"]["categories_version"] == 1
+    assert [move["category"] for move in kept["analysis"]["moves"]] == ["good"]
+
+
+def test_a_game_added_to_a_file_of_the_first_version_makes_it_the_second(tmp_path):
+    path = month_file(tmp_path, 1)
+
+    GameStore(tmp_path).add(collected(archive_game(2)))
+
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == 2
+    assert sorted(numbered(GameStore(tmp_path).games())) == [1, 2]
+
+
+@pytest.mark.parametrize("category", ["brilliant", "great", "excellent"])
+def test_a_file_of_the_second_version_holds_the_new_categories(category, tmp_path):
+    month_file(
+        tmp_path,
+        2,
+        categories_version=2,
+        moves=[{"uci": "e2e4", "category": category, "loss": 0.0, "clock": None}],
+    )
+
+    [game] = GameStore(tmp_path).games()
+
+    assert [move.category for move in game.analysis.moves] == [category]
+    assert game.analysis.categories_version == 2
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("2026-11.json", '{"schema_version": 99}'),
+        ("2026-11.json", '{"schema_version": 3, "games": []}'),
+        ("2026-11.json", "{}"),
+        ("sync.json", '{"schema_version": 99}'),
+        ("sync.json", "{}"),
+    ],
+)
 def test_a_file_of_an_unknown_version_is_named(name, content, tmp_path):
     path = tmp_path / "games" / name
     path.parent.mkdir()

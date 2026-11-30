@@ -23,7 +23,7 @@ from chess_analysis.game_collection.analyses import (
     PositionEvaluation,
 )
 from chess_analysis.game_collection.games import Game
-from chess_analysis.move_classification import classify_move
+from chess_analysis.move_classification import CATEGORIES_VERSION, classify_move
 from chess_analysis.opening_book import BookStatus, OpeningBook
 from chess_analysis.repertoire.variants import game_variant_key
 
@@ -156,6 +156,7 @@ class GameAnalyser:
         return GameAnalysis(
             state="ready",
             depth=self._depth,
+            categories_version=CATEGORIES_VERSION,
             moves=tuple(moves),
             positions=tuple(_evaluation(analysis) for analysis in analyses),
             book_unknown=BookStatus.UNKNOWN in statuses,
