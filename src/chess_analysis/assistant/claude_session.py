@@ -65,7 +65,8 @@ _log = logging.getLogger(__name__)
 class ClaudeSession:
     """Gives one answer at a time over `engine` and `explorer`, instructed by
     `system_prompt`. With `position_search` Claude can search the user's games for
-    the displayed position.
+    the displayed position, and with `offers_game_context` it has the tool that
+    tells of a reviewed game.
 
     `connect` comes first and `close` ends the process, also after a failed connect.
     """
@@ -80,12 +81,18 @@ class ClaudeSession:
         system_prompt: str,
         records_descriptions: bool,
         position_search: PositionSearch | None,
+        offers_game_context: bool,
     ) -> None:
         remove_claude_environment()
         work_dir = config.data_dir / _WORK_DIRECTORY
         work_dir.mkdir(parents=True, exist_ok=True)
         tools = chess_tools(
-            engine, explorer, config.engine, self._show_line, lambda: self._context
+            engine,
+            explorer,
+            config.engine,
+            self._show_line,
+            lambda: self._context,
+            offers_game_context=offers_game_context,
         )
         if position_search is not None:
             tools.append(position_games_tool(position_search, lambda: self._context))

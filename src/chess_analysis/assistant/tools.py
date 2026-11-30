@@ -120,11 +120,14 @@ def chess_tools(
     defaults: EngineConfig,
     show_line: Callable[[ShownLine], None],
     study_context: Callable[[], StudyContext | None],
+    *,
+    offers_game_context: bool = True,
 ) -> list[SdkMcpTool]:
     """The tools over `engine` and `explorer`.
 
     `show_line` puts a legal line on the board and `study_context` tells what the
-    user was looking at when asking the question that is being answered.
+    user was looking at when asking the question that is being answered. Without
+    `offers_game_context` no tool tells of a reviewed game.
     """
 
     async def study(_: _NoInput) -> str:
@@ -171,7 +174,7 @@ def chess_tools(
         played = [chess.Move.from_uci(move.uci) for move in line.moves]
         return f"Linia pokazana na szachownicy: {chess.Board(line.fen).variation_san(played)}"
 
-    return [
+    tools = [
         _chess_tool(
             "get_study_context",
             "Co użytkownik widział, zadając pytanie: wyświetlana pozycja, debiut i wariant z "
@@ -180,7 +183,15 @@ def chess_tools(
             "to częste błędy przeciwnika: fen (pozycja, w której można zagrać błąd), move, "
             "share (udział ruchu, 0-1), loss (o ile spada oczekiwany wynik grającego, 0-1), "
             "only_move (jest tylko jedna dobra odpowiedź) i punishment (linia karząca). "
-            "variant jest null, gdy pytanie nie dotyczy wariantu.",
+            "variant jest null, gdy pytanie nie dotyczy wariantu. Przy pytaniu z katalogu "
+            "debiutów jest też catalog_description, opis katalogowy wariantu w chwili "
+            "pytania: motifs (motywy i plany), pieces (silne i słabe figury: square, pole "
+            "figury, kind: strong albo weak, note, komentarz), state (generated: napisany "
+            "przez Claude'a, edited: zmieniony przez użytkownika, approved: zatwierdzony "
+            "przez niego) i outdated. Opis dotyczy pozycji katalogowej, czyli jednej z "
+            "pozycji linii głównej, niekoniecznie wyświetlanej. outdated true: powstał o "
+            "poprzedniej pozycji katalogowej, więc pola figur nie należą do obecnej. "
+            "catalog_description null: wariant nie ma opisu.",
             _NoInput,
             study,
         ),
@@ -237,6 +248,11 @@ def chess_tools(
             _LineInput,
             show,
         ),
+    ]
+    return [
+        chess_tool
+        for chess_tool in tools
+        if offers_game_context or chess_tool.name != "get_game_context"
     ]
 
 
@@ -384,7 +400,7 @@ def _shown_line(request: _LineInput) -> ShownLine:
 
 def _describe_context(context: StudyContext) -> dict:
     opening, variant = context.opening, context.variant
-    return {
+    described = {
         "position": {
             "fen": context.board.fen(),
             "side_to_move": chess.COLOR_NAMES[context.board.turn],
@@ -396,6 +412,12 @@ def _describe_context(context: StudyContext) -> dict:
         if variant is None
         else _describe_variant(opening.position().fen(), variant),
     }
+    if context.catalog is not None:
+        saved = context.catalog.description
+        described["catalog_description"] = (
+            None if saved is None else saved.model_dump(mode="json")
+        )
+    return described
 
 
 def _describe_variant(start_fen: str, variant: Variant) -> dict:
