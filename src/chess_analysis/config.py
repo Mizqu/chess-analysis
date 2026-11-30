@@ -77,6 +77,11 @@ Speed = Literal["ultraBullet", "bullet", "blitz", "rapid", "classical", "corresp
 # The ranges that a position analysis accepts.
 AnalysisDepth = Annotated[int, Field(ge=8, le=30)]
 AnalysisLineCount = Annotated[int, Field(ge=1, le=10)]
+# The widest range in which the games can be searched for a position.
+MAX_SEARCH_DAYS = 90
+MAX_SEARCH_MOVE = 20
+SearchDays = Annotated[int, Field(ge=1, le=MAX_SEARCH_DAYS)]
+SearchMaxMove = Annotated[int, Field(ge=1, le=MAX_SEARCH_MOVE)]
 
 
 class _Section(BaseModel):
@@ -196,6 +201,15 @@ class GamesConfig(_Section):
     analysis_depth: PositiveInt
 
 
+class PositionSearchConfig(_Section):
+    """The range of the search of the games for a position, until the user chooses one."""
+
+    # Games that ended at most so many days back.
+    days: SearchDays
+    # Positions up to Black's move of this number.
+    max_move: SearchMaxMove
+
+
 class Config(_Section):
     server: ServerConfig
     data_dir: LocalPath
@@ -209,6 +223,7 @@ class Config(_Section):
     assistant: AssistantConfig
     chess_com: ChessComConfig
     games: GamesConfig
+    position_search: PositionSearchConfig
 
     @field_validator("catalog")
     @classmethod

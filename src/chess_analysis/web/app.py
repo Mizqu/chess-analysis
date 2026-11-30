@@ -34,7 +34,7 @@ from chess_analysis.repertoire.build_jobs import BuildJobs
 from chess_analysis.repertoire.explanations import ExplanationStore
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.saved_lines import SavedLineStore
-from chess_analysis.settings import EngineSettings, SettingsStore
+from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
 from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
 from chess_analysis.web.catalog import catalog_router
@@ -144,8 +144,11 @@ def create_app(
     saved_lines = SavedLineStore(config.data_dir, now=lambda: datetime.now(UTC))
     settings = SettingsStore(
         config.data_dir,
-        EngineSettings(
+        engine=EngineSettings(
             lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
+        ),
+        position_search=PositionSearchSettings(
+            days=config.position_search.days, max_move=config.position_search.max_move
         ),
     )
 

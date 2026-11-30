@@ -21,16 +21,25 @@ from chess_analysis.repertoire.storage import DataFileError
 class DataDocument[Content: BaseModel]:
     """The file at `path`, holding `content` in its schema version `version`.
 
-    Safe to share between threads. Raises `DataFileError` at once when the file
-    states another version, because the application must not start on such data.
+    A file of one of `earlier_versions` is read too: `content` accepts it, and
+    every write states `version`. Safe to share between threads. Raises
+    `DataFileError` at once when the file states any other version, because the
+    application must not start on such data.
     """
 
-    def __init__(self, path: Path, content: type[Content], *, version: int) -> None:
+    def __init__(
+        self,
+        path: Path,
+        content: type[Content],
+        *,
+        version: int,
+        earlier_versions: tuple[int, ...] = (),
+    ) -> None:
         self._path = path
         self._content = content
         # Windows cannot replace a file while it is open for reading.
         self._file = threading.RLock()
-        self._require_known_version(version)
+        self._require_known_version((*earlier_versions, version))
 
     def read(self) -> Content | None:
         """The content, or None while there is no file. Raises `DataFileError`."""
@@ -62,17 +71,18 @@ class DataDocument[Content: BaseModel]:
         with self._file:
             yield
 
-    def _require_known_version(self, version: int) -> None:
+    def _require_known_version(self, known: tuple[int, ...]) -> None:
         # A file that is no JSON object states no version: reading it reports the
         # problem, and the rest of the application keeps working.
         try:
             stored = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if isinstance(stored, dict) and stored.get("schema_version") != version:
+        if isinstance(stored, dict) and stored.get("schema_version") not in known:
             raise DataFileError(
                 f"Plik danych {self._path} ma nieznaną schema_version "
-                f"{stored.get('schema_version')!r} (obsługiwana: {version})."
+                f"{stored.get('schema_version')!r} (obsługiwane: "
+                f"{', '.join(map(str, known))})."
             )
 
 

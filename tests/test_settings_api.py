@@ -1,4 +1,6 @@
-"""The engine settings that the user chose last (games specification 4.7, 6.1)."""
+"""The settings that the user chose last: of the engine (games specification 4.7, 6.1)
+and of the range of the position search (position games specification 4.3, 6.1, 6.3).
+"""
 
 import json
 from pathlib import Path
@@ -19,6 +21,7 @@ OWN_ADDRESS = "http://127.0.0.1:8765"
 def start_app(config_data, write_config):
     """A client of an application started on the data directory of the test."""
     config_data["engine"] |= {"analysis_lines": 4, "analysis_depth": 22}
+    config_data["position_search"] = {"days": 21, "max_move": 12}
 
     def start() -> TestClient:
         app = create_app(load_config(write_config(config_data)))
@@ -102,8 +105,9 @@ def test_only_the_latest_choice_is_kept(start_app, stored):
     choose(client, 5, 18)
 
     assert json.loads(stored.read_text(encoding="utf-8")) == {
-        "schema_version": 1,
+        "schema_version": 2,
         "engine": {"lines": 5, "depth": 18},
+        "position_search": None,
     }
 
 
@@ -124,7 +128,7 @@ def test_an_unreadable_file_is_reported_until_the_next_choice_replaces_it(start_
 @pytest.mark.parametrize(
     "content",
     [
-        '{"schema_version": 2, "engine": {"lines": 2, "depth": 18}}',
+        '{"schema_version": 3, "engine": {"lines": 2, "depth": 18}}',
         '{"engine": {"lines": 2, "depth": 18}}',
     ],
 )
@@ -141,8 +145,144 @@ def test_the_start_command_names_the_file_of_an_unknown_schema_version(
     monkeypatch, config_data, write_config, stored
 ):
     monkeypatch.setattr(uvicorn, "run", lambda *args, **options: pytest.fail("started"))
-    stored.write_text('{"schema_version": 2}', encoding="utf-8")
+    stored.write_text('{"schema_version": 3}', encoding="utf-8")
 
     # A message in place of a traceback.
     with pytest.raises(SystemExit, match="settings.json"):
         main(["--config", str(write_config(config_data))])
+
+
+def shown_range(client: TestClient) -> dict:
+    response = client.get("/api/settings/position-search")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def choose_range(client: TestClient, days: int, max_move: int) -> None:
+    response = client.put(
+        "/api/settings/position-search", json={"days": days, "max_move": max_move}
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_before_the_user_chooses_the_configured_range_applies(start_app):
+    assert shown_range(start_app()) == {"days": 21, "max_move": 12}
+
+
+@pytest.mark.parametrize(
+    "choice", [{"days": 1, "max_move": 1}, {"days": 90, "max_move": 20}]
+)
+def test_the_latest_range_is_there_after_a_restart(start_app, choice):
+    before = start_app()
+    choose_range(before, 45, 8)
+
+    response = before.put("/api/settings/position-search", json=choice)
+
+    assert (response.status_code, response.json()) == (200, choice)
+    assert shown_range(before) == choice
+    assert shown_range(start_app()) == choice
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        {"days": 0, "max_move": 10},
+        {"days": 91, "max_move": 10},
+        {"days": 30, "max_move": 0},
+        {"days": 30, "max_move": 21},
+        {"days": "30", "max_move": 10},
+        {"days": 30.5, "max_move": 10},
+        {"days": True, "max_move": 10},
+        {"days": 30, "max_move": None},
+        {"days": 30},
+        {"max_move": 10},
+        {"days": 30, "max_move": 10, "color": "white"},
+    ],
+)
+def test_a_range_out_of_bounds_is_refused(start_app, refused):
+    client = start_app()
+    choose_range(client, 45, 8)
+
+    assert client.put("/api/settings/position-search", json=refused).status_code == 422
+
+    assert shown_range(client) == {"days": 45, "max_move": 8}
+
+
+def test_each_choice_keeps_the_other(start_app, stored):
+    client = start_app()
+    choose(client, 2, 18)
+    choose_range(client, 45, 8)
+    choose(client, 5, 18)
+
+    assert json.loads(stored.read_text(encoding="utf-8")) == {
+        "schema_version": 2,
+        "engine": {"lines": 5, "depth": 18},
+        "position_search": {"days": 45, "max_move": 8},
+    }
+    restarted = start_app()
+    assert shown(restarted) == {"lines": 5, "depth": 18}
+    assert shown_range(restarted) == {"days": 45, "max_move": 8}
+
+
+def test_a_file_of_version_1_gives_the_engine_choice_and_the_configured_range(
+    start_app, stored
+):
+    first = '{"schema_version": 1, "engine": {"lines": 2, "depth": 18}}'
+    stored.write_text(first, encoding="utf-8")
+
+    client = start_app()
+
+    assert shown(client) == {"lines": 2, "depth": 18}
+    assert shown_range(client) == {"days": 21, "max_move": 12}
+    assert stored.read_text(encoding="utf-8") == first
+
+    choose_range(client, 45, 8)
+
+    assert json.loads(stored.read_text(encoding="utf-8")) == {
+        "schema_version": 2,
+        "engine": {"lines": 2, "depth": 18},
+        "position_search": {"days": 45, "max_move": 8},
+    }
+
+
+@pytest.mark.parametrize(
+    ("content", "engine", "position_search"),
+    [
+        (
+            {"schema_version": 2, "position_search": {"days": 45, "max_move": 8}},
+            {"lines": 4, "depth": 22},
+            {"days": 45, "max_move": 8},
+        ),
+        (
+            {"schema_version": 2, "engine": {"lines": 2, "depth": 18}},
+            {"lines": 2, "depth": 18},
+            {"days": 21, "max_move": 12},
+        ),
+        ({"schema_version": 2}, {"lines": 4, "depth": 22}, {"days": 21, "max_move": 12}),
+    ],
+)
+def test_each_part_of_the_file_is_optional(
+    start_app, stored, content, engine, position_search
+):
+    stored.write_text(json.dumps(content), encoding="utf-8")
+
+    client = start_app()
+
+    assert (shown(client), shown_range(client)) == (engine, position_search)
+
+
+def test_an_unreadable_file_gives_no_range_until_the_next_choice_replaces_it(
+    start_app, stored
+):
+    stored.write_text("not JSON", encoding="utf-8")
+    client = start_app()
+
+    response = client.get("/api/settings/position-search")
+
+    assert response.status_code == 500
+    assert "settings.json" in response.json()["detail"]
+
+    choose_range(client, 45, 8)
+
+    assert shown_range(client) == {"days": 45, "max_move": 8}
+    assert shown(client) == {"lines": 4, "depth": 22}

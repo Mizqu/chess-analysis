@@ -1,12 +1,23 @@
-"""Remember the engine settings that the user chose last (games specification 4.7)."""
+"""Remember the settings that the user chose last.
 
+They say how positions are analysed (games specification 4.7) and in which range
+the games are searched for a position (position games specification 4.3).
+"""
+
+import logging
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, TypeAdapter
 
-from chess_analysis.config import AnalysisDepth, AnalysisLineCount
+from chess_analysis.config import (
+    AnalysisDepth,
+    AnalysisLineCount,
+    SearchDays,
+    SearchMaxMove,
+)
 from chess_analysis.data_documents import DataDocument
+from chess_analysis.repertoire.storage import DataFileError
 
 # The depth that stands for "no limit".
 UNLIMITED_DEPTH = 0
@@ -22,7 +33,11 @@ def _unlimited_or_allowed(depth: int) -> int:
 ChosenDepth = Annotated[int, AfterValidator(_unlimited_or_allowed)]
 
 _SETTINGS_FILE = "settings.json"
-_SETTINGS_SCHEMA_VERSION = 1
+_SETTINGS_SCHEMA_VERSION = 2
+# Version 1 holds the engine settings alone.
+_ENGINE_ONLY_SETTINGS_SCHEMA_VERSION = 1
+
+_log = logging.getLogger(__name__)
 
 
 class EngineSettings(BaseModel):
@@ -34,31 +49,85 @@ class EngineSettings(BaseModel):
     depth: ChosenDepth
 
 
+class PositionSearchSettings(BaseModel):
+    """In which range the user wants the games searched for a position."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    # Games that ended at most so many days back.
+    days: SearchDays
+    # Positions up to Black's move of this number.
+    max_move: SearchMaxMove
+
+
 class _SettingsFile(BaseModel):
-    schema_version: Literal[_SETTINGS_SCHEMA_VERSION]
-    engine: EngineSettings
+    schema_version: Literal[_ENGINE_ONLY_SETTINGS_SCHEMA_VERSION, _SETTINGS_SCHEMA_VERSION]
+    # Each is absent until the user chooses it.
+    engine: EngineSettings | None = None
+    position_search: PositionSearchSettings | None = None
 
 
 class SettingsStore:
     """Safe to share between threads.
 
-    `first` applies until the user chooses. Raises `DataFileError` when the stored
-    file has an unknown schema version.
+    `engine` and `position_search` apply until the user chooses. Raises
+    `DataFileError` when the stored file has an unknown schema version.
     """
 
-    def __init__(self, data_dir: Path, first: EngineSettings) -> None:
-        self._first = first
+    def __init__(
+        self,
+        data_dir: Path,
+        *,
+        engine: EngineSettings,
+        position_search: PositionSearchSettings,
+    ) -> None:
+        self._first_engine = engine
+        self._first_position_search = position_search
         self._document = DataDocument(
-            data_dir / _SETTINGS_FILE, _SettingsFile, version=_SETTINGS_SCHEMA_VERSION
+            data_dir / _SETTINGS_FILE,
+            _SettingsFile,
+            version=_SETTINGS_SCHEMA_VERSION,
+            earlier_versions=(_ENGINE_ONLY_SETTINGS_SCHEMA_VERSION,),
         )
 
     def engine(self) -> EngineSettings:
         """The latest choice. Raises `DataFileError`."""
         stored = self._document.read()
-        return self._first if stored is None else stored.engine
+        if stored is None or stored.engine is None:
+            return self._first_engine
+        return stored.engine
 
     def set_engine(self, settings: EngineSettings) -> None:
         """Keep `settings` instead of any earlier choice. Raises `DataFileError`."""
-        self._document.write(
-            _SettingsFile(schema_version=_SETTINGS_SCHEMA_VERSION, engine=settings)
-        )
+        self._keep(engine=settings)
+
+    def position_search(self) -> PositionSearchSettings:
+        """The latest choice. Raises `DataFileError`."""
+        stored = self._document.read()
+        if stored is None or stored.position_search is None:
+            return self._first_position_search
+        return stored.position_search
+
+    def set_position_search(self, settings: PositionSearchSettings) -> None:
+        """Keep `settings` instead of any earlier choice. Raises `DataFileError`."""
+        self._keep(position_search=settings)
+
+    def _keep(self, **chosen: BaseModel) -> None:
+        """Write the chosen part of the file beside what it already holds.
+
+        A file that cannot be read is replaced, so the rest of it is lost.
+        Raises `DataFileError`.
+        """
+        with self._document.changing():
+            try:
+                stored = self._document.read()
+            except DataFileError as error:
+                _log.warning("Zastępuję nieczytelny plik ustawień. %s", error)
+                stored = None
+            if stored is None:
+                stored = _SettingsFile(schema_version=_SETTINGS_SCHEMA_VERSION)
+            self._document.write(
+                stored.model_copy(
+                    update={"schema_version": _SETTINGS_SCHEMA_VERSION, **chosen}
+                )
+            )
