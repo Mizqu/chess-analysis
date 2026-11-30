@@ -295,8 +295,8 @@
 
 /* The moves take the room that they need, with a scroll of their own: as much of the
    window as the position and the analysis above leave, so that the shown move stays
-   on the screen while the card of the games of the position between them is folded,
-   and no more than the line to a catalog position and the legend take. */
+   on the screen, and no more than the line to a catalog position and the legend
+   take. */
 .catalog-board-layout .record-card {
     min-height: 0;
     max-height: clamp(19rem, calc(100vh - 31rem), 29rem);

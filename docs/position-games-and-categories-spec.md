@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 
 # Partie z tą pozycją, czat w katalogu i nowe kategorie ruchów: specyfikacja
@@ -12,7 +12,7 @@ Rozszerza aplikację z [games-and-catalog-spec.md](games-and-catalog-spec.md) (d
 2. Claude jest dostępny także przy szachownicy katalogu, a we wszystkich czatach potrafi sięgnąć po te partie.
 3. Kategorie ruchów zyskują "genialny", "wspaniały" i "bardzo dobry".
 
-Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1 i o stronach wyniku w 4.6).
+Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1, o stronach wyniku w 4.6 i, po zbudowaniu karty, o liście ruchów nad nią w 4.2).
 
 ## 2. Zakres
 
@@ -51,9 +51,11 @@ Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.
 ### 4.2 Karta "Twoje partie z tej pozycji"
 
 - Jest w prawym panelu pod analizą silnika przy szachownicy: repertuaru, treningu, przeglądu partii i widoku szachownicy katalogu. Na liście kart katalogu jej nie ma.
+- Lista ruchów stoi nad kartą: przy szachownicy repertuaru (razem z "Mój ruch"), przeglądu partii i katalogu. W treningu ruchy są w karcie ćwiczenia, nad analizą.
+- Otwarta karta nie spycha pokazanego ruchu poza okno przy 1440x900 i 1280x800.
 - Śledzi wyświetlaną pozycję, także na liniach karzących, liniach Claude'a, zapisanych liniach i po dowolnych ruchach.
 - Kolor szachownicy: w repertuarze, treningu i katalogu kolor debiutu; w przeglądzie partii kolor użytkownika w oglądanej partii. W przeglądzie oglądana partia jest pomijana.
-- Nagłówek: tytuł, liczba partii i bilans. Pod nim pola "Dni wstecz" i "Do ruchu" oraz lista o ograniczonej wysokości z własnym przewijaniem. Kartę można zwinąć i rozwinąć; stan zwinięcia jest wspólny dla szachownic i trwa do przeładowania strony.
+- Nagłówek: tytuł, liczba partii i bilans. Pod nim pola "Dni wstecz" i "Do ruchu" oraz lista o ograniczonej wysokości z własnym przewijaniem. Kartę można zwinąć i rozwinąć; po załadowaniu strony jest rozwinięta, a stan zwinięcia jest wspólny dla szachownic i trwa do przeładowania strony.
 - Pozycja listy: data, przeciwnik z rankingiem, wynik, tempo, numer ruchu, dalszy ruch z oznaczeniem kategorii albo "koniec partii".
 - Komunikaty zamiast listy: wczytywanie; brak partii z tą pozycją w ostatnich `D` dniach; pozycja początkowa nie jest przeszukiwana; pozycja poza zakresem (do `N`-tego ruchu); błąd z powodem. Brakujące miesiące zasięgu są wymienione nad listą.
 - Po zmianie pozycji spóźniona odpowiedź o poprzedniej nigdy nie trafia na kartę.
