@@ -17,6 +17,7 @@ from chess_analysis.catalog.descriptions import (
     MarkedPiece,
 )
 from chess_analysis.config import load_config
+from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
 from chess_analysis.game_collection.analyses import GameAnalysis
 from chess_analysis.game_collection.games import select_games
 from chess_analysis.game_collection.storage import GameStore
@@ -91,7 +92,9 @@ def collect(data_dir, config_data):
         opening_id: str | None = "caro-kann",
         color: str = "black",
         pgn: str = "1. e4 c6 *",
+        split_move: int | None = None,
     ) -> None:
+        """`split_move` gave the key; None stands for the configured one."""
         entries = [
             archive_game(
                 next(numbers),
@@ -104,12 +107,12 @@ def collect(data_dir, config_data):
         # A game with a key has been analysed. The running application then leaves its
         # file alone, which this store, apart from the application's, may write to.
         analysis = None if key is None else GameAnalysis(state="ready", depth=16)
+        if split_move is None:
+            split_move = config_data["repertoire"]["split_move"]
         facts = {
             "opening_id": opening_id,
             "variant_key": key,
-            "variant_split_move": (
-                None if key is None else config_data["repertoire"]["split_move"]
-            ),
+            "variant_split_move": None if key is None else split_move,
             "pgn": pgn,
             "analysis": analysis,
         }
@@ -376,6 +379,45 @@ def test_the_keys_that_the_analysis_finds_reach_the_catalog_and_the_next_build(l
     explored = after["English Opening: King's English Variation"]
     assert explored["from_own_games"] is False
     assert (explored["games"], explored["record"]) == (1, balance(losses=1))
+
+
+@pytest.fixture
+def outdated_keys_kept(monkeypatch) -> None:
+    """The time after a start and before the application removes the keys that another
+    split move gave: its background work does not run."""
+    monkeypatch.setattr(AnalysisQueue, "start", lambda self: None)
+
+
+def test_the_catalog_does_not_count_a_key_of_another_split_move(
+    built, config_data, collect, outdated_keys_kept, start
+):
+    other = config_data["repertoire"]["split_move"] + 1
+    collect("advance", "win")
+    collect("advance", "loss", split_move=other)
+    collect("Caro-Kann Defense: Panov", "win", "loss", "draw", split_move=other)
+
+    client = start()
+
+    advance = cards(client)["advance"]
+    assert (advance["games"], advance["record"]) == (1, balance(wins=1))
+    assert shown(client)["rebuild_suggestions"] == []
+
+
+def test_a_build_does_not_count_a_key_of_another_split_move(
+    lichess, config_data, collect, outdated_keys_kept, start
+):
+    other = config_data["repertoire"]["split_move"] + 1
+    english = {"opening_id": "english", "color": "white", "pgn": OWN_GAME}
+    # Three games under the key, as many as add a variant, but one of them is outdated.
+    collect(OWN_KEY, "win", "win", **english)
+    collect(OWN_KEY, "win", split_move=other, **english)
+    client = start(lichess)
+
+    rebuild(client)
+
+    catalog = shown(client, "/api/catalog/english")
+    assert [card["from_own_games"] for card in catalog["variants"]] == [False] * 5
+    assert catalog["rebuild_suggestions"] == []
 
 
 def test_after_a_change_of_the_split_move_the_catalog_and_a_build_use_the_new_names(
