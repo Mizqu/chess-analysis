@@ -407,11 +407,21 @@ def test_a_capture_in_passing_that_is_not_legal_does_not_count(en_passant, clien
 
 def test_other_castling_rights_make_another_position(client, store):
     # The kings step out and back: the pieces stand as after 1.e4 e5, without castling.
-    store.add([game(1, "e4 e5 Ke2 Ke7 Ke1 Ke8")])
+    stepped_back = "e4 e5 Ke2 Ke7 Ke1 Ke8"
+    store.add([game(1, "e4 e5"), game(2, stepped_back)])
 
-    [entry] = search(client, "e4 e5")["games"]
+    assert found(search(client, "e4 e5")) == [(uuid_of(1), 2), (uuid_of(2), 2)]
+    assert found(search(client, stepped_back)) == [(uuid_of(2), 6)]
 
-    assert entry["ply"] == 2
+
+def test_the_other_side_to_move_makes_another_position(client, store):
+    store.add([game(1, "e4 c5")])
+    # The pieces of 1.e4, with White to move again.
+    fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+
+    response = client.get("/api/position-games", params={"fen": fen, "color": "white"})
+
+    assert (response.json()["state"], response.json()["games"]) == ("searched", [])
 
 
 def test_an_empty_collection_has_no_games(client):
