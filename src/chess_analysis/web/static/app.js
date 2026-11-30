@@ -16,6 +16,8 @@ import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
 import {createOpeningList} from "./opening_list.js"
 import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own_move.js"
+import {createPositionGames} from "./position_games.js"
+import {createPositionSearchSettings} from "./position_search_settings.js"
 import {createPositions} from "./positions.js"
 import {createPracticeView} from "./practice_view.js"
 import {createSavedLineStore} from "./saved_line_store.js"
@@ -59,6 +61,16 @@ const positions = createPositions(render)
 const engineSettings = createEngineSettings()
 // The categories of the moves, shared by every board and move list.
 const categories = createCategoryMemory()
+// The range of the games of a position, shared by the card beside every board.
+const searchSettings = createPositionSearchSettings()
+// Puts the card of the games of a position into `section`. A chosen game opens its
+// review at the position.
+const positionGames = (section) => createPositionGames(section, {
+    settings: searchSettings,
+    onSelect: ({uuid, ply}) => {
+        location.hash = `games/${uuid}/${ply}`
+    },
+})
 const board = createAnalysedBoard({
     row: section("study").querySelector(".board-row"),
     panel: section("analysis"),
@@ -67,6 +79,7 @@ const board = createAnalysedBoard({
     legalMoves: () => positions.get(shownFen()).legalMoves,
     onMove: playMove,
 })
+const studyGames = positionGames(section("position-games-study"))
 const renderOpenings = createOpeningList(section("openings"), {
     onSelect: selectOpening,
     onBuild: startBuild,
@@ -83,12 +96,13 @@ const lineStore = createSavedLineStore()
 const savedLines = createSavedLines(section("saved-lines"),
     {store: lineStore, onOpen: showSavedLine, keeping: ["Początek", "Wróć do wariantu"]})
 const games = createGamesView(document.querySelector('[data-section="games"]'),
-    {settings: engineSettings, categories, lineStore})
+    {settings: engineSettings, categories, lineStore, positionGames})
 sections.follow((name, detail) => games.show(name === "games", detail))
 const catalog = createCatalogView(document.querySelector('[data-section="catalog"]'), {
     settings: engineSettings,
     categories,
     lineStore,
+    positionGames,
     onBuild: (openingId) => startBuild(openingId, false),
 })
 sections.follow((name) => catalog.show(name === "catalog"))
@@ -97,6 +111,7 @@ const practice = createPracticeView(section("practice"), {
     study: section("study"),
     settings: engineSettings,
     categories,
+    positionGames,
     savedLines: createSavedLines(section("practice").querySelector("[data-saved-lines]"), {
         store: lineStore,
         // The line is stepped through on the board of the study page.
@@ -211,6 +226,7 @@ function render() {
     const own = ownPositionAt(repertoire, variant, fen)
 
     board.show(opening().color, fen, navigation.pathOf(place))
+    studyGames.show({fen, color: opening().color})
     positions.show(fen)
     const {legalMoves, statistics, failure} = positions.get(fen)
 
@@ -476,6 +492,7 @@ document.addEventListener("keydown", (event) => {
 
 async function start() {
     engineSettings.load()
+    searchSettings.load()
     await loadOpenings()
     statusLine.hidden = true
     selectOpening(state.openings[0].id)

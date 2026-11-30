@@ -12,11 +12,12 @@ import {button, element} from "./rendering.js"
 
 // The `section` replaces the `study` part of the page while practising, `settings`
 // are those of engine_settings.js, `categories` is a memory of move_categories.js,
-// and `savedLines` records the moves that the exercise accepts.
+// `positionGames(section)` makes a card of position_games.js, and `savedLines`
+// records the moves that the exercise accepts.
 // `onProgress(openingId, variantId, progress)` receives what was saved about a
 // finished session.
 export function createPracticeView(
-    section, {study, settings, categories, savedLines, onProgress}) {
+    section, {study, settings, categories, positionGames, savedLines, onProgress}) {
     const part = (name) => section.querySelector(`[data-${name}]`)
     const variantName = part("variant")
     const status = part("status")
@@ -27,6 +28,8 @@ export function createPracticeView(
     const legend = part("legend")
     legend.append(categoryLegend())
     const mark = createMoveMarks(moves, categories)
+    // The user's games would give the moves away, so it waits for the end.
+    const games = positionGames(part("position-games"))
     // Control of the walk -> the number of moves on the board after it, which may
     // lie outside the exercise.
     const steps = {
@@ -108,6 +111,9 @@ export function createPracticeView(
         const finished = session?.finished ?? false
         walk.hidden = !finished
         legend.hidden = !finished
+        if (!finished) {
+            games.conceal()
+        }
         if (session === null) {
             moves.replaceChildren()
             board.conceal()
@@ -132,8 +138,9 @@ export function createPracticeView(
     // The position of the walk with its analysis, and the moves with it marked.
     function showWalked() {
         const shown = shownMoves()
-        board.show(session.color, session.moves[shown - 1]?.fen ?? INITIAL_FEN,
-            pathAfter(shown))
+        const fen = session.moves[shown - 1]?.fen ?? INITIAL_FEN
+        board.show(session.color, fen, pathAfter(shown))
+        games.show({fen, color: session.color})
         for (const control of walk.querySelectorAll("[data-step]")) {
             control.disabled = movesAfter(control.dataset.step) === shown
         }
@@ -232,6 +239,7 @@ export function createPracticeView(
         savedLines.end()
         session = null
         board.conceal()
+        games.conceal()
         section.hidden = true
         study.hidden = false
     }

@@ -1,0 +1,136 @@
+/* The card of the games of a position. Colours are variables of theme.css. */
+
+.position-games {
+    flex: none;
+}
+
+.position-games h2 {
+    margin: 0;
+}
+
+/* The heading folds the card and unfolds it. */
+.position-games h2 button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    text-transform: inherit;
+}
+
+.position-games h2 button::after {
+    margin-left: auto;
+    content: "▾";
+}
+
+.position-games h2 button[aria-expanded="false"]::after {
+    content: "▸";
+}
+
+/* Keeps its line while there is no count yet, so that nothing below it moves. */
+.position-games-summary {
+    min-height: 1.45em;
+    margin: 2px 0 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.position-games-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.8rem;
+    margin: 0.35rem 0;
+}
+
+.position-games-settings label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 13px;
+}
+
+.position-games-settings input {
+    width: 3.6rem;
+}
+
+/* One height whatever it holds, so that what stands below the card stays in its place
+   while the user goes through positions. */
+.position-games-results {
+    display: flex;
+    height: 12rem;
+    flex-direction: column;
+    border-top: 1px solid var(--separator);
+    font-size: 13px;
+}
+
+.position-games-results > p {
+    flex: none;
+}
+
+.position-games-results ol {
+    min-height: 0;
+    flex: 1 1 0;
+    overflow-y: auto;
+}
+
+.position-games-results li {
+    border-bottom: 1px solid var(--separator);
+}
+
+button.position-game {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 1px;
+    padding: 3px 4px;
+    border-color: transparent;
+    font-weight: 450;
+    background: transparent;
+    text-align: left;
+}
+
+.position-game-line {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.position-games .badge {
+    margin-left: 0;
+}
+
+.position-game-opponent {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.position-game-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+/* The badge of a category is as high as the line of text beside it. */
+.position-game-next .move-category {
+    width: 1.1rem;
+    height: 1.1rem;
+}
+
+/* In a window lower than 900 px the list takes less of the panel. */
+@media (height < 900px) {
+    .position-games-results {
+        height: 8.5rem;
+    }
+}

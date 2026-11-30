@@ -1,5 +1,7 @@
 // The section of games: the synchronisation and the list with its filters, kept up
-// to date while they show, and the review of the game that the address names.
+// to date while they show, and the review of the game that the address names:
+// `#games/<uuid>`, or `#games/<uuid>/<ply>` for the position after that many of its
+// moves, White's and Black's.
 
 import {requestJson} from "./api.js"
 import {followGames} from "./game_events.js"
@@ -9,6 +11,8 @@ import {createSynchronizationPanel} from "./synchronization_panel.js"
 
 // New games can come many at a time; the list is loaded for them at most this often.
 const RELOAD_GAP_MILLISECONDS = 1000
+// The ply of an address.
+const PLY = /^\d+$/
 
 // `shared` is what the review shares with the other boards, see game_review.js.
 export function createGamesView(section, shared) {
@@ -195,11 +199,11 @@ export function createGamesView(section, shared) {
     draw()
 
     return {
-        // `visible` is whether the section shows, and `uuid` names the game that the
-        // address asks to review, or is null for the list. The events of the list are
-        // followed only while it is on the screen.
-        show(visible, uuid) {
-            const reviewed = visible ? uuid : null
+        // `visible` is whether the section shows, and `detail` is what the address
+        // asks to review, a game with or without a ply of it, or null for the list.
+        // The events of the list are followed only while it is on the screen.
+        show(visible, detail) {
+            const reviewed = visible ? detail : null
             const listing = visible && reviewed === null
             if (visible) {
                 listPage.hidden = !listing
@@ -216,7 +220,8 @@ export function createGamesView(section, shared) {
             if (reviewed === null) {
                 review.close()
             } else {
-                review.open(reviewed)
+                const [uuid, ply = ""] = reviewed.split("/")
+                review.open(uuid, PLY.test(ply) ? Number(ply) : null)
             }
         },
 
