@@ -6,23 +6,61 @@ import os
 from pathlib import Path
 
 import pytest
-from claude_substitute import SUBSCRIPTION, ClaudeSubstitute, answer, init, result, text
+from chess_com_substitute import USERNAME, archive_game
+from claude_substitute import (
+    SUBSCRIPTION,
+    CallTool,
+    ClaudeSubstitute,
+    answer,
+    init,
+    result,
+    text,
+)
 from fastapi.testclient import TestClient
 from mcp.client import Client
+from repertoire_fakes import CARO_KANN
+from repertoire_samples import repertoire, variant
 
 from chess_analysis.config import load_config
+from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.app import create_app
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-# Specification 4.12: exactly these.
-ALLOWED_TOOLS = [
+# The tools of every session (games specification 4.12).
+COMMON_TOOLS = [
     "mcp__chess__get_study_context",
     "mcp__chess__get_game_context",
     "mcp__chess__analyze_position",
     "mcp__chess__opening_statistics",
     "mcp__chess__show_line",
 ]
+# Of the chats: exactly these (position games specification 4.6).
+ALLOWED_TOOLS = [*COMMON_TOOLS, "mcp__chess__find_position_games"]
+# Of the explanation of a plan and of a catalog description.
+EXPLANATION_TOOLS = COMMON_TOOLS
+DESCRIPTION_TOOLS = [*COMMON_TOOLS, "mcp__chess__record_catalog_description"]
+# What starts each kind of session, and its tools.
+SESSIONS = {
+    "repertoire chat": ("/api/chat", {"message": "?", "fen": START}, ALLOWED_TOOLS),
+    "game chat": (
+        "/api/chat",
+        {"message": "?", "fen": START, "game_id": archive_game(1)["uuid"]},
+        ALLOWED_TOOLS,
+    ),
+    "explanation": (
+        "/api/openings/caro-kann/variants/advance/explanation",
+        {"regenerate": False},
+        EXPLANATION_TOOLS,
+    ),
+    "description": (
+        "/api/catalog/caro-kann/variants/advance/description",
+        {"regenerate": False},
+        DESCRIPTION_TOOLS,
+    ),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +99,25 @@ def ask(client: TestClient) -> list[tuple[str, dict]]:
     return events
 
 
+def served(options) -> list[str]:
+    """The tools that the MCP server of `options` serves, named as Claude names them."""
+
+    async def listed() -> list[str]:
+        async with Client(options.mcp_servers["chess"]["instance"]) as server:
+            return [tool.name for tool in (await server.list_tools()).tools]
+
+    return [f"mcp__chess__{name}" for name in asyncio.run(listed())]
+
+
+@pytest.fixture
+def stored(config_data) -> None:
+    """A Caro-Kann variant to explain and describe, and a collected game to review."""
+    data_dir = Path(config_data["data_dir"])
+    advance = variant("advance", "d4 d5 e5 Bf5 Nf3 e6", opening=CARO_KANN)
+    RepertoireStore(data_dir).save(repertoire(advance, opening=CARO_KANN))
+    GameStore(data_dir).add(select_games([archive_game(1)], USERNAME).games)
+
+
 def options_of_a_question(start):
     claude = ClaudeSubstitute(answer("Tak."))
     ask(start(claude))
@@ -83,12 +140,38 @@ def test_only_the_application_s_tools_are_allowed(start):
 def test_the_only_mcp_server_serves_exactly_those_tools(start):
     options = options_of_a_question(start)
 
-    async def served() -> list[str]:
-        async with Client(options.mcp_servers["chess"]["instance"]) as server:
-            return [tool.name for tool in (await server.list_tools()).tools]
-
     assert list(options.mcp_servers) == ["chess"]
-    assert [f"mcp__chess__{name}" for name in asyncio.run(served())] == ALLOWED_TOOLS
+    assert served(options) == ALLOWED_TOOLS
+
+
+@pytest.mark.parametrize("session", SESSIONS)
+def test_each_kind_of_session_has_exactly_its_tools(start, stored, session):
+    path, body, tools = SESSIONS[session]
+    claude = ClaudeSubstitute(answer("Tak."))
+
+    response = start(claude).post(path, json=body)
+
+    assert response.status_code == 200, response.text
+    [made] = claude.clients
+    assert made.options.tools == []
+    assert made.options.allowed_tools == tools
+    assert made.options.permission_mode == "dontAsk"
+    assert served(made.options) == tools
+    # The instructions name the search of the games where, and only where, it exists.
+    assert ("find_position_games" in made.options.system_prompt) == (tools == ALLOWED_TOOLS)
+
+
+@pytest.mark.parametrize("session", ["explanation", "description"])
+def test_a_session_outside_the_chats_cannot_search_the_games(start, stored, session):
+    path, body, _ = SESSIONS[session]
+    search = CallTool("find_position_games", {})
+    claude = ClaudeSubstitute([init(), search, *answer("Tak.")[1:]])
+
+    start(claude).post(path, json=body)
+
+    [(reply, failed)] = claude.clients[0].tool_results
+    assert failed, reply
+    assert "opponent-1" not in reply
 
 
 def test_nothing_of_the_user_s_claude_code_is_loaded(start):

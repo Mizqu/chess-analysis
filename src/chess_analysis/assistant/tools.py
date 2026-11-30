@@ -7,6 +7,7 @@ with an error result, so that Claude reads the reason and can correct itself.
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Annotated
 
 import chess
@@ -33,14 +34,23 @@ from chess_analysis.notation import (
     read_move,
     read_position,
 )
+from chess_analysis.position_search import Match, PositionSearch, SearchResult
 from chess_analysis.repertoire.model import Variant
 from chess_analysis.repertoire.storage import DataFileError
 
-# Up to this length Claude Code passes the game context to Claude as it is; it is the
-# most that Claude Code accepts, and at under 200 characters a half-move it holds any
-# game. Without it the result of a game of some 100 moves goes into a file instead,
-# which Claude cannot read.
-_GAME_RESULT_CHARS = 500_000
+# Up to this length Claude Code passes the result of a tool that declares it to Claude
+# as it is; it is the most that Claude Code accepts. A longer result goes into a file
+# instead, which Claude cannot read, and without the declaration that happens to a game
+# of some 100 moves and to the games of a common position. At under 200 characters a
+# half-move and a found game, it holds any game and 2500 found games.
+_WHOLE_RESULT_CHARS = 500_000
+
+# The values of a move's category, as the descriptions of the tools explain them.
+_CATEGORY_NAMES = (
+    "book: książkowy, brilliant: genialny, great: wspaniały, best: najlepszy, "
+    "excellent: bardzo dobry, good: dobry, inaccuracy: niedokładność, mistake: błąd, "
+    "blunder: poważny błąd, miss: przeoczenie"
+)
 
 _Fen = Annotated[str, Field(description="Pozycja w notacji FEN.")]
 
@@ -186,10 +196,8 @@ def chess_tools(
             "failed albo skipped; category i loss ruchów są tylko przy ready. moves: "
             "wszystkie ruchy od pozycji początkowej, z numerem półruchu ply, tym, kto go "
             "zagrał (by), pozycją przed ruchem (fen_before), sekundami na zegarze po "
-            "ruchu (clock), kategorią (book: książkowy, brilliant: genialny, great: "
-            "wspaniały, best: najlepszy, excellent: bardzo dobry, good: dobry, "
-            "inaccuracy: niedokładność, mistake: błąd, blunder: poważny błąd, miss: "
-            "przeoczenie) i loss (o ile spada oczekiwany wynik grającego, 0-1). final_fen "
+            f"ruchu (clock), kategorią ({_CATEGORY_NAMES}) "
+            "i loss (o ile spada oczekiwany wynik grającego, 0-1). final_fen "
             "to pozycja po ostatnim ruchu. current to wyświetlana pozycja: ply i move to "
             "ruch partii, który do niej prowadzi (null w pozycji początkowej), a in_game "
             "false znaczy, że nie jest to pozycja z partii. departure to zejście z "
@@ -202,7 +210,7 @@ def chess_tools(
             "partii.",
             _NoInput,
             game,
-            ToolAnnotations(maxResultSizeChars=_GAME_RESULT_CHARS),
+            ToolAnnotations(maxResultSizeChars=_WHOLE_RESULT_CHARS),
         ),
         _chess_tool(
             "analyze_position",
@@ -261,6 +269,64 @@ def description_tool(
         "Ponowne wywołanie zastępuje zapisany opis.",
         _DescriptionInput,
         record,
+    )
+
+
+def position_games_tool(
+    search: PositionSearch,
+    study_context: Callable[[], StudyContext | None],
+) -> SdkMcpTool:
+    """The tool that finds the user's games in which the displayed position occurred.
+
+    `study_context` tells what the user was looking at when asking the question that
+    is being answered.
+    """
+
+    async def find(_: _NoInput) -> str:
+        context = study_context()
+        if context is None:
+            raise _Refused("Nie ma teraz pytania, którego pozycji można szukać w partiach.")
+        # The colour of the board. A reviewed game is not among its own results.
+        if context.game is not None:
+            color, exclude = context.game.entry.color, context.game.entry.uuid
+        elif context.opening is not None:
+            color, exclude = context.opening.color, None
+        else:
+            raise _Refused(
+                "Pytanie nie dotyczy debiutu ani partii, więc nie wiadomo, którym "
+                "kolorem grał użytkownik w szukanych partiach."
+            )
+        try:
+            # In a thread: the games are read from the disk.
+            found = await asyncio.to_thread(
+                search.find, context.board, color, exclude=exclude
+            )
+        except DataFileError as error:
+            raise _Refused(str(error)) from error
+        return _json(_describe_position_games(context.board, found))
+
+    return _chess_tool(
+        "find_position_games",
+        "Partie użytkownika, w których wystąpiła wyświetlana pozycja (fen), także po "
+        "innej kolejności ruchów. Tylko partie, w których grał on kolorem szachownicy: "
+        "kolorem debiutu, a w rozmowie o partii tym, którym grał w niej; ta partia jest "
+        "wtedy pomijana. settings to zasięg wybrany przez użytkownika: days (ile dni "
+        "wstecz) i max_move (do którego ruchu partii szukać). state: searched "
+        "(przeszukano), initial_position (pozycji początkowej się nie przeszukuje) albo "
+        "out_of_range (pozycja jest dalej niż max_move, więc jej nie przeszukano). "
+        "missing_months: miesiące zasięgu (RRRR-MM), których partii może jeszcze "
+        "brakować. record: wygrane (wins), remisy (draws) i porażki (losses) użytkownika "
+        "w zwróconych partiach. games, od najnowszej: date (dzień zakończenia, UTC), "
+        "result (wynik użytkownika: win, draw, loss), time_class (tempo), move_number "
+        "(numer ruchu partii, którym pierwszy raz doszła do tej pozycji), next_move "
+        "(następny ruch tej partii w SAN, zagrany przez stronę na ruchu), "
+        f"next_move_category (jego kategoria z analizy partii: {_CATEGORY_NAMES}; null: "
+        "brak) i ended (partia skończyła się na tej pozycji). next_move null przy ended "
+        "false: dalszego zapisu partii nie da się odczytać. Nazw przeciwników nie ma. "
+        "Błąd, gdy pytanie nie dotyczy debiutu ani partii.",
+        _NoInput,
+        find,
+        ToolAnnotations(maxResultSizeChars=_WHOLE_RESULT_CHARS),
     )
 
 
@@ -451,6 +517,36 @@ def _describe_departure(
             "moves": [move.san for move in departure.reply],
         }
     return described | {"reply": reply}
+
+
+def _describe_position_games(board: chess.Board, found: SearchResult) -> dict:
+    """What Claude is told of the found games: position games specification 4.6."""
+    return {
+        "fen": board.fen(),
+        "settings": {"days": found.days, "max_move": found.max_move},
+        "state": found.state,
+        "missing_months": list(found.missing_months),
+        "record": found.record.model_dump(),
+        "games": [_describe_match(match) for match in found.games],
+    }
+
+
+def _describe_match(match: Match) -> dict:
+    """A found game, with no opponent.
+
+    Every field is chosen one by one: the record of a game, its address and its
+    identifier name the players or lead to their names.
+    """
+    game, played = match.game, match.next_move
+    return {
+        "date": datetime.fromtimestamp(game.end_time, UTC).date().isoformat(),
+        "result": game.result,
+        "time_class": game.time_class,
+        "move_number": match.move_number,
+        "next_move": None if played is None else played.san,
+        "next_move_category": None if played is None else played.category,
+        "ended": match.ended,
+    }
 
 
 def _describe_line(board: chess.Board, line: Line) -> dict:

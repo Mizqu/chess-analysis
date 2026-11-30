@@ -138,12 +138,23 @@ def create_app(
         min_own_games=config.catalog.min_own_games,
     )
     explanations = ExplanationStore(config.data_dir)
+    # The chats can search the user's games; the explainer and the describer cannot.
     chat = Assistant(
-        config, engine, explorer, create_client=claude_client, keep_conversation=True
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
     )
     # Apart from the chat, so that nothing of a game gets into the study of the openings.
     game_chat = Assistant(
-        config, engine, explorer, create_client=claude_client, keep_conversation=True
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
     )
     # Apart from the chat, so that an explanation depends on its variant alone.
     explainer = Assistant(
