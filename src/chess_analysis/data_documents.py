@@ -1,7 +1,9 @@
 """Keep a data file of the user: one JSON document with a `schema_version`.
 
 A document is read and written as a whole, and every write replaces its file in
-one step, so a file is either the previous version or the new one.
+one step, so a file is either the previous version or the new one. Messages about
+a file that cannot be read say what is wrong without repeating its values, which
+can name people (the players of a game).
 """
 
 import json
@@ -10,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from chess_analysis.json_files import write_json
 from chess_analysis.repertoire.storage import DataFileError
@@ -39,9 +41,10 @@ class DataDocument[Content: BaseModel]:
         except FileNotFoundError:
             return None
         except (OSError, ValueError) as error:
+            # Without the cause, whose text repeats the values.
             raise DataFileError(
-                f"Nie można odczytać pliku danych {self._path}: {error}"
-            ) from error
+                f"Nie można odczytać pliku danych {self._path}: {describe_problem(error)}"
+            ) from None
 
     def write(self, content: Content) -> None:
         """Replace the file. Raises `DataFileError`."""
@@ -71,3 +74,17 @@ class DataDocument[Content: BaseModel]:
                 f"Plik danych {self._path} ma nieznaną schema_version "
                 f"{stored.get('schema_version')!r} (obsługiwana: {version})."
             )
+
+
+def describe_problem(error: Exception) -> str:
+    """What is wrong with data, without any of their values, which can name people."""
+    if isinstance(error, UnicodeDecodeError):
+        # Its message repeats a byte of the data.
+        return "to nie jest tekst UTF-8"
+    if not isinstance(error, ValidationError):
+        return str(error)
+    problems = error.errors(include_url=False, include_context=False, include_input=False)
+    return ", ".join(
+        f"{'.'.join(str(step) for step in problem['loc']) or '(całość)'}: {problem['type']}"
+        for problem in problems
+    )

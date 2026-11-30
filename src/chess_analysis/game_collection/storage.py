@@ -3,10 +3,9 @@
 The games that ended in one month (UTC) share a file. The collection only grows:
 a stored game is never replaced by one from chess.com, only completed with what
 the application finds out about it, and a file that cannot be read is never
-written over. Every write replaces its file in one step.
+written over. Each file is a data document, so every write replaces it in one step.
 """
 
-import json
 import logging
 import threading
 from collections.abc import Callable, Iterable
@@ -17,8 +16,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from chess_analysis.chess_com import Month
-from chess_analysis.game_collection.games import Game, describe_problem
-from chess_analysis.json_files import write_json
+from chess_analysis.data_documents import DataDocument
+from chess_analysis.game_collection.games import Game
 from chess_analysis.repertoire.storage import DataFileError
 
 _DIRECTORY = "games"
@@ -73,35 +72,29 @@ class _SyncFile(SyncState):
 
 
 class GameStore:
-    """Safe to share between threads."""
+    """Safe to share between threads.
+
+    Each month has a file of its own. Raises `DataFileError` when a stored file has
+    an unknown schema version; the methods raise it when a file cannot be used.
+    """
 
     def __init__(self, data_dir: Path) -> None:
         self._directory = data_dir / _DIRECTORY
-        # Windows cannot replace a file while it is open for reading.
-        self._files = threading.RLock()
-
-    def require_known_versions(self) -> None:
-        """Raise `DataFileError` for a file whose schema version is not known."""
-        expected = {path: _GAMES_SCHEMA_VERSION for path in self._month_files()}
-        expected[self._directory / _SYNC_FILE] = _SYNC_SCHEMA_VERSION
-        for path, version in expected.items():
-            try:
-                content = json.loads(self._read(path))
-            except (OSError, ValueError):
-                # Absent, or unreadable: whoever uses it later says so.
-                continue
-            if isinstance(content, dict) and content.get("schema_version") != version:
-                raise DataFileError(
-                    f"Nieznana wersja schema_version w pliku danych {path} "
-                    f"(obsługiwana: {version})."
-                )
+        # By path. A file has one document, whose lock all its users share.
+        self._months: dict[Path, DataDocument[_MonthFile]] = {}
+        self._month_documents = threading.Lock()
+        self._sync = DataDocument(
+            self._directory / _SYNC_FILE, _SyncFile, version=_SYNC_SCHEMA_VERSION
+        )
+        for path in self._month_files():
+            self._month(path)
 
     def games(self) -> list[Game]:
         """Every game, newest first; the games of an unreadable file are left out."""
         found = []
         for path in self._month_files():
             try:
-                found.extend(self._month(path))
+                found.extend(_games(self._month(path)))
             except DataFileError as error:
                 _log.warning("%s", error)
         return sorted(found, key=lambda game: game.end_time, reverse=True)
@@ -118,10 +111,11 @@ class GameStore:
         for game in sorted(games, key=lambda game: game.end_time):
             by_file.setdefault(self._file_of(game), []).append(game)
         added = []
-        # Held from reading to writing, so that no change of a file is lost.
-        with self._files:
-            for path, candidates in by_file.items():
-                stored = self._month(path)
+        for path, candidates in by_file.items():
+            document = self._month(path)
+            # Held from reading to writing, so that no change of the file is lost.
+            with document.changing():
+                stored = _games(document)
                 known = {game.uuid for game in stored}
                 new = []
                 for game in candidates:
@@ -129,64 +123,62 @@ class GameStore:
                         known.add(game.uuid)
                         new.append(game)
                 if new:
-                    self._write_month(path, stored + new)
+                    _save(document, stored + new)
                     added.extend(new)
         return added
 
     def change(self, game: Game, change: Callable[[Game], Game]) -> Game | None:
         """Replace the stored `game` with `change` of it and return the new one.
 
-        `change` receives the game as stored now. None when it is not stored.
-        Raises `DataFileError`.
+        `change` receives the game as stored now and must not use the store, which
+        holds the lock of the game's file meanwhile. None when the game is not
+        stored. Raises `DataFileError`.
         """
-        path = self._file_of(game)
+        document = self._month(self._file_of(game))
         # Held from reading to writing, so that no game or change of the file is lost.
-        with self._files:
-            games = self._month(path)
+        with document.changing():
+            games = _games(document)
             for index, stored in enumerate(games):
                 if stored.uuid == game.uuid:
                     games[index] = change(stored)
                     if games[index] != stored:
-                        self._write_month(path, games)
+                        _save(document, games)
                     return games[index]
         return None
 
     def change_all(self, change: Callable[[Game], Game]) -> None:
         """Replace every stored game with `change` of it, writing the files that differ.
 
-        A file that cannot be read or written is left as it is, with a log entry.
+        `change` must not use the store. A file that cannot be read or written is
+        left as it is, with a log entry.
         """
         for path in self._month_files():
-            with self._files:
-                try:
-                    games = self._month(path)
+            try:
+                document = self._month(path)
+                with document.changing():
+                    games = _games(document)
                     changed = [change(game) for game in games]
                     if changed != games:
-                        self._write_month(path, changed)
-                except DataFileError as error:
-                    _log.warning("%s", error)
+                        _save(document, changed)
+            except DataFileError as error:
+                _log.warning("%s", error)
 
     def sync_state(self) -> SyncState:
         """The stored state; an unreadable file counts as none, and is replaced later."""
-        path = self._directory / _SYNC_FILE
         try:
-            stored = _SyncFile.model_validate_json(self._read(path))
-        except FileNotFoundError:
+            stored = self._sync.read()
+        except DataFileError as error:
+            _log.warning("Pominięto nieczytelny stan synchronizacji: %s", error)
             return SyncState()
-        except (OSError, ValueError) as error:
-            _log.warning(
-                "Pominięto nieczytelny stan synchronizacji %s: %s", path, describe_problem(error)
-            )
+        if stored is None:
             return SyncState()
         return SyncState(months=stored.months, last=stored.last)
 
     def save_sync_state(self, state: SyncState) -> None:
         """Raises `DataFileError`."""
-        content = _SyncFile(
-            schema_version=_SYNC_SCHEMA_VERSION, months=state.months, last=state.last
+        self._sync.write(
+            _SyncFile(schema_version=_SYNC_SCHEMA_VERSION, months=state.months, last=state.last)
         )
-        with self._files:
-            self._write(self._directory / _SYNC_FILE, content)
 
     def _month_files(self) -> list[Path]:
         return sorted(self._directory.glob(_MONTH_FILES))
@@ -195,26 +187,22 @@ class GameStore:
         month = Month.of(datetime.fromtimestamp(game.end_time, UTC))
         return self._directory / f"{month}.json"
 
-    def _write_month(self, path: Path, games: list[Game]) -> None:
-        self._write(path, _MonthFile(schema_version=_GAMES_SCHEMA_VERSION, games=games))
+    def _month(self, path: Path) -> DataDocument[_MonthFile]:
+        """The document of a month file, opened when first used. Raises `DataFileError`."""
+        with self._month_documents:
+            document = self._months.get(path)
+            if document is None:
+                document = DataDocument(path, _MonthFile, version=_GAMES_SCHEMA_VERSION)
+                self._months[path] = document
+        return document
 
-    def _month(self, path: Path) -> list[Game]:
-        """The games of a month file; none when there is no file. Raises `DataFileError`."""
-        try:
-            return _MonthFile.model_validate_json(self._read(path)).games
-        except FileNotFoundError:
-            return []
-        except (OSError, ValueError) as error:
-            raise DataFileError(
-                f"Nie można odczytać partii z pliku {path}: {describe_problem(error)}"
-            ) from None
 
-    def _read(self, path: Path) -> str:
-        with self._files:
-            return path.read_text(encoding="utf-8")
+def _games(document: DataDocument[_MonthFile]) -> list[Game]:
+    """The games of a month file; none when there is no file. Raises `DataFileError`."""
+    stored = document.read()
+    return [] if stored is None else stored.games
 
-    def _write(self, path: Path, content: BaseModel) -> None:
-        try:
-            write_json(path, content.model_dump(mode="json"))
-        except OSError as error:
-            raise DataFileError(f"Nie można zapisać pliku {path}: {error}") from error
+
+def _save(document: DataDocument[_MonthFile], games: list[Game]) -> None:
+    """Replace the games of a month file. Raises `DataFileError`."""
+    document.write(_MonthFile(schema_version=_GAMES_SCHEMA_VERSION, games=games))
