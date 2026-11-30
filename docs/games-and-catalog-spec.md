@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -293,11 +293,11 @@ Adres bazy mistrzów to `explorer.url` ze ścieżką `/masters`; zapytania do ob
 ## 8. Wymagania niefunkcjonalne
 
 - Wszystko ze spec nauki rozdz. 8, w tym start poniżej 3 s (procesy silnika startują przy pierwszym użyciu, synchronizacja po starcie serwera).
-- Analiza na żywo: pierwszy wynik na pasku do 0,5 s po zmianie pozycji; aktualizacje najwyżej 5 razy na sekundę; poprzednia analiza przerwana do 0,1 s po zmianie.
+- Analiza na żywo: pierwszy wynik na pasku do 0,5 s po zmianie pozycji, gdy proces na żywo już działa (cel nie obejmuje analizy, która go dopiero uruchamia: przy pierwszym użyciu i po awarii, 4.2); aktualizacje najwyżej 5 razy na sekundę; poprzednia analiza przerwana do 0,1 s po zmianie.
 - Klasyfikacja na szachownicy: do 2 s po ruchu przy `min_depth` 14 (pozycja z cache explorera).
 - Analiza partii 40-ruchowej na głębokości 16 z 4 wątkami: cel do 90 s (do potwierdzenia pomiarem).
-- Nowa partia widoczna na liście najpóźniej `poll_seconds` + 5 s po tym, jak chess.com ją udostępni w archiwum.
-- Synchronizacja w spoczynku: jedno zapytanie co `poll_seconds`, większość z odpowiedzią 304.
+- Nowa partia widoczna na liście po tym, jak chess.com ją udostępni w archiwum, najpóźniej po: `chess_com.poll_seconds` + 5 s w stanie aktywnym (krótki odstęp, 4.8) i `chess_com.idle_poll_seconds` + 5 s w stanie bezczynności (po `chess_com.idle_after_minutes` bez nowej partii, 4.8).
+- Synchronizacja w spoczynku (bez nowych partii): jedno zapytanie co `chess_com.poll_seconds` w stanie aktywnym i co `chess_com.idle_poll_seconds` w stanie bezczynności, większość z odpowiedzią 304; przez pierwszą dobę miesiąca (UTC) w każdym takim odstępie dochodzi zapytanie o poprzedni miesiąc (4.8).
 - Interfejs: bez frameworka i budowania; tekstury drewna i sukna w CSS lub lokalnych plikach SVG, bez zasobów z sieci.
 
 ## 9. Dane testowe
