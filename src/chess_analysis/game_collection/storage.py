@@ -23,7 +23,10 @@ from chess_analysis.repertoire.storage import DataFileError
 _DIRECTORY = "games"
 _MONTH_FILES = "[0-9][0-9][0-9][0-9]-[0-9][0-9].json"
 _SYNC_FILE = "sync.json"
-_GAMES_SCHEMA_VERSION = 1
+# Of a month file. Version 2 added the categories brilliant, great and excellent, and
+# the version of the rules that gave the categories of an analysis.
+_GAMES_SCHEMA_VERSION = 2
+_EARLIER_GAMES_SCHEMA_VERSION = 1
 _SYNC_SCHEMA_VERSION = 1
 
 Outcome = Literal["new_games", "unchanged", "error"]
@@ -63,7 +66,7 @@ class SyncState(BaseModel):
 
 
 class _MonthFile(BaseModel):
-    schema_version: Literal[_GAMES_SCHEMA_VERSION]
+    schema_version: Literal[_EARLIER_GAMES_SCHEMA_VERSION, _GAMES_SCHEMA_VERSION]
     games: list[Game]
 
 
@@ -202,7 +205,12 @@ class GameStore:
         with self._month_documents:
             document = self._months.get(path)
             if document is None:
-                document = DataDocument(path, _MonthFile, version=_GAMES_SCHEMA_VERSION)
+                document = DataDocument(
+                    path,
+                    _MonthFile,
+                    version=_GAMES_SCHEMA_VERSION,
+                    earlier_versions=(_EARLIER_GAMES_SCHEMA_VERSION,),
+                )
                 self._months[path] = document
         return document
 

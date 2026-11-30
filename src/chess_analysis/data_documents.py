@@ -1,14 +1,15 @@
 """Keep a data file of the user: one JSON document with a `schema_version`.
 
 A document is read and written as a whole, and every write replaces its file in
-one step, so a file is either the previous version or the new one. Messages about
-a file that cannot be read say what is wrong without repeating its values, which
-can name people (the players of a game).
+one step, so a file is either the previous version or the new one. A file of an
+earlier version that is still supported is read as it is, and the next write
+stores the current one. Messages about a file that cannot be read say what is
+wrong without repeating its values, which can name people (the players of a game).
 """
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,10 +22,10 @@ from chess_analysis.repertoire.storage import DataFileError
 class DataDocument[Content: BaseModel]:
     """The file at `path`, holding `content` in its schema version `version`.
 
-    A file of one of `earlier_versions` is read too: `content` accepts it, and
-    every write states `version`. Safe to share between threads. Raises
-    `DataFileError` at once when the file states any other version, because the
-    application must not start on such data.
+    `content` also accepts the `earlier_versions`, and is written in `version`.
+    Safe to share between threads. Raises `DataFileError` at once when the file
+    states a version that is neither, because the application must not start on
+    such data.
     """
 
     def __init__(
@@ -33,7 +34,7 @@ class DataDocument[Content: BaseModel]:
         content: type[Content],
         *,
         version: int,
-        earlier_versions: tuple[int, ...] = (),
+        earlier_versions: Collection[int] = (),
     ) -> None:
         self._path = path
         self._content = content

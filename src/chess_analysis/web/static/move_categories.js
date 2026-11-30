@@ -5,7 +5,10 @@ import {element} from "./rendering.js"
 
 const NAMES = {
     book: "książkowy",
+    brilliant: "genialny",
+    great: "wspaniały",
     best: "najlepszy",
+    excellent: "bardzo dobry",
     good: "dobry",
     inaccuracy: "niedokładność",
     mistake: "błąd",

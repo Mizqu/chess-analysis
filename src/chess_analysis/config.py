@@ -146,6 +146,16 @@ class CatalogConfig(_Section):
 
 
 class ClassificationConfig(_Section):
+    excellent_max_loss: Share
+    # By how much the expected result of the best move has to exceed that of the
+    # second best one for a great move.
+    great_min_gap: Share
+    # The material, in pawns, that a brilliant move gives up at least.
+    brilliant_min_sacrifice: PositiveInt
+    # The expected result that a brilliant move leaves its side at least.
+    brilliant_min_result: Share
+    # A move is brilliant only where the alternative stays below this expected result.
+    brilliant_max_alternative: Share
     good_max_loss: Share
     inaccuracy_max_loss: Share
     mistake_max_loss: Share
@@ -157,9 +167,15 @@ class ClassificationConfig(_Section):
 
     @model_validator(mode="after")
     def _loss_thresholds_are_ordered(self) -> "ClassificationConfig":
-        if not self.good_max_loss <= self.inaccuracy_max_loss <= self.mistake_max_loss:
+        if not (
+            self.excellent_max_loss
+            <= self.good_max_loss
+            <= self.inaccuracy_max_loss
+            <= self.mistake_max_loss
+        ):
             raise ValueError(
-                "progi muszą spełniać good_max_loss <= inaccuracy_max_loss <= mistake_max_loss"
+                "progi muszą spełniać excellent_max_loss <= good_max_loss <= "
+                "inaccuracy_max_loss <= mistake_max_loss"
             )
         return self
 
