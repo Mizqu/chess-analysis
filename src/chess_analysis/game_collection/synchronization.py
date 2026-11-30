@@ -2,7 +2,10 @@
 
 While it runs, the current month (UTC) is asked for again and again as
 `PollingSchedule` says, and the previous month too during the first day of a
-month. Any month can be fetched on request. One check or fetch runs at a time.
+month. Each check also asks for the months of the range, the last days in which the
+games are searched, that are not complete (position games specification 4.4). A
+month is complete once it was fetched at least a day after its end. Any month can
+be fetched on request. One check or fetch runs at a time.
 """
 
 import logging
@@ -36,6 +39,8 @@ from chess_analysis.repertoire.storage import DataFileError
 # How long a stop waits for a request that is under way.
 _STOP_TIMEOUT_SECONDS = 5
 _SECONDS_PER_MINUTE = 60
+# So long after its end a month may still get games that were played in it.
+_SETTLING_TIME = timedelta(hours=24)
 
 _log = logging.getLogger(__name__)
 
@@ -69,10 +74,11 @@ def _utc_now() -> datetime:
 class Synchronization:
     """Safe to share between threads.
 
-    `clock` measures the intervals between checks and `now` tells the date.
-    `prepare` completes each game before it is stored, and `on_new_games` is
-    called after a check or fetch that stored some. `start` begins the periodic
-    checks and `close` ends them.
+    `range_days` gives the days of the range as they are chosen now, and raises
+    `DataFileError` when they cannot be read. `clock` measures the intervals between
+    checks and `now` tells the date. `prepare` completes each game before it is
+    stored, and `on_new_games` is called after a check or fetch that stored some.
+    `start` begins the periodic checks and `close` ends them.
     """
 
     def __init__(
@@ -82,11 +88,13 @@ class Synchronization:
         store: GameStore,
         feed: GameFeed,
         *,
+        range_days: Callable[[], int],
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = _utc_now,
         prepare: Callable[[Game], Game] = lambda game: game,
         on_new_games: Callable[[], None] = lambda: None,
     ) -> None:
+        self._range_days = range_days
         self._prepare = prepare
         self._on_new_games = on_new_games
         self._username = settings.username
@@ -143,8 +151,27 @@ class Synchronization:
             self._schedule.request_check()
         self._wake.set()
 
+    def request_range_check(self) -> None:
+        """Check as soon as possible because the range changed; the interval stays."""
+        with self._guard:
+            self._schedule.check_at_once()
+        self._wake.set()
+
+    def incomplete_months(self, since: datetime, until: datetime) -> tuple[Month, ...]:
+        """The months from `since` to `until` that are not complete, oldest first.
+
+        Those are the months that may still lack games. Both times have their zone.
+        """
+        with self._guard:
+            records = self._state.months
+        return tuple(
+            month
+            for month in Month.overlapping(since, until)
+            if (record := records.get(str(month))) is None or not record.completed
+        )
+
     def check(self) -> None:
-        """Ask for what is new in the current month; the status tells how it went."""
+        """Ask for what is new in the months to check; the status tells how it went."""
         with self._importing:
             with self._guard:
                 self._schedule.begin_check()
@@ -193,26 +220,45 @@ class Synchronization:
                 )
 
     def _check_months(self) -> int:
-        """Import what is new in the watched months and return the number of new games."""
+        """Import what is new in the months to check and return the number of new games."""
         today = self._now()
-        months = [Month.of(today)]
+        # Where a game that has just been played can be.
+        recent = [Month.of(today)]
         if today.day == 1:
-            months.append(months[0].previous())
+            recent.append(recent[0].previous())
         added = 0
+        added_recently = 0
         problems = []
-        for month in months:
+        # The recent months go first, so that no older one holds them up.
+        for month in [*recent, *self._older_months_of_range(today, recent)]:
             if self._stopping.is_set():
                 return added
             try:
                 imported = self._import(month, only_changes=True)
             except (ChessComError, DataFileError) as error:
                 problems.append(self._note_failure(month, error))
+                if isinstance(error, (ChessComRateLimited, ChessComUnknownUser)):
+                    # chess.com would not give a further month either.
+                    break
             else:
                 added += imported.added
+                if month in recent:
+                    added_recently += imported.added
                 if imported.problem is not None:
                     problems.append(imported.problem)
-        self._conclude(added, problems, new_games_arrived=added > 0)
+        # A game of an older month has not just been played.
+        self._conclude(added, problems, new_games_arrived=added_recently > 0)
         return added
+
+    def _older_months_of_range(self, today: datetime, recent: list[Month]) -> list[Month]:
+        """The other months of the range that are not complete, newest first."""
+        try:
+            days = self._range_days()
+        except DataFileError as error:
+            _log.warning("Nie pobrano starszych miesięcy zasięgu: %s", error)
+            return []
+        incomplete = self.incomplete_months(today - timedelta(days=days), today)
+        return [month for month in reversed(incomplete) if month not in recent]
 
     def _import(self, month: Month, *, only_changes: bool) -> MonthImport:
         """Bring the month into the collection; `only_changes` skips a known content."""
@@ -222,10 +268,12 @@ class Synchronization:
         with self._guard:
             record = self._state.months.get(str(month))
         etag = record.etag if only_changes and record is not None else None
+        # Before the request: what it brings is no newer than this.
+        asked_at = self._now()
         archive = self._client.month_archive(month, etag)
         if archive is None:
             # What was left out of the unchanged content still is.
-            self._remember(month, record.etag, record.problem)
+            self._remember(month, record.etag, record.problem, fetched_at=asked_at)
             return MonthImport(month=str(month), added=0, problem=record.problem)
         selected = select_games(archive.games, self._username)
         added = self._store.add(self._prepare(game) for game in selected.games)
@@ -235,8 +283,9 @@ class Synchronization:
                 f"Pominięte partie o nieoczekiwanym kształcie w miesiącu {month}: "
                 f"{selected.unreadable}."
             )
-        # After the games: an ETag is kept only for games that are stored.
-        self._remember(month, archive.etag, problem)
+        # After the games: an ETag is kept, and a month completed, only for games that
+        # are stored.
+        self._remember(month, archive.etag, problem, fetched_at=asked_at)
         for game in added:
             self._feed.publish("game_added", game.summary().model_dump(mode="json"))
         return MonthImport(month=str(month), added=len(added), problem=problem)
@@ -256,9 +305,29 @@ class Synchronization:
             self._remember(month, known.etag, known.problem)
         return str(error)
 
-    def _remember(self, month: Month, etag: str | None, problem: str | None) -> None:
-        record = MonthRecord(etag=etag, checked_at=self._now(), problem=problem)
+    def _remember(
+        self,
+        month: Month,
+        etag: str | None,
+        problem: str | None,
+        *,
+        fetched_at: datetime | None = None,
+    ) -> None:
+        """Record what asking for the month brought.
+
+        `fetched_at` is when the request for it went out, if it was answered with the
+        month; without it the month is no nearer to being complete.
+        """
+        checked_at = self._now()
+        completes = fetched_at is not None and month < Month.of(fetched_at - _SETTLING_TIME)
         with self._guard:
+            known = self._state.months.get(str(month))
+            record = MonthRecord(
+                etag=etag,
+                checked_at=checked_at,
+                problem=problem,
+                completed=completes or (known is not None and known.completed),
+            )
             months = {**self._state.months, str(month): record}
             self._state = self._state.model_copy(update={"months": months})
 

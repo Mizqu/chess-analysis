@@ -322,6 +322,7 @@ def test_a_file_of_the_second_version_holds_the_new_categories(category, tmp_pat
         ("2026-11.json", '{"schema_version": 3, "games": []}'),
         ("2026-11.json", "{}"),
         ("sync.json", '{"schema_version": 99}'),
+        ("sync.json", '{"schema_version": 3, "months": {}, "last": null}'),
         ("sync.json", "{}"),
     ],
 )

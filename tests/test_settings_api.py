@@ -3,16 +3,23 @@ and of the range of the position search (position games specification 4.3, 6.1, 
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
+from chess_com_substitute import ChessComSubstitute
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from served_app import wait_for
 
 from chess_analysis.__main__ import main
 from chess_analysis.config import load_config
 from chess_analysis.repertoire.storage import DataFileError
+from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
 from chess_analysis.web.app import create_app
+from chess_analysis.web.settings import settings_router
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 
@@ -286,3 +293,70 @@ def test_an_unreadable_file_gives_no_range_until_the_next_choice_replaces_it(
 
     assert shown_range(client) == {"days": 45, "max_move": 8}
     assert shown(client) == {"lines": 4, "depth": 22}
+
+
+@pytest.fixture
+def ordering(tmp_path):
+    """A client of the settings routes, and the days in force at each check they order."""
+    store = SettingsStore(
+        tmp_path / "data",
+        engine=EngineSettings(lines=3, depth=20),
+        position_search=PositionSearchSettings(days=21, max_move=12),
+    )
+    checks: list[int] = []
+    app = FastAPI()
+    app.include_router(
+        settings_router(
+            store, on_search_days_change=lambda: checks.append(store.position_search().days)
+        )
+    )
+    return TestClient(app), checks
+
+
+def test_a_change_of_the_days_orders_a_check_once_it_is_kept(ordering):
+    client, checks = ordering
+
+    for days, max_move in [(21, 8), (45, 8), (45, 12), (7, 12)]:
+        choose_range(client, days, max_move)
+
+    # Each check finds the new range already kept.
+    assert checks == [45, 7]
+
+
+def test_a_choice_of_the_engine_or_a_refused_range_orders_no_check(ordering):
+    client, checks = ordering
+
+    choose(client, 2, 18)
+    refused = client.put("/api/settings/position-search", json={"days": 91, "max_move": 12})
+
+    assert (refused.status_code, checks) == (422, [])
+
+
+def test_a_range_that_replaces_an_unreadable_file_orders_a_check(ordering, stored):
+    client, checks = ordering
+    stored.write_text("not JSON", encoding="utf-8")
+
+    choose_range(client, 21, 12)
+
+    assert checks == [21]
+
+
+def test_the_running_application_fetches_the_months_that_more_days_reach(
+    config_data, write_config
+):
+    config_data["position_search"] = {"days": 1, "max_move": 12}
+    substitute = ChessComSubstitute()
+    app = create_app(
+        load_config(write_config(config_data)),
+        chess_com_transport=httpx.MockTransport(substitute),
+    )
+    farthest = f"{datetime.now(UTC) - timedelta(days=90):%Y-%m}"
+
+    with TestClient(app, base_url=OWN_ADDRESS) as client:
+        wait_for(lambda: client.get("/api/games").json()["sync"]["checked_at"] is not None)
+        assert farthest not in substitute.asked_months()
+
+        choose_range(client, 90, 12)
+
+        # The next check by itself would be 20 s away, longer than this waits.
+        wait_for(lambda: farthest in substitute.asked_months())
