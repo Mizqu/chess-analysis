@@ -60,6 +60,9 @@ class Variant(_Record):
     name: str
     share: float
     low_data: bool
+    # The user's own games added the variant to those selected from the explorer. A
+    # repertoire saved before games could do that has no such mark.
+    from_own_games: bool = False
     # The main line; its last position is the target position.
     moves: tuple[LineMove, ...]
     own_positions: tuple[OwnPosition, ...]
@@ -87,7 +90,8 @@ class Repertoire(_Record):
     # From the initial position to the starting position of the main lines.
     opening_moves: tuple[LineMove, ...]
     start_fen: str
-    # There are fewer variants when the explorer data hold fewer groups.
+    # How many variants are asked of the explorer; its data may hold fewer groups, and
+    # the user's own games can add variants.
     requested_variants: int
     # The share of all variants together.
     coverage: float

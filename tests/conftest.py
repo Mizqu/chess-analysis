@@ -2,8 +2,11 @@ import json
 from pathlib import Path
 
 import chess.engine
+import httpx
 import pytest
 import yaml
+
+from chess_analysis.chess_com import ChessCom
 
 EXPLORER_FIXTURES = Path(__file__).parent / "fixtures" / "explorer"
 
@@ -18,6 +21,30 @@ def explorer_fixture():
     return load
 
 
+@pytest.fixture(autouse=True)
+def no_real_chess_com(monkeypatch) -> None:
+    """An application that a test starts finds no chess.com, unless the test brings one."""
+    create = ChessCom.__init__
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("the tests need no network", request=request)
+
+    def create_cut_off(client: ChessCom, settings, *, transport=None, **options) -> None:
+        create(client, settings, transport=transport or httpx.MockTransport(refuse), **options)
+
+    monkeypatch.setattr(ChessCom, "__init__", create_cut_off)
+
+
+@pytest.fixture(autouse=True)
+def no_real_lichess_token(monkeypatch) -> None:
+    """An application that a test starts asks the real explorer nothing.
+
+    Without a token it asks no question; a test that wants an explorer brings its
+    transport and sets a token of its own.
+    """
+    monkeypatch.delenv("LICHESS_TOKEN", raising=False)
+
+
 @pytest.fixture
 def config_data(tmp_path: Path) -> dict:
     """A valid configuration; a negative test changes one thing in it."""
@@ -28,8 +55,8 @@ def config_data(tmp_path: Path) -> dict:
         "data_dir": str(tmp_path / "data"),
         "engine": {
             "path": str(engine),
-            "threads": 8,
-            "hash_mb": 1024,
+            "live": {"threads": 4, "hash_mb": 512},
+            "background": {"threads": 4, "hash_mb": 512},
             "build_depth": 20,
             "analysis_depth": 20,
             "analysis_lines": 3,
@@ -54,11 +81,30 @@ def config_data(tmp_path: Path) -> dict:
             "min_move_games": 100,
             "min_position_games": 50,
         },
+        "catalog": {"position_move": 8, "min_own_games": 3},
+        "classification": {
+            "good_max_loss": 0.05,
+            "inaccuracy_max_loss": 0.10,
+            "mistake_max_loss": 0.20,
+            "material_loss_points": 2,
+            "miss_material_gain": 3,
+            "material_horizon_plies": 6,
+            "min_depth": 14,
+            "book_min_games": 20,
+        },
         "openings": [
             {"id": "english", "name": "Partia angielska", "moves": ["c4"], "color": "white"},
             {"id": "caro-kann", "name": "Obrona Caro-Kann", "moves": ["e4", "c6"], "color": "black"},
         ],
         "assistant": {"model": "claude-sonnet-5-5"},
+        "chess_com": {
+            "username": "Test-Player",
+            "user_agent": "chess-study-client",
+            "poll_seconds": 20,
+            "idle_poll_seconds": 300,
+            "idle_after_minutes": 30,
+        },
+        "games": {"analysis_depth": 16},
     }
 
 

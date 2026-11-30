@@ -3,105 +3,445 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Nauka debiutów</title>
+    <title>Klub szachowy</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/chessboard.css">
     <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css">
     <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/markers/markers.css">
+    <link rel="stylesheet" href="/static/theme.css">
     <link rel="stylesheet" href="/static/app.css">
+    <link rel="stylesheet" href="/static/games.css">
+    <link rel="stylesheet" href="/static/move_categories.css">
+    <link rel="stylesheet" href="/static/saved_lines.css">
+    <link rel="stylesheet" href="/static/catalog.css">
 </head>
 <body>
-    <header>
-        <h1>Nauka debiutów</h1>
+    <!-- Shared drawings: the grain of the squares and the icons. Not hidden with
+         `display: none`, which would take the patterns away from the board. -->
+    <svg class="definitions" aria-hidden="true">
+        <defs>
+            <pattern id="grain-light" width="1" height="1" viewBox="0 0 40 40" preserveAspectRatio="none">
+                <rect class="grain-wood light" width="40" height="40"/>
+                <path class="grain-veins light" d="M0 6 Q20 4 40 6 M0 15 Q18 17 40 15 M0 26 Q22 24 40 26 M0 34 Q20 36 40 34"/>
+            </pattern>
+            <pattern id="grain-dark" width="1" height="1" viewBox="0 0 40 40" preserveAspectRatio="none">
+                <rect class="grain-wood dark" width="40" height="40"/>
+                <path class="grain-veins dark" d="M0 4 Q20 7 40 4 M0 13 Q21 11 40 13 M0 22 Q19 25 40 22 M0 31 Q20 29 40 31 M0 38 Q22 37 40 38"/>
+            </pattern>
+            <symbol id="icon-first" viewBox="0 0 20 20"><path d="M4 3h2.4v14H4zM17 3v14L7.5 10z"/></symbol>
+            <symbol id="icon-previous" viewBox="0 0 20 20"><path d="M15 3v14L4.5 10z"/></symbol>
+            <symbol id="icon-next" viewBox="0 0 20 20"><path d="M5 3v14l10.5-7z"/></symbol>
+            <symbol id="icon-last" viewBox="0 0 20 20"><path d="M13.6 3H16v14h-2.4zM3 3v14l9.5-7z"/></symbol>
+        </defs>
+    </svg>
+    <header class="topbar wood-dark">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 40 40"><use href="/static/vendor/cm-chessboard/assets/pieces/standard.svg#bn"/></svg>
+            </span>
+            <h1>Klub szachowy <small>nauka debiutów i analiza partii</small></h1>
+        </div>
+        <nav class="section-links" aria-label="Sekcje">
+            <a href="#repertoire">Repertuar</a>
+            <a href="#games">Partie</a>
+            <a href="#catalog">Katalog</a>
+        </nav>
     </header>
     <main>
-        <div class="column sidebar">
-            <nav aria-label="Debiuty">
-                <ul id="openings"></ul>
-                <p id="status" role="status">Wczytywanie debiutów…</p>
-            </nav>
-            <section aria-labelledby="variants-title">
-                <h2 id="variants-title">Warianty</h2>
-                <div id="variants"></div>
-            </section>
-            <section id="choices" aria-labelledby="choices-title" hidden>
-                <h2 id="choices-title">Twoje ruchy</h2>
-                <div data-content></div>
-            </section>
-        </div>
-        <div class="column board-column">
-            <section aria-label="Szachownica">
-                <div id="board"></div>
-            </section>
-            <div class="controls" role="group" aria-label="Przechodzenie po ruchach">
-                <button type="button" id="to-start">Początek</button>
-                <button type="button" id="back" title="Strzałka w lewo">◀ Wstecz</button>
-                <button type="button" id="forward" title="Strzałka w prawo">Dalej ▶</button>
-                <button type="button" id="to-target">Pozycja docelowa</button>
-                <button type="button" id="return">Wróć do wariantu</button>
-            </div>
-            <div id="moves"></div>
-            <section id="mistakes" aria-labelledby="mistakes-title" hidden>
-                <h2 id="mistakes-title">Błędy przeciwnika</h2>
-                <div data-content></div>
-            </section>
-            <section id="explanation" aria-labelledby="explanation-title" hidden>
-                <h2 id="explanation-title">Plan wariantu</h2>
-                <div data-content></div>
-            </section>
-        </div>
-        <div class="column details">
-            <section id="analysis" aria-labelledby="analysis-title">
-                <h2 id="analysis-title">Analiza</h2>
-                <div class="actions">
-                    <label><input type="checkbox" name="enabled" disabled> Analiza silnika</label>
-                    <label>Linie <input type="number" name="lines" min="1" max="10"></label>
-                    <label>Głębokość <input type="number" name="depth" min="8" max="30"></label>
-                </div>
-                <p data-status role="status"></p>
-                <ol data-result></ol>
-            </section>
-            <section id="chat" aria-labelledby="chat-title">
-                <h2 id="chat-title">Czat z Claude'em</h2>
-                <ol data-messages></ol>
-                <form>
-                    <textarea name="message" rows="3" aria-label="Wiadomość do Claude'a"
-                        placeholder="Zapytaj o pozycję na szachownicy"></textarea>
-                    <div class="actions">
-                        <button type="submit">Wyślij</button>
-                        <button type="button" data-stop hidden>Przerwij</button>
-                        <button type="button" data-new>Nowa rozmowa</button>
+        <div data-section="repertoire">
+            <div id="study" class="layout">
+                <div class="sidebar wood">
+                    <div class="sidebar-lists">
+                        <nav aria-labelledby="openings-title">
+                            <h2 id="openings-title">Debiuty</h2>
+                            <ul id="openings"></ul>
+                            <p id="status" role="status">Wczytywanie debiutów…</p>
+                        </nav>
+                        <section aria-labelledby="variants-title">
+                            <h2 id="variants-title">Warianty</h2>
+                            <div id="variants"></div>
+                        </section>
+                        <section id="choices" aria-labelledby="choices-title" hidden>
+                            <h2 id="choices-title">Twoje ruchy</h2>
+                            <div data-content></div>
+                        </section>
                     </div>
-                </form>
-            </section>
-            <section id="own-move" aria-labelledby="own-move-title" hidden>
-                <h2 id="own-move-title">Mój ruch</h2>
-                <div data-content></div>
-            </section>
-            <section id="statistics" aria-labelledby="statistics-title">
-                <h2 id="statistics-title">Co grają ludzie</h2>
-                <div data-content></div>
-            </section>
+                    <section id="chat" class="chat wood-dark" aria-labelledby="chat-title">
+                        <h2 id="chat-title">Czat z Claude'em</h2>
+                        <ol data-messages></ol>
+                        <form>
+                            <textarea name="message" rows="2" aria-label="Wiadomość do Claude'a"
+                                placeholder="Zapytaj o pozycję na szachownicy"></textarea>
+                            <div class="actions">
+                                <button type="submit" class="primary">Wyślij</button>
+                                <button type="button" data-stop hidden>Przerwij</button>
+                                <button type="button" data-new>Nowa rozmowa</button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
+                <div class="stage felt">
+                    <section class="board-row" aria-label="Szachownica">
+                        <!-- Room for the evaluation bar. -->
+                        <div class="evaluation-slot"></div>
+                        <div class="board-frame wood">
+                            <div id="board" class="board"></div>
+                        </div>
+                    </section>
+                    <div class="controls" role="group" aria-label="Przechodzenie po ruchach">
+                        <button type="button" id="to-start" class="icon" title="Początek" aria-label="Początek">
+                            <svg aria-hidden="true"><use href="#icon-first"/></svg>
+                        </button>
+                        <button type="button" id="back" class="icon" title="Wstecz (strzałka w lewo)" aria-label="Wstecz">
+                            <svg aria-hidden="true"><use href="#icon-previous"/></svg>
+                        </button>
+                        <button type="button" id="forward" class="icon" title="Dalej (strzałka w prawo)" aria-label="Dalej">
+                            <svg aria-hidden="true"><use href="#icon-next"/></svg>
+                        </button>
+                        <button type="button" id="to-target" class="icon" title="Pozycja docelowa" aria-label="Pozycja docelowa">
+                            <svg aria-hidden="true"><use href="#icon-last"/></svg>
+                        </button>
+                        <button type="button" id="return">Wróć do wariantu</button>
+                    </div>
+                    <section id="explanation" class="stage-panel" aria-labelledby="explanation-title" hidden>
+                        <h2 id="explanation-title">Plan wariantu</h2>
+                        <div data-content></div>
+                    </section>
+                </div>
+                <div class="side-panel wood">
+                    <section id="analysis" class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
+                        <h2 id="saved-lines-title">Zapisane linie</h2>
+                    </section>
+                    <section id="own-move" class="card" aria-labelledby="own-move-title" hidden>
+                        <h2 id="own-move-title">Mój ruch</h2>
+                        <div data-content></div>
+                    </section>
+                    <div id="record" class="card record-card">
+                        <div class="tabs" role="group" aria-label="Widok">
+                            <button type="button" aria-controls="moves-tab" aria-pressed="true">Ruchy</button>
+                            <button type="button" aria-controls="mistakes-tab" aria-pressed="false">Błędy przeciwnika</button>
+                            <button type="button" aria-controls="statistics-tab" aria-pressed="false">Co grają ludzie</button>
+                        </div>
+                        <section id="moves-tab" class="tab-panel" aria-label="Ruchy">
+                            <div id="moves"></div>
+                        </section>
+                        <div id="mistakes-tab" class="tab-panel" hidden>
+                            <section id="mistakes" aria-label="Błędy przeciwnika" hidden>
+                                <div data-content></div>
+                            </section>
+                            <p class="muted without-variant">Błędy przeciwnika są przy wybranym wariancie.</p>
+                        </div>
+                        <div id="statistics-tab" class="tab-panel" hidden>
+                            <section id="statistics" aria-label="Co grają ludzie">
+                                <div data-content></div>
+                            </section>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="practice" class="layout practice-layout" hidden>
+                <div class="stage felt">
+                    <section class="board-row" aria-label="Szachownica ćwiczenia">
+                        <div class="evaluation-slot"></div>
+                        <div class="board-frame wood">
+                            <div class="board"></div>
+                        </div>
+                    </section>
+                    <div class="controls" data-walk role="group" aria-label="Przechodzenie po ruchach ćwiczenia" hidden>
+                        <button type="button" data-step="first" class="icon" title="Początek" aria-label="Początek">
+                            <svg aria-hidden="true"><use href="#icon-first"/></svg>
+                        </button>
+                        <button type="button" data-step="back" class="icon" title="Wstecz (strzałka w lewo)" aria-label="Wstecz">
+                            <svg aria-hidden="true"><use href="#icon-previous"/></svg>
+                        </button>
+                        <button type="button" data-step="forward" class="icon" title="Dalej (strzałka w prawo)" aria-label="Dalej">
+                            <svg aria-hidden="true"><use href="#icon-next"/></svg>
+                        </button>
+                        <button type="button" data-step="last" class="icon" title="Pozycja docelowa" aria-label="Pozycja docelowa">
+                            <svg aria-hidden="true"><use href="#icon-last"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="side-panel wood">
+                    <section class="card" aria-labelledby="practice-title">
+                        <h2 id="practice-title">Ćwiczenie</h2>
+                        <p data-variant></p>
+                        <p data-status role="status"></p>
+                        <p data-moves></p>
+                        <details class="legend-disclosure" data-legend hidden>
+                            <summary>Kategorie ruchów</summary>
+                        </details>
+                        <div class="actions">
+                            <button type="button" data-repeat>Ten wariant od nowa</button>
+                            <button type="button" data-draw>Losowy wariant</button>
+                            <button type="button" data-close>Wróć do nauki</button>
+                        </div>
+                    </section>
+                    <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section data-saved-lines class="card saved-lines" aria-labelledby="practice-lines-title">
+                        <h2 id="practice-lines-title">Zapisane linie</h2>
+                    </section>
+                </div>
+            </div>
         </div>
-    </main>
-    <div id="practice" hidden>
-        <div class="column board-column">
-            <section aria-label="Szachownica ćwiczenia">
-                <div data-board></div>
+        <div data-section="games" hidden>
+            <section data-game-list class="games-page felt" aria-labelledby="games-title">
+                <h2 id="games-title">Partie</h2>
+                <div class="games-top">
+                    <section id="synchronization" class="card" aria-labelledby="synchronization-title">
+                        <h2 id="synchronization-title">Synchronizacja z chess.com</h2>
+                        <p data-checked hidden></p>
+                        <p data-message hidden></p>
+                        <p data-next hidden></p>
+                        <p data-connection role="alert" hidden></p>
+                        <div class="actions">
+                            <button type="button" class="primary" data-check>Odśwież teraz</button>
+                            <span data-request role="status" hidden></span>
+                        </div>
+                        <p class="muted">chess.com udostępnia partię zwykle od kilkudziesięciu sekund do kilku
+                            minut po jej zakończeniu, czasem później.</p>
+                    </section>
+                    <section class="card" aria-labelledby="month-title">
+                        <h2 id="month-title">Wcześniejsze partie</h2>
+                        <form id="month-fetch">
+                            <label>Miesiąc <select name="month"></select></label>
+                            <label>Rok <input type="number" name="year" required></label>
+                            <button type="submit">Pobierz miesiąc</button>
+                        </form>
+                        <div id="month-result" role="status"></div>
+                        <p class="muted">Bieżący miesiąc synchronizuje się sam.</p>
+                    </section>
+                </div>
+                <section class="card game-card" aria-label="Lista partii">
+                    <form id="game-filters" aria-label="Filtry listy partii">
+                        <label>Tempo
+                            <select name="time_class">
+                                <option value="">wszystkie</option>
+                                <option value="bullet">bullet</option>
+                                <option value="blitz">blitz</option>
+                                <option value="rapid">rapid</option>
+                                <option value="daily">daily</option>
+                            </select>
+                        </label>
+                        <label>Kolor
+                            <select name="color">
+                                <option value="">oba</option>
+                                <option value="white">białe</option>
+                                <option value="black">czarne</option>
+                            </select>
+                        </label>
+                        <label>Wynik
+                            <select name="result">
+                                <option value="">wszystkie</option>
+                                <option value="win">wygrane</option>
+                                <option value="draw">remisy</option>
+                                <option value="loss">przegrane</option>
+                            </select>
+                        </label>
+                        <label>Debiut
+                            <!-- The configured openings are added before the last choice. -->
+                            <select name="opening_id">
+                                <option value="">wszystkie</option>
+                                <option value="none">poza repertuarem</option>
+                            </select>
+                        </label>
+                        <span class="game-count muted" data-count role="status"></span>
+                    </form>
+                    <p data-note role="status"></p>
+                    <div class="game-table">
+                        <table aria-label="Partie od najnowszej" hidden>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Data</th>
+                                    <th scope="col">Przeciwnik</th>
+                                    <th scope="col">Kolor</th>
+                                    <th scope="col">Wynik</th>
+                                    <th scope="col">Tempo</th>
+                                    <th scope="col">Debiut</th>
+                                    <th scope="col" class="counted" title="Twoje przeoczenia">
+                                        <span class="move-category miss" aria-hidden="true"></span>Przeoczenia</th>
+                                    <th scope="col" class="counted" title="Twoje błędy">
+                                        <span class="move-category mistake" aria-hidden="true"></span>Błędy</th>
+                                    <th scope="col" class="counted" title="Twoje poważne błędy">
+                                        <span class="move-category blunder" aria-hidden="true"></span>Poważne błędy</th>
+                                    <th scope="col">Analiza</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </section>
             </section>
+            <div data-game-review class="layout" hidden>
+                <div class="sidebar wood">
+                    <div class="sidebar-lists">
+                        <p><a class="back-to-games" href="#games">← Lista partii</a></p>
+                        <p data-review-note role="status" hidden></p>
+                        <section class="card review-card" data-game aria-labelledby="review-title" hidden>
+                            <h2 id="review-title">Partia</h2>
+                            <div data-summary></div>
+                            <p data-analysis-state role="status"></p>
+                            <p class="muted" data-book-unknown hidden>Część ruchów oceniono bez danych o teorii.
+                                „Analizuj ponownie” spróbuje jeszcze raz.</p>
+                            <p class="error" data-request-problem role="alert" hidden></p>
+                            <div class="actions">
+                                <button type="button" data-analyse>Analizuj ponownie</button>
+                            </div>
+                        </section>
+                        <section class="card review-card" data-departure aria-labelledby="departure-title" hidden>
+                            <h2 id="departure-title">Repertuar</h2>
+                            <div data-content></div>
+                        </section>
+                        <section class="card saved-lines" data-saved-lines aria-labelledby="game-lines-title" hidden>
+                            <h2 id="game-lines-title">Zapisane linie</h2>
+                        </section>
+                    </div>
+                    <section data-chat class="chat wood-dark" aria-labelledby="game-chat-title" hidden>
+                        <h2 id="game-chat-title">Czat z Claude'em</h2>
+                        <ol data-messages></ol>
+                        <form>
+                            <textarea name="message" rows="2" aria-label="Wiadomość do Claude'a o partii"
+                                placeholder="Zapytaj o tę partię"></textarea>
+                            <div class="actions">
+                                <button type="submit" class="primary">Wyślij</button>
+                                <button type="button" data-stop hidden>Przerwij</button>
+                                <button type="button" data-new>Nowa rozmowa</button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
+                <div class="stage felt">
+                    <section class="board-row awaiting" aria-label="Szachownica partii">
+                        <div class="evaluation-slot"></div>
+                        <div class="board-frame wood">
+                            <div class="board"></div>
+                        </div>
+                    </section>
+                    <div class="controls" data-walk role="group" aria-label="Przechodzenie po ruchach partii" hidden>
+                        <button type="button" data-step="first" class="icon" title="Początek" aria-label="Początek">
+                            <svg aria-hidden="true"><use href="#icon-first"/></svg>
+                        </button>
+                        <button type="button" data-step="back" class="icon" title="Wstecz (strzałka w lewo)" aria-label="Wstecz">
+                            <svg aria-hidden="true"><use href="#icon-previous"/></svg>
+                        </button>
+                        <button type="button" data-step="forward" class="icon" title="Dalej (strzałka w prawo)" aria-label="Dalej">
+                            <svg aria-hidden="true"><use href="#icon-next"/></svg>
+                        </button>
+                        <button type="button" data-step="last" class="icon" title="Koniec partii" aria-label="Koniec partii">
+                            <svg aria-hidden="true"><use href="#icon-last"/></svg>
+                        </button>
+                        <button type="button" data-step="return">Wróć do partii</button>
+                    </div>
+                    <p class="stage-panel" data-position role="status" hidden></p>
+                </div>
+                <div class="side-panel wood">
+                    <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section class="card record-card" data-record aria-labelledby="game-moves-title" hidden>
+                        <h2 id="game-moves-title">Ruchy partii <span class="muted">Twoje są wyróżnione</span></h2>
+                        <div class="tab-panel game-moves">
+                            <div data-moves></div>
+                        </div>
+                    </section>
+                </div>
+            </div>
         </div>
-        <section class="column details" aria-labelledby="practice-title">
-            <h2 id="practice-title">Ćwiczenie</h2>
-            <p data-variant></p>
-            <p data-status role="status"></p>
-            <p data-moves></p>
-            <div class="actions">
-                <button type="button" data-repeat>Ten wariant od nowa</button>
-                <button type="button" data-draw>Losowy wariant</button>
-                <button type="button" data-close>Wróć do nauki</button>
+        <section data-section="catalog" class="catalog-page" aria-labelledby="catalog-title" hidden>
+            <div data-list class="catalog-list felt">
+                <div class="catalog-head">
+                    <h2 id="catalog-title">Katalog</h2>
+                    <div data-openings class="catalog-openings" role="group" aria-label="Debiut katalogu"></div>
+                    <button type="button" class="primary" data-describe-all disabled>Opisz wszystkie</button>
+                    <button type="button" data-stop hidden>Przerwij</button>
+                    <span data-run class="muted" role="status"></span>
+                </div>
+                <div data-notice class="card catalog-notice">
+                    <p data-note role="status">Wczytywanie debiutów…</p>
+                    <ul data-suggestions hidden></ul>
+                    <p data-build-progress role="status" hidden></p>
+                    <p data-build-failure class="error" role="alert" hidden></p>
+                    <div class="actions"><button type="button" class="primary" data-build hidden></button></div>
+                </div>
+                <ol data-cards class="catalog-cards" aria-label="Warianty debiutu"></ol>
+            </div>
+            <div data-board-view class="layout catalog-board-layout" hidden>
+                <div class="stage felt">
+                    <section class="board-row" aria-label="Szachownica katalogu">
+                        <div class="evaluation-slot"></div>
+                        <div class="board-frame wood">
+                            <div class="board"></div>
+                        </div>
+                    </section>
+                    <div class="controls" role="group" aria-label="Przechodzenie po ruchach katalogu">
+                        <button type="button" data-step="first" class="icon" title="Początek" aria-label="Początek">
+                            <svg aria-hidden="true"><use href="#icon-first"/></svg>
+                        </button>
+                        <button type="button" data-step="back" class="icon" title="Wstecz (strzałka w lewo)" aria-label="Wstecz">
+                            <svg aria-hidden="true"><use href="#icon-previous"/></svg>
+                        </button>
+                        <button type="button" data-step="forward" class="icon" title="Dalej (strzałka w prawo)" aria-label="Dalej">
+                            <svg aria-hidden="true"><use href="#icon-next"/></svg>
+                        </button>
+                        <button type="button" data-step="position">Pozycja katalogowa</button>
+                        <button type="button" data-step="return">Wróć do wariantu</button>
+                    </div>
+                </div>
+                <div class="side-panel wood">
+                    <section class="card catalog-position" aria-label="Pozycja z katalogu">
+                        <h2>Katalog</h2>
+                        <h3 data-title></h3>
+                        <p data-line class="muted"></p>
+                        <p data-problem class="error" role="alert" hidden></p>
+                        <div class="actions">
+                            <button type="button" data-close>Wróć do katalogu</button>
+                        </div>
+                    </section>
+                    <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section data-record class="card record-card" aria-label="Ruchy">
+                        <div data-moves class="tab-panel catalog-moves-list"></div>
+                    </section>
+                    <section data-saved-lines class="card saved-lines" aria-labelledby="catalog-lines-title">
+                        <h2 id="catalog-lines-title">Zapisane linie</h2>
+                    </section>
+                    <section class="card catalog-description" aria-labelledby="catalog-description-title">
+                        <h2 id="catalog-description-title">Opis pozycji</h2>
+                        <div data-description></div>
+                    </section>
+                </div>
             </div>
         </section>
-    </div>
+    </main>
+    <!-- The content of every analysis panel, see analysis_panel.js. -->
+    <template id="analysis-panel">
+        <div class="analysis-head">
+            <h2>Analiza silnika</h2>
+            <label class="switch"><input type="checkbox" role="switch" name="live"> na żywo</label>
+        </div>
+        <div class="analysis-settings">
+            <label>Linie <input type="number" name="lines" min="1" max="10" disabled></label>
+            <label>Głębokość <input type="number" name="depth" min="8" max="30" disabled></label>
+            <label><input type="checkbox" name="unlimited" disabled> bez limitu</label>
+        </div>
+        <p class="error" data-analysis-problem role="alert" hidden></p>
+        <p class="analysis-summary" data-analysis-summary>
+            <strong class="score" data-analysis-score></strong>
+            <span class="muted" data-analysis-status role="status"></span>
+        </p>
+        <ol class="analysis-lines" data-analysis-lines title="Oceny z punktu widzenia białych"></ol>
+    </template>
+    <!-- The legend of the move categories, see move_categories.js. -->
+    <template id="category-legend">
+        <ul class="legend" aria-label="Kategorie ruchów">
+            <li><span class="move-category book" aria-hidden="true"></span>książkowy</li>
+            <li><span class="move-category best" aria-hidden="true"></span>najlepszy</li>
+            <li><span class="move-category good" aria-hidden="true"></span>dobry</li>
+            <li><span class="move-category inaccuracy" aria-hidden="true"></span>niedokładność</li>
+            <li><span class="move-category mistake" aria-hidden="true"></span>błąd</li>
+            <li><span class="move-category blunder" aria-hidden="true"></span>poważny błąd</li>
+            <li><span class="move-category miss" aria-hidden="true"></span>przeoczenie</li>
+            <li><span class="move-category without-theory" aria-hidden="true"></span>bez danych o teorii</li>
+        </ul>
+    </template>
     <script type="module" src="/static/app.js"></script>
 </body>
 </html>

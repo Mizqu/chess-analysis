@@ -24,7 +24,13 @@ def command(config: Path) -> list[str]:
 
 
 def environment() -> dict[str, str]:
-    return {**os.environ, "PYTHONPATH": str(SOURCES), "PYTHONIOENCODING": "utf-8"}
+    return {
+        **os.environ,
+        "PYTHONPATH": str(SOURCES),
+        "PYTHONIOENCODING": "utf-8",
+        # A proxy that refuses the connection: the started application finds no chess.com.
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+    }
 
 
 def free_port() -> int:
@@ -180,7 +186,7 @@ def test_the_application_stops_while_a_build_is_followed(tmp_path, config_data, 
 
 
 def test_start_with_a_missing_key_exits_with_its_name(config_data, write_config):
-    del config_data["engine"]["threads"]
+    del config_data["engine"]["live"]["threads"]
 
     finished = subprocess.run(
         command(write_config(config_data)),
@@ -191,5 +197,5 @@ def test_start_with_a_missing_key_exits_with_its_name(config_data, write_config)
     )
 
     assert finished.returncode != 0
-    assert "engine.threads: brak klucza" in finished.stderr
+    assert "engine.live.threads: brak klucza" in finished.stderr
     assert "Traceback" not in finished.stderr

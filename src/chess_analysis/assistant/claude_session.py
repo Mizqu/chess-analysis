@@ -39,8 +39,9 @@ from chess_analysis.assistant.failures import (
     silence,
     unexpected_permissions,
 )
-from chess_analysis.assistant.prompt import SYSTEM_PROMPT, StudyContext, question
-from chess_analysis.assistant.tools import chess_tools
+from chess_analysis.assistant.prompt import StudyContext, question
+from chess_analysis.assistant.tools import chess_tools, description_tool
+from chess_analysis.catalog.descriptions import RecordedContent
 from chess_analysis.config import Config
 from chess_analysis.engine import Engine
 from chess_analysis.explorer import Explorer
@@ -57,7 +58,8 @@ _log = logging.getLogger(__name__)
 
 
 class ClaudeSession:
-    """Gives one answer at a time over `engine` and `explorer`.
+    """Gives one answer at a time over `engine` and `explorer`, instructed by
+    `system_prompt`.
 
     `connect` comes first and `close` ends the process, also after a failed connect.
     """
@@ -68,18 +70,23 @@ class ClaudeSession:
         engine: Engine,
         explorer: Explorer,
         create_client: Callable[[ClaudeAgentOptions], ClaudeSDKClient] | None,
+        *,
+        system_prompt: str,
+        records_descriptions: bool,
     ) -> None:
         remove_claude_environment()
         work_dir = config.data_dir / _WORK_DIRECTORY
         work_dir.mkdir(parents=True, exist_ok=True)
-        tools = [
-            self._counted(chess_tool)
-            for chess_tool in chess_tools(
-                engine, explorer, config.engine, self._show_line, lambda: self._context
-            )
-        ]
+        tools = chess_tools(
+            engine, explorer, config.engine, self._show_line, lambda: self._context
+        )
+        if records_descriptions:
+            tools.append(description_tool(self._description_recorder))
         self._options = client_options(
-            config.assistant.model, SYSTEM_PROMPT, tools, work_dir
+            config.assistant.model,
+            system_prompt,
+            [self._counted(chess_tool) for chess_tool in tools],
+            work_dir,
         )
         self._client = (create_client or ClaudeSDKClient)(self._options)
         # The answer being given and what the user was looking at when asking for it.
@@ -196,6 +203,12 @@ class ClaudeSession:
     def _show_line(self, line: ShownLine) -> None:
         if self._current is not None:
             self._current.emit(line)
+
+    def _description_recorder(self) -> Callable[[RecordedContent], None] | None:
+        """What saves the description asked for, while its answer is still wanted."""
+        if self._current is None or self._current.finished or self._context is None:
+            return None
+        return self._context.record_description
 
     def _counted(self, chess_tool: SdkMcpTool) -> SdkMcpTool:
         async def handle(arguments: dict) -> dict:

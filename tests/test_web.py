@@ -1,4 +1,7 @@
 import asyncio
+import re
+from html.parser import HTMLParser
+from posixpath import join, normpath
 
 import pytest
 from fastapi.testclient import TestClient
@@ -55,7 +58,12 @@ def test_openings_are_listed_in_configuration_order(client):
     [
         ("/", "text/html"),
         ("/static/app.js", "text/javascript"),
+        ("/static/theme.css", "text/css"),
         ("/static/app.css", "text/css"),
+        ("/static/move_categories.css", "text/css"),
+        ("/static/catalog.css", "text/css"),
+        ("/static/catalog_view.js", "text/javascript"),
+        ("/static/icons/crossed-eye.svg", "image/svg+xml"),
         ("/static/vendor/cm-chessboard/src/Chessboard.js", "text/javascript"),
         ("/static/vendor/cm-chessboard/assets/chessboard.css", "text/css"),
         ("/static/vendor/cm-chessboard/assets/pieces/standard.svg", "image/svg+xml"),
@@ -66,6 +74,53 @@ def test_page_and_its_files_are_served_locally(client, path, content_type):
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith(content_type)
+
+
+class _References(HTMLParser):
+    """The addresses of the files that a page loads or draws from."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        wanted = {"link": "href", "script": "src", "img": "src", "use": "href"}.get(tag)
+        address = dict(attrs).get(wanted)
+        # A fragment alone names a part of the page, and `data:,` is an empty icon.
+        if address and not address.startswith(("#", "data:")):
+            self.found.append(address.partition("#")[0])
+
+
+def _addresses_of_page(client) -> list[str]:
+    references = _References()
+    references.feed(client.get("/").text)
+    return references.found
+
+
+def test_every_file_of_the_page_is_served_by_the_application(client):
+    addresses = _addresses_of_page(client)
+
+    assert "/static/theme.css" in addresses
+    for address in addresses:
+        # No resource comes from the network.
+        assert address.startswith("/static/")
+        assert client.get(address).status_code == 200, address
+
+
+def test_every_file_of_the_style_sheets_is_served_by_the_application(client):
+    sheets = [address for address in _addresses_of_page(client) if address.endswith(".css")]
+    loaded = []
+    for sheet in sheets:
+        for address in re.findall(r"""url\(\s*["']?([^"')]*)""", client.get(sheet).text):
+            # A pattern of the page, such as the grain of a square.
+            if address.startswith("#"):
+                continue
+            assert "://" not in address and not address.startswith("//"), address
+            resolved = normpath(join(sheet.rpartition("/")[0], address))
+            assert client.get(resolved).status_code == 200, f"{sheet}: {address}"
+            loaded.append(resolved)
+
+    assert "/static/icons/book.svg" in loaded
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])

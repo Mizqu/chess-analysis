@@ -2,12 +2,16 @@
 
 import asyncio
 import json
+from pathlib import Path
 
 import chess
 import chess.engine
 import pytest
+from chess_com_substitute import USERNAME, archive_game
 from repertoire_fakes import CARO_KANN as CARO_KANN_OPENING
-from repertoire_samples import mistake, variant
+from repertoire_fakes import ENGLISH as ENGLISH_OPENING
+from repertoire_fakes import board_after
+from repertoire_samples import mistake, repertoire, variant
 
 from chess_analysis.assistant.events import LineMove, ShownLine
 from chess_analysis.assistant.prompt import StudyContext
@@ -20,14 +24,27 @@ from chess_analysis.explorer import (
     OpeningName,
     PositionStatistics,
 )
+from chess_analysis.game_analysis.review import review_game
+from chess_analysis.game_collection.analyses import GameAnalysis
+from chess_analysis.game_collection.games import Game, select_games
+from chess_analysis.repertoire.model import OwnPosition
+from chess_analysis.repertoire.storage import RepertoireStore
 
+RECORDED_ARCHIVE = Path(__file__).parent / "fixtures" / "chess_com" / "month_archive.json"
 CARO_KANN = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 AFTER_D4 = "rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2"
 AFTER_D4_D5 = "rnbqkbnr/pp2pppp/2p5/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3"
 CASTLING = "4k3/8/8/8/8/8/8/4K2R w K - 0 1"
-TOOL_NAMES = ["get_study_context", "analyze_position", "opening_statistics", "show_line"]
+# Specification 4.12: exactly these.
+TOOL_NAMES = [
+    "get_study_context",
+    "get_game_context",
+    "analyze_position",
+    "opening_statistics",
+    "show_line",
+]
 # The tools that are asked about a position.
-POSITION_TOOLS = TOOL_NAMES[1:]
+POSITION_TOOLS = ["analyze_position", "opening_statistics", "show_line"]
 
 
 class EngineSubstitute:
@@ -93,13 +110,14 @@ def call(tool, arguments: dict) -> tuple[str, bool]:
 def valid_arguments(name: str) -> dict:
     return {
         "get_study_context": {},
+        "get_game_context": {},
         "analyze_position": {"fen": CARO_KANN, "depth": 12, "lines": 2},
         "opening_statistics": {"fen": CARO_KANN},
         "show_line": {"fen": CARO_KANN, "moves": ["d4", "d5"], "caption": "Centrum"},
     }[name]
 
 
-def test_there_are_exactly_four_tools(tools):
+def test_there_are_exactly_five_tools(tools):
     made, _ = tools()
 
     assert list(made) == TOOL_NAMES
@@ -398,3 +416,233 @@ def test_a_bad_position_is_an_error_result(tools, name, fen):
     assert failed
     assert "pozycja" in answer.lower()
     assert (engine.requests, explorer.requests, shown) == ([], [], [])
+
+
+# 1.c4 e5 2.Nc3 a6: the opponent leaves the line 1.c4 e5 2.Nc3 Nf6 of the repertoire.
+GAME_PGN = (
+    "1. c4 {[%clk 0:02:59]} 1... e5 {[%clk 0:02:58]} 2. Nc3 {[%clk 0:02:55.5]} "
+    "2... a6 {[%clk 0:02:50]} *"
+)
+# Category and loss of the four moves.
+JUDGED = [("book", 0.0), ("book", 0.0), ("best", 0.0), ("inaccuracy", 0.07654321)]
+
+
+def after(line: str) -> str:
+    return board_after(line).fen()
+
+
+def collected(pgn: str = GAME_PGN, color: str = "white", opening_id="english") -> Game:
+    """A lost game of the collection that waits for its analysis."""
+    entry = archive_game(1, color=color, result="loss") | {"pgn": pgn}
+    [game] = select_games([entry], USERNAME).games
+    return game.model_copy(update={"opening_id": opening_id})
+
+
+def analysed(game: Game, judged=JUDGED, best: str = "g1f3") -> Game:
+    """`game` with a ready analysis; `best` is the best move after its last one."""
+    moves = [
+        {"uci": "a2a3", "category": category, "loss": loss, "clock": None}
+        for category, loss in judged
+    ]
+    positions = [{"cp": 0, "mate": None, "best": "e2e4"}] * len(judged)
+    positions.append({"cp": 40, "mate": None, "best": best})
+    analysis = GameAnalysis.model_validate(
+        {
+            "state": "ready",
+            "depth": 16,
+            "moves": moves,
+            "positions": positions,
+            "book_unknown": True,
+        }
+    )
+    return game.model_copy(update={"analysis": analysis})
+
+
+@pytest.fixture
+def repertoires(tmp_path) -> RepertoireStore:
+    """An English repertoire with the line 1.c4 e5 2.Nc3 Nf6."""
+    line = variant("a", "e5 Nc3 Nf6")
+    own = OwnPosition(
+        ply=1,
+        recommended={"uci": "b1c3", "san": "Nc3"},
+        out_of_practice=False,
+        chosen=None,
+        loss=0.0,
+        warning=False,
+        candidates=(),
+    )
+    store = RepertoireStore(tmp_path / "data")
+    store.save(repertoire(line.model_copy(update={"own_positions": (own,)})))
+    return store
+
+
+@pytest.fixture
+def game_context(tools, repertoires):
+    """What `get_game_context` answers to a question about `game` at the position `fen`."""
+    openings = {opening.id: opening for opening in (ENGLISH_OPENING, CARO_KANN_OPENING)}
+
+    def ask(game: Game, fen: str = chess.STARTING_FEN) -> str:
+        reviewed = review_game(game, game.summary(), openings, repertoires)
+        context = StudyContext(
+            chess.Board(fen), openings.get(game.opening_id), None, game=reviewed
+        )
+        made, _ = tools(context=context)
+        answer, failed = call(made["get_game_context"], {})
+        assert not failed, answer
+        return answer
+
+    return ask
+
+
+def test_the_game_context_tells_what_the_review_shows(game_context):
+    answer = game_context(analysed(collected()), after("c4 e5 Nc3"))
+
+    def moved(ply, move, by, before, category, loss, clock) -> dict:
+        return {
+            "ply": ply,
+            "move": move,
+            "by": by,
+            "fen_before": after(before),
+            "category": category,
+            "loss": loss,
+            "clock": clock,
+        }
+
+    # The whole answer: nothing that names a player has a place in it.
+    assert json.loads(answer) == {
+        "players": {
+            "white": {"rating": 1000, "is_user": True},
+            "black": {"rating": 1100, "is_user": False},
+        },
+        "tempo": {"time_class": "blitz", "time_control": "180", "rated": True},
+        "result": {"user": "loss", "white": "resigned", "black": "win"},
+        "opening": {"name": "Partia angielska", "user_color": "white"},
+        "analysis": {"state": "ready", "depth": 16, "book_unknown": True},
+        "moves": [
+            moved(1, "1.c4", "user", "", "book", 0.0, 179.0),
+            moved(2, "1...e5", "opponent", "c4", "book", 0.0, 178.0),
+            moved(3, "2.Nc3", "user", "c4 e5", "best", 0.0, 175.5),
+            moved(4, "2...a6", "opponent", "c4 e5 Nc3", "inaccuracy", 0.0765, 170.0),
+        ],
+        "final_fen": after("c4 e5 Nc3 a6"),
+        "current": {
+            "fen": after("c4 e5 Nc3"),
+            "in_game": True,
+            "ply": 3,
+            "move": "2.Nc3",
+        },
+        "departure": {
+            "kind": "opponent_move",
+            "ply": 4,
+            "move": "2...a6",
+            "reply": {
+                "source": "analysis",
+                "fen": after("c4 e5 Nc3 a6"),
+                "moves": ["Nf3"],
+            },
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("shown", "expected"),
+    [
+        ("", {"in_game": True, "ply": 0, "move": None}),
+        ("c4 e5 Nc3 a6", {"in_game": True, "ply": 4, "move": "2...a6"}),
+        ("c4 e5 Nf3", {"in_game": False, "ply": None, "move": None}),
+    ],
+    ids=["initial position", "last position", "outside the game"],
+)
+def test_the_current_move_leads_to_the_displayed_position(game_context, shown, expected):
+    answer = json.loads(game_context(collected(), after(shown)))
+
+    assert answer["current"] == {"fen": after(shown)} | expected
+
+
+@pytest.mark.parametrize(
+    ("pgn", "expected"),
+    [
+        (
+            "1. c4 e5 2. Nf3 Nc6 *",
+            {"kind": "own_move", "ply": 3, "move": "2.Nf3", "repertoire_move": "Nc3"},
+        ),
+        ("1. c4 e5 2. Nc3 Nf6 3. g3 *", {"kind": "followed", "move_number": 2}),
+        # Without an analysis there is no answer to the opponent's move to tell.
+        (
+            "1. c4 e5 2. Nc3 a6 *",
+            {"kind": "opponent_move", "ply": 4, "move": "2...a6", "reply": None},
+        ),
+    ],
+    ids=["own move", "followed", "opponent without a reply"],
+)
+def test_the_game_context_tells_where_the_game_leaves_the_repertoire(
+    game_context, pgn, expected
+):
+    answer = json.loads(game_context(collected(pgn)))
+
+    assert answer["departure"] == expected
+
+
+def test_a_game_that_waits_for_its_analysis_is_told_without_a_judgement(game_context):
+    answer = json.loads(game_context(collected()))
+
+    assert answer["analysis"] == {"state": "queued", "depth": None, "book_unknown": False}
+    assert [move["move"] for move in answer["moves"]] == ["1.c4", "1...e5", "2.Nc3", "2...a6"]
+    assert {(move["category"], move["loss"]) for move in answer["moves"]} == {(None, None)}
+
+
+def test_a_game_outside_the_repertoire_has_no_opening_and_no_departure(game_context):
+    answer = json.loads(game_context(collected("1. e4 e5 *", opening_id=None)))
+
+    assert (answer["opening"], answer["departure"]) == (None, None)
+
+
+def test_a_recorded_game_is_told_without_the_names_of_its_players(game_context):
+    recorded = json.loads(RECORDED_ARCHIVE.read_text(encoding="utf-8"))["body"]["games"]
+    game = select_games(recorded[:1], USERNAME).games[0]
+
+    answer = game_context(game)
+
+    told = json.loads(answer)
+    assert set(told) == {
+        "players",
+        "tempo",
+        "result",
+        "opening",
+        "analysis",
+        "moves",
+        "final_fen",
+        "current",
+        "departure",
+    }
+    assert told["players"] == {
+        "white": {"rating": 1056, "is_user": False},
+        "black": {"rating": 1034, "is_user": True},
+    }
+    assert told["tempo"] == {"time_class": "rapid", "time_control": "600", "rated": True}
+    assert told["result"] == {"user": "loss", "white": "win", "black": "resigned"}
+    assert {frozenset(move) for move in told["moves"]} == {
+        frozenset({"ply", "move", "by", "fen_before", "category", "loss", "clock"})
+    }
+    assert [(move["move"], move["by"], move["clock"]) for move in told["moves"][:3]] == [
+        ("1.e4", "opponent", 595.6),
+        ("1...e6", "user", 597.6),
+        ("2.Qf3", "opponent", 594.8),
+    ]
+    assert len(told["moves"]) == 131
+    # The record of the game names both players, and so does the address of each.
+    assert "opponent-1" in game.pgn
+    assert "opponent-1" not in answer
+    assert USERNAME.casefold() not in answer.casefold()
+
+
+@pytest.mark.parametrize(
+    "context", [None, study_context()], ids=["no question", "a repertoire question"]
+)
+def test_there_is_no_game_context_outside_a_conversation_about_a_game(tools, context):
+    made, _ = tools(context=context)
+
+    answer, failed = call(made["get_game_context"], {})
+
+    assert failed
+    assert "nie dotyczy partii" in answer

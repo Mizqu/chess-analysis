@@ -1,4 +1,5 @@
-// The chessboard: shows a position from one side and reports the moves played on it.
+// The chessboard: shows a position from one side and reports the moves played on it,
+// or only shows it.
 
 import {COLOR, FEN, INPUT_EVENT_TYPE, Chessboard} from "./vendor/cm-chessboard/src/Chessboard.js"
 import {Markers} from "./vendor/cm-chessboard/src/extensions/markers/Markers.js"
@@ -6,24 +7,49 @@ import {
     PROMOTION_DIALOG_RESULT_TYPE,
     PromotionDialog,
 } from "./vendor/cm-chessboard/src/extensions/promotion-dialog/PromotionDialog.js"
+import {element} from "./rendering.js"
 
 const ORIENTATIONS = {white: COLOR.white, black: COLOR.black}
+const ASSETS = "/static/vendor/cm-chessboard/assets/"
+// theme.css and app.css give the squares of this style their wood.
+const STYLE_CLASS = "wood-grain"
 // Short enough for the whole move, drawn to its end, to take less than 200 ms.
 const ANIMATION_MILLISECONDS = 100
 // A highlighted square; app.css gives it its colour.
 const HIGHLIGHT = {class: "marker-highlight", slice: "markerSquare"}
+
+// A board that only shows a position: no moves are played on it.
+export function createDiagram(container, orientation, fen) {
+    const board = new Chessboard(container, {
+        position: fen,
+        orientation: ORIENTATIONS[orientation],
+        assetsUrl: ASSETS,
+        style: {cssClass: STYLE_CLASS},
+    })
+
+    return {
+        // The side at the bottom stays.
+        show(shownFen) {
+            board.setPosition(shownFen)
+        },
+    }
+}
 
 // `legalMoves` gives the legal moves of the shown position, objects with a `uci`, and
 // `onMove` receives the one that the user plays.
 export function createBoard(container, {legalMoves, onMove}) {
     const board = new Chessboard(container, {
         position: FEN.start,
-        assetsUrl: "/static/vendor/cm-chessboard/assets/",
-        style: {animationDuration: ANIMATION_MILLISECONDS},
+        assetsUrl: ASSETS,
+        style: {cssClass: STYLE_CLASS, animationDuration: ANIMATION_MILLISECONDS},
         // No markers of the library's own during a move: only `highlight` marks squares.
         extensions: [{class: PromotionDialog}, {class: Markers, props: {autoMarkers: null}}],
     })
     let shown = null
+    // The badge on a square, in a place of its own over the board.
+    const corner = element("div", "square-badge")
+    corner.hidden = true
+    container.append(corner)
     // What still has to be drawn; positions that were passed by meanwhile are skipped.
     let pending = null
     let drawing = false
@@ -39,6 +65,10 @@ export function createBoard(container, {legalMoves, onMove}) {
             while (pending !== null) {
                 const {orientation, fen} = pending
                 pending = null
+                // A board that has just come back on the screen draws itself again for
+                // its size a moment later, which would cut into the move being drawn;
+                // it does so now instead.
+                board.view.handleResize()
                 if (board.getOrientation() !== ORIENTATIONS[orientation]) {
                     await board.setOrientation(ORIENTATIONS[orientation])
                 }
@@ -107,6 +137,23 @@ export function createBoard(container, {legalMoves, onMove}) {
 
         // Takes back a move that was made on the board but not in the shown position.
         restore: redraw,
+
+        // Puts `badge` at the corner of the square, e.g. "e4", of the shown position;
+        // a null square removes the badge.
+        badge(square, badge) {
+            corner.hidden = square === null
+            if (square === null) {
+                corner.replaceChildren()
+                return
+            }
+            const file = square.charCodeAt(0) - "a".charCodeAt(0)
+            const rank = Number(square[1]) - 1
+            const white = shown.orientation === "white"
+            // Counted from the left and from the top of the board.
+            corner.style.setProperty("--column", white ? file : 7 - file)
+            corner.style.setProperty("--row", white ? 7 - rank : rank)
+            corner.replaceChildren(badge)
+        },
 
         // Highlights the squares of a move in UCI; null removes the highlight.
         highlight(uci) {

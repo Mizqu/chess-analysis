@@ -4,13 +4,20 @@ Positions are addressed by the SAN moves that reach them from the initial positi
 and shared between move orders, as in the real explorer and engine.
 """
 
+import contextlib
+import threading
+import time
+from collections.abc import Iterator, Sequence
+
 import chess
+import httpx
 from chess.engine import Cp, Mate, PovScore
 
 from chess_analysis.config import Opening, RepertoireConfig
-from chess_analysis.engine import Analysis, Line
+from chess_analysis.engine import Abandonment, Analysis, Line
 from chess_analysis.explorer import MoveStatistics, OpeningName, PositionStatistics
 from chess_analysis.repertoire.building import build_repertoire
+from chess_analysis.repertoire.variants import PlayedGame
 
 ENGLISH = Opening(id="english", name="Partia angielska", moves=["c4"], color="white")
 CARO_KANN = Opening(id="caro-kann", name="Obrona Caro-Kann", moves=["e4", "c6"], color="black")
@@ -97,6 +104,32 @@ class Explorer:
         return sum(1 for requested, _ in self.requests if requested == position)
 
 
+class Lichess:
+    """Answers the application's explorer from the positions of a stand-in explorer."""
+
+    def __init__(self) -> None:
+        self.explorer = Explorer()
+        self.explorer.name("c4", "English Opening")
+        self.explorer.name("c4 e5", "English Opening: King's English Variation")
+        self.explorer.name("c4 c5", "English Opening: Symmetrical Variation")
+        self.explorer.add("c4", e5=600, c5=400)
+        self.explorer.add("c4 e5", Nc3=(600, 0, 400), g3=(700, 0, 300))
+        self.explorer.add("c4 c5", Nc3=1000)
+        self.requests: list[httpx.Request] = []
+        self.status = 200
+        # Cleared by a test that wants the answers to wait.
+        self.open = threading.Event()
+        self.open.set()
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert self.open.wait(timeout=10)
+        self.requests.append(request)
+        if self.status != 200:
+            return httpx.Response(self.status)
+        found = self.explorer.statistics(chess.Board(request.url.params["fen"]))
+        return httpx.Response(200, json=found.model_dump(mode="json"))
+
+
 class Engine:
     """Scores moves as a test says, from the mover's point of view; every other move is level."""
 
@@ -104,9 +137,19 @@ class Engine:
         self._scores: dict[tuple[str, chess.Move], chess.engine.Score] = {}
         # (position, depth, number of lines) of every analysis, in order.
         self.analyses: list[tuple[str, int, int]] = []
+        # How many blocks hold deferrable analyses back now.
+        self.holding_back = 0
 
     def close(self) -> None:
         pass
+
+    @contextlib.contextmanager
+    def holding_back_deferrable(self) -> Iterator[None]:
+        self.holding_back += 1
+        try:
+            yield
+        finally:
+            self.holding_back -= 1
 
     def rate(self, line: str, **moves: int | chess.engine.Score) -> None:
         """Score moves after `line`: centipawns, or a `Cp` or `Mate` score."""
@@ -115,7 +158,22 @@ class Engine:
             move = board.parse_san(san.replace("_", "-"))
             self._scores[board.epd(), move] = Cp(score) if isinstance(score, int) else score
 
-    def analyse(self, board: chess.Board, depth: int, lines: int) -> Analysis:
+    def wait_while_holding_back(self, abandonment: Abandonment) -> None:
+        while self.holding_back:
+            abandonment.check()
+            time.sleep(0.01)
+
+    def analyse(
+        self,
+        board: chess.Board,
+        depth: int,
+        lines: int,
+        abandonment: Abandonment | None = None,
+        *,
+        deferrable: bool = False,
+    ) -> Analysis:
+        if deferrable:
+            self.wait_while_holding_back(abandonment or Abandonment())
         return self._answer(board, depth, self._ranked(board)[:lines])
 
     def evaluate_moves(self, board: chess.Board, depth: int, moves) -> Analysis:
@@ -155,6 +213,8 @@ def build(
     opening: Opening = ENGLISH,
     *,
     choices: dict[str, str] | None = None,
+    own_games: Sequence[PlayedGame] = (),
+    min_own_games: int = 3,
     refresh: bool = False,
     report=lambda progress: None,
     **changes,
@@ -167,6 +227,8 @@ def build(
         explorer=explorer,
         engine=engine,
         choices=choices or {},
+        own_games=own_games,
+        min_own_games=min_own_games,
         refresh=refresh,
         report=report,
     )

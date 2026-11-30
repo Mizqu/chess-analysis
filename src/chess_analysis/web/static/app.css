@@ -1,86 +1,123 @@
-html {
-    /* A scroll bar that comes and goes would resize the board, also while it is turning. */
-    scrollbar-gutter: stable;
+/* Layout and components. Colours, shadows, textures and fonts are variables of
+   theme.css. */
+
+:root {
+    /* The side of a board: about 560 px at 1440 x 900, smaller in a smaller window. */
+    --board-size: max(320px, min(560px, calc(100vw - 760px), calc(100vh - 300px)));
+    --frame-width: 12px;
+    --evaluation-width: 30px;
+    --evaluation-gap: 12px;
+    /* How far from the start of the board's row the frame begins. */
+    --board-indent: calc(var(--evaluation-width) + var(--evaluation-gap));
+    --frame-size: calc(var(--board-size) + 2 * var(--frame-width));
+    --topbar-height: 56px;
+    --radius: 10px;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
 }
 
 body {
+    min-width: 1200px;
     margin: 0;
-    padding: 1rem;
-    font-family: system-ui, sans-serif;
-    background: #f6f4f0;
-    color: #222;
+    background: var(--wood-dark);
+    color: var(--on-wood);
+    color-scheme: var(--scheme-dark);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.45;
 }
 
+/* ---------- Surfaces: what is written and drawn on each of them ---------- */
+
+.wood,
+.wood-dark,
+.felt {
+    --text-soft: var(--on-wood-soft);
+    --text-error: var(--error-on-dark);
+    --heading: var(--brass-light);
+    --own-line: var(--brass-light);
+    --focus: var(--brass-light);
+    --control: var(--inset);
+    --control-line: var(--brass-line);
+    --control-hover: var(--brass-wash);
+    --control-disabled: var(--disabled-on-dark);
+    --control-disabled-line: var(--disabled-line-on-dark);
+    --separator: var(--hairline);
+    --field: var(--inset-deep);
+    color: var(--on-wood);
+}
+
+.wood {
+    background-color: var(--wood);
+    background-image: var(--wood-image);
+}
+
+.wood-dark {
+    background-color: var(--wood-dark);
+    background-image: var(--wood-dark-image);
+}
+
+.felt {
+    --text-soft: var(--on-felt-soft);
+    --control: var(--felt-control);
+    --control-line: var(--felt-control-line);
+    --separator: var(--felt-panel-line);
+    background-color: var(--felt);
+    background-image: var(--felt-image);
+    background-position: var(--felt-image-position);
+    background-size: var(--felt-image-size);
+    color: var(--on-felt);
+}
+
+/* Ivory: the cards and Claude's messages, also on a dark surface. */
+.card,
+.chat .message:not(.user) {
+    --text-soft: var(--ink-soft);
+    --text-error: var(--error-on-light);
+    --heading: var(--ink);
+    --own-line: var(--off-line-text);
+    --focus: var(--brass-dark);
+    --control: var(--ivory-field);
+    --control-line: var(--ivory-line);
+    --control-hover: var(--ivory-shade);
+    --control-disabled: var(--ink-faint);
+    --control-disabled-line: var(--ivory-line);
+    --separator: var(--ivory-line);
+    --field: var(--ivory-field);
+    background: var(--ivory);
+    color: var(--ink);
+    color-scheme: var(--scheme-light);
+}
+
+/* ---------- Text ---------- */
+
 h1 {
-    margin: 0 0 1rem;
-    font-size: 1.4rem;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.25;
 }
 
 h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1.05rem;
+    margin: 0 0 0.6rem;
+    color: var(--heading);
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+h3 {
+    margin: 0.5rem 0 0.25rem;
+    font-size: 0.95rem;
 }
 
 p {
     margin: 0.35rem 0;
-}
-
-button,
-input,
-select {
-    font: inherit;
-}
-
-button {
-    padding: 0.3rem 0.6rem;
-    border: 1px solid #c9c2b6;
-    border-radius: 0.4rem;
-    background: #fff;
-    color: inherit;
-    cursor: pointer;
-}
-
-button:disabled {
-    color: #999;
-    cursor: default;
-}
-
-button[aria-pressed="true"] {
-    border-color: #6b4f2a;
-    box-shadow: inset 0 0 0 1px #6b4f2a;
-}
-
-[hidden] {
-    display: none !important;
-}
-
-main {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 1.5rem;
-}
-
-.column {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    /* Without this the drawn board and the tables set the minimum width and cannot shrink. */
-    min-width: 0;
-}
-
-.sidebar {
-    flex: 0 1 18rem;
-}
-
-.board-column {
-    flex: 1 1 22rem;
-    max-width: min(40rem, 75vh);
-}
-
-.details {
-    flex: 1 1 24rem;
-    max-width: 34rem;
 }
 
 ul,
@@ -90,66 +127,142 @@ ol {
     list-style: none;
 }
 
-#openings,
-.variants,
-.choices,
-.mistakes {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+[hidden] {
+    display: none !important;
 }
 
-.opening,
-.variant,
-.mistake {
-    display: flex;
-    width: 100%;
-    text-align: left;
-}
-
-.opening {
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.75rem;
-}
-
-.variant,
-.mistake {
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.15rem 0.6rem;
-}
-
-.variant-name {
-    flex: 1 1 10rem;
-}
-
-.pgn-download {
-    display: inline-block;
-    padding: 0.3rem 0.75rem;
-    border: 1px solid #c9c2b6;
-    border-radius: 0.4rem;
-    background: #fff;
-    color: #6b4f2a;
-    font-size: 0.9rem;
-    text-decoration: none;
-}
-
-.opening-name,
-.variant-share {
-    font-weight: 600;
-}
-
-.punishment {
-    flex-basis: 100%;
-}
-
+.muted,
 .opening-details,
 .opening-state,
-.punishment,
-.muted {
-    color: #555;
-    font-size: 0.9rem;
+.punishment {
+    color: var(--text-soft);
+    font-size: 12.5px;
+}
+
+.error {
+    color: var(--text-error);
+}
+
+.target {
+    font-weight: 650;
+}
+
+.warning,
+.notice {
+    padding: 0.35rem 0.6rem;
+    border-left: 3px solid var(--notice-line);
+    border-radius: 0 5px 5px 0;
+    background: var(--notice-background);
+    color: var(--notice-text);
+}
+
+.badge {
+    margin-left: 0.3rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 0.7rem;
+    background: var(--badge-background);
+    color: var(--badge-text);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.badge.recommended {
+    background: var(--badge-positive-background);
+    color: var(--badge-positive-text);
+}
+
+/* Plain text as it was written, with its own line breaks. */
+.claude-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Controls ---------- */
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+button,
+.pgn-download {
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--control-line);
+    border-radius: 8px;
+    background: var(--control);
+    color: inherit;
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+}
+
+button:hover:enabled,
+.pgn-download:hover {
+    border-color: var(--brass);
+    background-color: var(--control-hover);
+}
+
+button:disabled {
+    border-color: var(--control-disabled-line);
+    color: var(--control-disabled);
+    cursor: default;
+}
+
+button.primary:enabled,
+.stage-panel button:enabled {
+    border-color: var(--brass-edge);
+    background: var(--brass-image);
+    background-color: var(--brass-image-shade);
+    box-shadow: var(--shadow-brass);
+    color: var(--ink);
+}
+
+button.primary:hover:enabled,
+.stage-panel button:hover:enabled {
+    border-color: var(--brass-edge);
+    background: var(--brass-image-lit);
+    background-color: var(--brass-image-shade);
+}
+
+button.icon {
+    display: grid;
+    width: 38px;
+    height: 34px;
+    padding: 0;
+    place-items: center;
+}
+
+button.icon svg {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+}
+
+input[type="number"],
+select,
+textarea {
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--control-line);
+    border-radius: 7px;
+    background: var(--field);
+    color: inherit;
+}
+
+textarea::placeholder {
+    color: var(--text-soft);
+}
+
+input[type="checkbox"],
+progress {
+    accent-color: var(--brass-dark);
+}
+
+:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
 }
 
 .actions,
@@ -158,68 +271,880 @@ ol {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem 0.6rem;
+    gap: 0.4rem 0.5rem;
+}
+
+.definitions {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
+/* ---------- Top bar ---------- */
+
+.topbar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    height: var(--topbar-height);
+    align-items: center;
+    gap: 28px;
+    padding: 0 22px;
+    border-bottom: 1px solid var(--brass-dark);
+    box-shadow: var(--shadow-topbar);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.brand small {
+    display: block;
+    color: var(--on-wood-soft);
+    font-size: 11.5px;
+    font-weight: 450;
+}
+
+.brand-mark {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--brand-mark-image);
+    box-shadow: var(--shadow-brand-mark);
+    place-items: center;
+}
+
+.brand-mark svg {
+    width: 26px;
+    height: 26px;
+}
+
+.section-links {
+    display: flex;
+    height: 100%;
+    gap: 4px;
+}
+
+.section-links a {
+    display: flex;
+    align-items: center;
+    margin-bottom: -1px;
+    padding: 0 16px;
+    border-bottom: 2px solid transparent;
+    color: var(--on-wood-soft);
+    font-weight: 550;
+    text-decoration: none;
+}
+
+.section-links a:hover {
+    color: var(--on-wood);
+}
+
+.section-links a[aria-current="page"] {
+    border-bottom-color: var(--brass);
+    color: var(--on-wood);
+}
+
+/* ---------- Layout ---------- */
+
+main,
+[data-section="repertoire"],
+.layout {
+    height: calc(100vh - var(--topbar-height));
+    min-height: 640px;
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: minmax(250px, 296px) minmax(0, 1fr) minmax(340px, 392px);
+    /* The row is as high as the window, so that each column scrolls by itself. */
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.practice-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 392px);
+}
+
+.sidebar,
+.side-panel {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+}
+
+.sidebar {
+    border-right: 1px solid var(--wood-edge);
+    box-shadow: var(--shadow-sidebar-edge);
+}
+
+.sidebar-lists {
+    display: flex;
+    min-height: 140px;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 18px;
+    padding: 18px 16px;
+    overflow-y: auto;
+}
+
+.side-panel {
+    gap: 14px;
+    padding: 16px;
+    border-left: 1px solid var(--wood-edge);
+    box-shadow: var(--shadow-panel-edge);
+    overflow-y: auto;
+}
+
+.stage {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 22px 12px;
+    box-shadow: var(--shadow-stage);
+    overflow: auto;
+    scrollbar-gutter: stable both-edges;
+}
+
+.card {
+    padding: 11px 14px 12px;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+}
+
+/* ---------- Board ---------- */
+
+.board-row {
+    display: flex;
+    flex: none;
+    align-items: stretch;
+    gap: var(--evaluation-gap);
+}
+
+/* The bar is as high as the squares, inside the frame of the board. */
+.evaluation-slot {
+    display: flex;
+    width: var(--evaluation-width);
+    padding: var(--frame-width) 0;
+}
+
+.evaluation-bar {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 5px;
+    background: var(--evaluation-black);
+    box-shadow: var(--shadow-evaluation-bar);
+}
+
+.evaluation-white {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: var(--evaluation-white-image);
+    background-color: var(--evaluation-white);
+    transition: height 0.2s;
+}
+
+/* The colour at the bottom of the board is at the bottom of the bar. */
+.evaluation-bar[data-bottom="black"] .evaluation-white {
+    top: 0;
+    bottom: auto;
+}
+
+/* The middle of the bar: an even position. */
+.evaluation-bar::after {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 1px;
+    background: var(--brass);
+    content: "";
+}
+
+.evaluation-number {
+    position: absolute;
+    z-index: 1;
+    right: 0;
+    left: 0;
+    color: var(--evaluation-on-black);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    text-align: center;
+}
+
+.evaluation-bar[data-ahead="white"] .evaluation-number {
+    color: var(--evaluation-on-white);
+}
+
+/* At the end of the bar where the side that is ahead stands. */
+.evaluation-bar[data-bottom="white"][data-ahead="white"] .evaluation-number,
+.evaluation-bar[data-bottom="black"][data-ahead="black"] .evaluation-number {
+    bottom: 5px;
+}
+
+.evaluation-bar[data-bottom="white"][data-ahead="black"] .evaluation-number,
+.evaluation-bar[data-bottom="black"][data-ahead="white"] .evaluation-number {
+    top: 5px;
+}
+
+/* A level that waits long for its result is marked as not that of the position. */
+.evaluation-bar[data-evaluation="waiting"] {
+    opacity: 0.55;
+    transition: opacity 0s 0.4s;
+}
+
+.evaluation-bar[data-evaluation="hidden"] {
+    visibility: hidden;
+}
+
+.evaluation-bar[data-evaluation="off"] .evaluation-white,
+.evaluation-bar[data-evaluation="off"]::after,
+.evaluation-bar[data-evaluation="unknown"] .evaluation-white {
+    display: none;
+}
+
+/* "analiza wyłączona" runs up the middle of the narrow bar. `[data-bottom]` makes
+   this rule win over those that place the number of an evaluation. */
+.evaluation-bar[data-evaluation="off"][data-bottom] .evaluation-number {
+    top: 50%;
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    color: var(--evaluation-on-black);
+    font-weight: 550;
+    letter-spacing: normal;
+    white-space: nowrap;
+    transform: translate(-50%, -50%) rotate(180deg);
+    writing-mode: vertical-rl;
+}
+
+.board-frame {
+    padding: var(--frame-width);
+    border-radius: 6px;
+    box-shadow: var(--shadow-board-frame);
+}
+
+.board {
+    position: relative;
+    width: var(--board-size);
+    height: var(--board-size);
+    box-shadow: var(--shadow-board);
+}
+
+.cm-chessboard.wood-grain .board .square.white {
+    fill: var(--square-light-paint) var(--square-light);
+}
+
+.cm-chessboard.wood-grain .board .square.black {
+    fill: var(--square-dark-paint) var(--square-dark);
+}
+
+.cm-chessboard.wood-grain .board .border {
+    fill: var(--square-dark);
+}
+
+/* The grain, in the two patterns of index.html. */
+.grain-wood.light {
+    fill: var(--square-light);
+}
+
+.grain-wood.dark {
+    fill: var(--square-dark);
+}
+
+.grain-veins {
+    fill: none;
+    stroke-width: 0.7;
+}
+
+.grain-veins.light {
+    stroke: var(--square-light-grain);
+}
+
+.grain-veins.dark {
+    stroke: var(--square-dark-grain);
+}
+
+.cm-chessboard.wood-grain .coordinates {
+    user-select: none;
+}
+
+.cm-chessboard.wood-grain .coordinates .coordinate {
+    cursor: default;
+    font-weight: 650;
+}
+
+/* The library names a coordinate by the colour of its square. */
+.cm-chessboard.wood-grain .coordinates .coordinate.white {
+    fill: var(--coordinate-on-light);
+}
+
+.cm-chessboard.wood-grain .coordinates .coordinate.black {
+    fill: var(--coordinate-on-dark);
+}
+
+.cm-chessboard .markers .marker.marker-highlight {
+    fill: var(--hint-highlight);
+    opacity: 0.55;
+}
+
+svg.cm-chessboard .promotion-dialog-group .promotion-dialog {
+    fill: var(--promotion-backdrop);
+    fill-opacity: 1;
+    stroke: var(--promotion-line);
+}
+
+svg.cm-chessboard .promotion-dialog-group .promotion-dialog-button:hover {
+    fill: var(--promotion-hover);
+}
+
+svg.cm-chessboard .promotion-dialog-group .promotion-dialog-button-group:focus .promotion-dialog-button {
+    stroke: var(--brass-dark);
+}
+
+.controls {
+    width: calc(var(--board-indent) + var(--frame-size));
+    flex: none;
+    padding-left: var(--board-indent);
+}
+
+#return {
+    margin-left: auto;
+}
+
+.stage-panel {
+    width: var(--frame-size);
+    flex: none;
+    margin-left: var(--board-indent);
+    padding: 11px 14px 12px;
+    border: 1px solid var(--felt-panel-line);
+    border-radius: var(--radius);
+    background: var(--felt-panel);
+    font-size: 13px;
+}
+
+/* ---------- Openings, variants and choices ---------- */
+
+#openings,
+.variants,
+.choices,
+.mistakes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.opening-card,
+.variants > li,
+.choices > li {
+    padding: 4px;
+    border: 1px solid var(--separator);
+    border-radius: 8px;
+    background: var(--inset);
+}
+
+.opening-card:has(> [aria-pressed="true"]),
+.variants > li:has(> [aria-pressed="true"]) {
+    border-color: var(--brass);
+    background: var(--brass-tint);
+    /* On the lighter ground of a selected card the soft text would be too faint. */
+    --text-soft: var(--on-wood);
+}
+
+button.opening,
+button.variant {
+    display: flex;
+    width: 100%;
+    padding: 5px 7px;
+    border-color: transparent;
+    background: transparent;
+    text-align: left;
+}
+
+button.opening {
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.opening-name,
+.variant-share {
+    font-weight: 650;
+}
+
+/* A dot of the user's colour; the details say the colour in words. */
+.opening-name::before {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 8px;
+    border: 1px solid var(--on-wood-soft);
+    border-radius: 50%;
+    content: "";
+}
+
+.side-white .opening-name::before {
+    background: var(--ivory);
+}
+
+.side-black .opening-name::before {
+    background: var(--wood-edge);
+}
+
+.opening-card > p,
+.opening-card > div,
+.variant-practice,
+.choices > li > * {
+    padding-right: 7px;
+    padding-left: 7px;
+}
+
+.opening-card > .actions {
+    padding-bottom: 3px;
+}
+
+.opening-card .actions > * {
+    padding: 0.2rem 0.5rem;
+    font-size: 12px;
+}
+
+.pgn-download {
+    text-decoration: none;
 }
 
 .build-progress {
-    font-size: 0.9rem;
+    font-size: 12.5px;
 }
 
-.badge {
-    margin-left: 0.3rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: 0.7rem;
-    background: #efe3c8;
-    color: #4a3716;
-    font-size: 0.8rem;
-    font-weight: 400;
+button.variant {
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.6rem;
+}
+
+.variant-name {
+    flex: 1 1 8rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.variant-practice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem 0.6rem;
+    padding-bottom: 3px;
+}
+
+#variants > .actions {
+    margin: 0.5rem 0;
+}
+
+.choices .actions {
+    padding-bottom: 3px;
+}
+
+/* ---------- Chat ---------- */
+
+.chat {
+    display: flex;
+    /* The lists above keep half of the column however long the conversation grows. */
+    max-height: 50%;
+    flex: 0 1 auto;
+    flex-direction: column;
+    margin: 0 10px 12px;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--brass-line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-chat);
+}
+
+.chat h2 {
+    margin-bottom: 6px;
+}
+
+.chat [data-messages] {
+    display: flex;
+    min-height: 0;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+}
+
+.chat .message,
+.chat [data-messages] > .error {
+    max-width: 94%;
+    flex: none;
+    padding: 4px 10px;
+    border-radius: 9px;
+    font-size: 13px;
+}
+
+.chat .message:not(.user) {
+    align-self: flex-start;
+    border-bottom-left-radius: 3px;
+}
+
+.chat .message.user {
+    align-self: flex-end;
+    border-bottom-right-radius: 3px;
+    background: var(--brass-tint);
+}
+
+.chat form {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--separator);
+}
+
+.chat textarea {
+    width: 100%;
+    font-size: 13px;
+    resize: vertical;
+    max-height: 12rem;
+}
+
+.claude-line {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    margin: 0.25rem 0;
+    text-align: left;
+}
+
+/* ---------- Analysis and own move ---------- */
+
+.analysis-panel,
+#own-move {
+    flex: none;
+}
+
+.analysis-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.analysis-head h2 {
+    margin: 0;
+}
+
+.analysis-panel label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 13px;
+}
+
+.analysis-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.8rem;
+    margin: 0.5rem 0 0.35rem;
+}
+
+.analysis-settings input[type="number"] {
+    width: 3.6rem;
+}
+
+.switch input {
+    position: relative;
+    width: 30px;
+    height: 17px;
+    margin: 0;
+    border-radius: 999px;
+    appearance: none;
+    background: var(--switch-off);
+    box-shadow: var(--shadow-switch-track);
+    cursor: pointer;
+}
+
+.switch input::after {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--switch-knob);
+    box-shadow: var(--shadow-switch-knob);
+    content: "";
+    transition: left 0.15s;
+}
+
+.switch input:checked {
+    background: var(--switch-on);
+}
+
+.switch input:checked::after {
+    left: 15px;
+}
+
+.analysis-summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    min-height: 1.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.analysis-summary.error [data-analysis-status] {
+    color: var(--text-error);
+}
+
+/* In a window lower than 900 px more than three lines scroll in their own place, so
+   that what stands below the panel stays in view. Up to a window 800 px high they take
+   the room of three rows (5.25rem); a higher one gives them what it has more. From
+   900 px every chosen line shows. */
+@media (height < 900px) {
+    .analysis-lines:has(> li:nth-child(4)) {
+        max-height: max(5.25rem, calc(100vh - 716px));
+        overflow-y: auto;
+    }
+}
+
+.analysis-lines li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding: 4px 6px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.analysis-lines li:first-child {
+    background: var(--brass-wash);
+    box-shadow: inset 3px 0 0 var(--brass);
+}
+
+/* One row for each line, so that a deeper result does not move what follows. */
+.line-moves {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.badge.recommended {
-    background: #d8ead2;
-    color: #1f4a17;
+.score {
+    min-width: 3.6rem;
+    flex: none;
+    border: 1px solid var(--ivory-line);
+    border-radius: 5px;
+    background: var(--ivory-field);
+    font-size: 12.5px;
+    text-align: center;
 }
 
-.error {
-    color: #9b1c1c;
+#own-move select {
+    margin-left: 0.2rem;
 }
 
-.warning,
-.notice {
-    padding: 0.35rem 0.5rem;
-    border-left: 3px solid #b7791f;
-    background: #fdf3dc;
+/* In a low window the cards of the study panel stand closer and "Mój ruch" begins on
+   the row of its heading, so that the moves below stay in view. */
+@media (height < 900px) {
+    #study .side-panel {
+        gap: 10px;
+        padding-block: 12px;
+    }
+
+    #own-move h2 {
+        float: left;
+        margin: 0 0.75rem 0 0;
+        line-height: 20px;
+    }
+
+    #own-move [data-content] > p:first-child {
+        margin-top: 0;
+    }
+
+    #own-move .actions {
+        clear: left;
+        column-gap: 0.35rem;
+        font-size: 13px;
+    }
+
+    #own-move .actions button {
+        padding-inline: 0.45rem;
+    }
+}
+
+/* The moves of a finished exercise, each leading to its position. */
+.walked-moves {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+}
+
+.walked-moves button {
+    padding: 1px 6px;
+    border-color: transparent;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+
+.walked-moves button[aria-current="step"],
+.walked-moves button[aria-current="step"]:hover:enabled {
+    border-color: var(--brass-dark);
+    background: var(--brass);
+    color: var(--ink);
+}
+
+.legend-disclosure summary {
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.legend-disclosure .legend {
+    margin: 6px 0 8px;
+    padding: 8px 4px 0;
+}
+
+/* ---------- Moves, mistakes and statistics ---------- */
+
+.record-card {
+    display: flex;
+    /* Keeps room for a few rows when the cards above take most of the panel. */
+    min-height: 20rem;
+    flex: 1 0 0;
+    flex-direction: column;
+    padding: 0;
+}
+
+.tabs {
+    display: flex;
+    gap: 2px;
+    padding: 6px 8px 0;
+    border-bottom: 1px solid var(--ivory-line);
+}
+
+.tabs button {
+    margin-bottom: -1px;
+    padding: 6px 9px 8px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink-soft);
+}
+
+.tabs button[aria-pressed="true"] {
+    border-bottom-color: var(--brass-dark);
+    color: var(--ink);
+}
+
+.tab-panel {
+    min-height: 0;
+    flex: 1 1 0;
+    padding: 6px 10px 10px;
+    overflow: auto;
+}
+
+#moves h2 {
+    margin: 4px 0 6px;
+    font-size: 13.5px;
+    letter-spacing: normal;
+    text-transform: none;
 }
 
 .moves {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.2rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.moves li {
+    display: grid;
+    grid-template-columns: 2.6rem minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+}
+
+.moves li:nth-child(even) {
+    background: var(--ivory-stripe);
+}
+
+.moves li.line-start {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.move-number {
+    padding-left: 6px;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+}
+
+.no-move {
+    padding: 0 8px;
+    color: var(--ink-soft);
 }
 
 .moves button {
-    padding: 0.15rem 0.35rem;
+    padding: 3px 8px;
     border-color: transparent;
     background: transparent;
+    font-weight: 500;
+    text-align: left;
 }
 
 .moves button.own {
-    font-weight: 600;
+    font-weight: 700;
 }
 
 .moves button.off-line {
-    color: #7a3e00;
+    color: var(--own-line);
     font-style: italic;
 }
 
 .moves button[aria-current="step"] {
-    background: #6b4f2a;
-    color: #fff;
+    border-color: var(--brass-dark);
+    background: var(--brass);
+    color: var(--ink);
 }
 
-.target {
-    font-weight: 600;
+.moves button[aria-current="step"]:hover {
+    background: var(--brass);
+}
+
+.without-variant {
+    display: none;
+}
+
+#mistakes[hidden] + .without-variant {
+    display: block;
+}
+
+button.mistake {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.6rem;
+    text-align: left;
+}
+
+button.mistake[aria-pressed="true"] {
+    border-color: var(--brass-dark);
+    background: var(--brass-tint);
+}
+
+.punishment {
+    flex-basis: 100%;
 }
 
 .table-scroll {
@@ -229,18 +1154,32 @@ ol {
 table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.9rem;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
 }
 
 th,
 td {
-    padding: 0.2rem 0.35rem;
-    border-bottom: 1px solid #ddd6ca;
+    padding: 4px;
+    border-bottom: 1px solid var(--ivory-line);
     text-align: left;
+    vertical-align: middle;
+}
+
+thead th {
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    font-weight: 600;
 }
 
 tbody th {
     font-weight: 400;
+}
+
+tbody th .badge {
+    display: block;
+    width: max-content;
+    margin: 2px 0 0;
 }
 
 .number {
@@ -249,106 +1188,68 @@ tbody th {
 }
 
 button.san {
-    padding: 0.1rem 0.35rem;
-    font-weight: 600;
+    padding: 0.1rem 0.4rem;
+    font-weight: 650;
 }
 
 .results {
     display: flex;
-    height: 0.6rem;
-    border: 1px solid #8a8378;
+    min-width: 5rem;
+    height: 0.5rem;
+    border: 1px solid var(--result-line);
 }
 
 .results .white {
-    background: #fff;
+    background: var(--result-white);
 }
 
 .results .draws {
-    background: #aaa398;
+    background: var(--result-draw);
 }
 
 .results .black {
-    background: #333;
+    background: var(--result-black);
 }
 
 .results-text {
-    font-size: 0.75rem;
+    display: block;
+    color: var(--ink-soft);
+    font-size: 11px;
+    line-height: 1.3;
+}
+
+/* From 1361 px three columns, which also fit in the card when a scrollbar narrows the
+   side panel: `space-between` widens the small gaps wherever there is more room. */
+.legend {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(3, max-content);
+    justify-content: space-between;
+    gap: 7px 4px;
+    padding: 10px 4px 12px;
+    border-top: 1px solid var(--ivory-line);
+    font-size: 12px;
+}
+
+.legend li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     white-space: nowrap;
 }
 
-#analysis input[type="number"] {
-    width: 4rem;
-}
+@media (max-width: 1360px) {
+    .layout {
+        grid-template-columns: 262px minmax(0, 1fr) 352px;
+    }
 
-#analysis li {
-    display: flex;
-    gap: 0.6rem;
-    padding: 0.2rem 0;
-}
+    .practice-layout {
+        grid-template-columns: minmax(0, 1fr) 352px;
+    }
 
-.score {
-    flex: 0 0 3.5rem;
-    text-align: right;
-}
-
-h3 {
-    margin: 0.5rem 0 0.25rem;
-    font-size: 0.95rem;
-}
-
-/* Plain text as it was written, with its own line breaks. */
-.claude-text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
-#chat [data-messages] {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    max-height: 24rem;
-    margin-bottom: 0.5rem;
-    overflow-y: auto;
-}
-
-#chat .message.user {
-    padding: 0 0.5rem;
-    border-radius: 0.4rem;
-    background: #ebe6dc;
-}
-
-#chat textarea {
-    box-sizing: border-box;
-    width: 100%;
-    margin-bottom: 0.4rem;
-    font: inherit;
-    resize: vertical;
-}
-
-.claude-line {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    text-align: left;
-}
-
-#practice {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 1.5rem;
-}
-
-.variant-practice {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.4rem 0.6rem;
-    padding: 0.25rem 0.1rem 0;
-}
-
-.cm-chessboard .markers .marker.marker-highlight {
-    fill: #2e8b2e;
-    opacity: 0.5;
+    .legend {
+        grid-template-columns: repeat(2, max-content);
+        padding-right: 28px;
+        padding-left: 28px;
+    }
 }

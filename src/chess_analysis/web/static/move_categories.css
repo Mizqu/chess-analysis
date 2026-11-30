@@ -1,0 +1,140 @@
+/*
+ * The badge of a move category: `<span class="move-category best">`. Each category has
+ * a symbol of its own, so that it can be told apart without its colour. The badge
+ * holds no text, so the one who shows it gives it a name (`title` and `aria-label`)
+ * or puts the name beside it.
+ */
+.move-category {
+    display: inline-grid;
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--category-colour);
+    box-shadow: 0 0 0 1.5px var(--category-ring);
+    color: var(--on-category);
+    font-size: 0.7rem;
+    font-style: normal;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+}
+
+/* A drawn symbol takes the colour of the badge's text through its shape. */
+.move-category.book::before,
+.move-category.best::before,
+.move-category.good::before,
+.move-category.miss::before {
+    width: 0.8rem;
+    height: 0.8rem;
+    background: currentColor;
+    content: "";
+    mask: var(--category-symbol) center / contain no-repeat;
+}
+
+.move-category.book {
+    --category-colour: var(--category-book);
+    --category-symbol: url("icons/book.svg");
+}
+
+.move-category.best {
+    --category-colour: var(--category-best);
+    --category-symbol: url("icons/star.svg");
+}
+
+.move-category.good {
+    --category-colour: var(--category-good);
+    --category-symbol: url("icons/check.svg");
+}
+
+.move-category.inaccuracy {
+    --category-colour: var(--category-inaccuracy);
+    color: var(--on-category-light);
+}
+
+.move-category.inaccuracy::before {
+    content: "?!";
+}
+
+.move-category.mistake {
+    --category-colour: var(--category-mistake);
+}
+
+.move-category.mistake::before {
+    content: "?";
+}
+
+.move-category.blunder {
+    --category-colour: var(--category-blunder);
+}
+
+.move-category.blunder::before {
+    content: "??";
+}
+
+.move-category.miss {
+    --category-colour: var(--category-miss);
+    --category-symbol: url("icons/crossed-eye.svg");
+}
+
+/* A move judged without knowing whether it is a book move. */
+.move-category.without-theory {
+    outline: 2px dashed var(--ink);
+    outline-offset: 1.5px;
+}
+
+/* On a move button, after the move. */
+[data-marked-move] > .move-category {
+    width: 1.05rem;
+    height: 1.05rem;
+    margin-left: 6px;
+    font-size: 0.6rem;
+    vertical-align: middle;
+}
+
+[data-marked-move] > .move-category::before {
+    font-style: normal;
+}
+
+[data-marked-move] > .move-category.book::before,
+[data-marked-move] > .move-category.best::before,
+[data-marked-move] > .move-category.good::before,
+[data-marked-move] > .move-category.miss::before {
+    width: 0.68rem;
+    height: 0.68rem;
+}
+
+/* On the board, over the top right corner of the square in its column and row,
+   counted from 0 at the left and at the top. A click goes through to the square. */
+.square-badge {
+    /* Set on the element by board.js. */
+    --column: 0;
+    --row: 0;
+    position: absolute;
+    z-index: 1;
+    top: calc(var(--row) * 12.5%);
+    left: calc((var(--column) + 1) * 12.5%);
+    display: flex;
+    pointer-events: none;
+    transform: translate(-70%, -30%);
+}
+
+.square-badge[hidden] {
+    display: none;
+}
+
+.square-badge > .move-category {
+    width: 1.6rem;
+    height: 1.6rem;
+    box-shadow: 0 0 0 1.5px var(--category-ring), var(--shadow-card);
+    font-size: 0.85rem;
+}
+
+.square-badge > .move-category.book::before,
+.square-badge > .move-category.best::before,
+.square-badge > .move-category.good::before,
+.square-badge > .move-category.miss::before {
+    width: 1rem;
+    height: 1rem;
+}

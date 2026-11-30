@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 9
 ---
 
 # Nowy wygląd, analiza na żywo, zbiór partii i katalog: specyfikacja
@@ -101,7 +101,7 @@ Pierwsza spełniona reguła wygrywa:
 | 6 | niedokładność | `strata > classification.good_max_loss` (0,05) |
 | 7 | dobry | pozostałe |
 
-Uzasadnienie: progi straty (0,05 / 0,10 / 0,20) pochodzą z chess.com, który publikuje je dla "oczekiwanych punktów", ale nie publikuje wzoru przeliczenia oceny na punkty; aplikacja używa wzoru Lichess, który już ma. "Dobry" obejmuje "Excellent" i "Good" z chess.com. Przeoczenie ("Miss" na chess.com) to niewykorzystana okazja do zysku materiału lub ukarania błędu przeciwnika, bez utraty własnego materiału. Wszystkie progi są w konfiguracji.
+Uzasadnienie: progi straty (0,05 / 0,10 / 0,20) pochodzą z chess.com, który publikuje je dla "oczekiwanych punktów", ale nie publikuje wzoru przeliczenia oceny na punkty; aplikacja używa wzoru Lichess, który już ma. "Dobry" obejmuje "Excellent" i "Good" z chess.com. Przeoczenie ("Miss" na chess.com) to niewykorzystana okazja do zysku materiału lub ukarania błędu przeciwnika, bez utraty własnego materiału. Utrata materiału liczy się od `classification.material_loss_points` (2): spośród prawie równych linii wielowątkowy silnik może za każdym razem podać inną, a część z nich przy obcięciu ma o piona mniej (gambit, odbicie po cichym ruchu), więc przy progu 1 ten sam ruch bywał raz przeoczeniem, a raz poważnym błędem. Dlatego `utrata_własna` mniejsza niż próg nie czyni ruchu poważnym błędem i nie wyklucza przeoczenia, także gdy pion ginie naprawdę. Wszystkie progi są w konfiguracji.
 
 Ruchy obu stron są klasyfikowane.
 
@@ -116,9 +116,11 @@ Ruchy obu stron są klasyfikowane.
 
 - Przycisk **Checkpoint** przy każdej szachownicy, także w treningu, zaczyna nagrywanie od wyświetlanej pozycji. Widać, że nagrywanie trwa i ile ruchów ma linia.
 - Nagrywany jest każdy następny ruch na szachownicy. W treningu nagrywane są ruchy przyjęte przez ćwiczenie (poprawne ruchy użytkownika i odpowiedzi aplikacji).
-- Nagrywanie kończy się: matem, patem albo remisem z zasad; cofnięciem ruchu (przycisk "Wstecz", strzałka, kliknięcie wcześniejszego ruchu, "Wróć do wariantu"); przyciskiem **Zakończ**; końcem ćwiczenia; zmianą wariantu, partii lub sekcji. Linia zawiera ruchy do chwili zakończenia; cofnięty ruch do niej nie wchodzi.
+- Nagrywanie kończy się: matem, patem albo remisem z zasad; cofnięciem ruchu (przycisk "Wstecz", strzałka w lewo, kliknięcie wcześniejszego ruchu na liście); przejściem bez cofania (niżej); przyciskiem **Zakończ**; końcem ćwiczenia; zmianą wariantu, partii lub sekcji.
+- Linia zawiera ruchy do chwili zakończenia. Ruchy usuwa z niej tylko cofnięcie: cofnięty ruch do niej nie wchodzi, a linia, w której cofnięto wszystkie ruchy, znika.
+- Przejście bez cofania kończy nagrywanie i zachowuje linię, także gdy szachownica opuszcza przy nim nagrane ruchy: przyciski "Początek", "Wróć do wariantu" i "Wróć do partii"; "Pozycja docelowa" użyta spoza wariantu (działa jak "Wróć do wariantu"); kliknięcie na liście ruchu, który prowadzi inną drogą niż nagrywana. "Pozycja docelowa" użyta na linii głównej gra jej ruchy, więc są nagrywane.
 - Linia zapisuje się na serwerze po każdym nagranym ruchu, bez potwierdzania. Linia bez ruchów nie jest zapisywana.
-- Zapisana linia ma: ścieżkę do pozycji checkpointu, ruchy, nazwę (domyślnie SAN pierwszych ruchów z numerami, np. "8.Gd3 Gxd3 9.Hxd3…"), notatkę, gwiazdkę, kontekst (debiut albo partia) i datę.
+- Zapisana linia ma: ścieżkę do pozycji checkpointu, ruchy, nazwę (domyślnie SAN pierwszych ruchów z numerami, np. "8.Bd3 Bxd3 9.Qxd3…"), notatkę, gwiazdkę, kontekst (debiut albo partia) i datę.
 - Panel **Zapisane linie** pokazuje linie bieżącego kontekstu: gwiazdkowane na górze, potem od najnowszej. Nazwę i notatkę można zmienić, gwiazdkę przełączyć, linię usunąć. Kliknięcie ustawia szachownicę na pozycji checkpointu z linią do przechodzenia ruch po ruchu (z analizą na żywo).
 - Kontekst debiutu obejmuje repertuar, trening i katalog tego debiutu. Linia nagrana w partii jest widoczna przy tej partii, a także w debiucie, gdy pozycja checkpointu (pierwsze cztery pola FEN) leży na linii głównej wariantu tego debiutu albo ma zapisany wybór użytkownika.
 
@@ -145,7 +147,7 @@ Ostatnio wybrana liczba linii i głębokość (w tym "bez limitu") zapisują si�
    - ruch użytkownika w pozycji repertuaru inny niż ruch repertuaru (spec nauki 4.1, 4.5): "Zszedłeś z repertuaru: zagrałeś X, repertuar Y";
    - ruch przeciwnika z pozycji repertuaru prowadzący poza pozycje repertuaru: "Przeciwnik zszedł z repertuaru"; gdy ten ruch jest na liście błędów przeciwnika wariantu, pokazana jest linia karząca, w przeciwnym razie najlepsza odpowiedź z analizy partii;
    - gdy partia nie opuszcza repertuaru do końca jego linii: "Zgodnie z repertuarem do ruchu N".
-5. **Wariant partii:** klucz wariantu (spec nauki 4.2 pkt 3-4) liczony z pozycji partii do ruchu `repertoire.split_move`, z nazwami z explorera (cache, a brakujące pozycje są pobierane). Używany przez katalog (4.13).
+5. **Wariant partii:** klucz wariantu (spec nauki 4.2 pkt 3-4) liczony z pozycji partii do ruchu `repertoire.split_move`, z nazwami z explorera (cache, a brakujące pozycje są pobierane). Używany przez katalog (4.13). Z kluczem zapisuje się `split_move`, z którym powstał. Po zmianie `repertoire.split_move` aplikacja przy starcie usuwa klucze policzone z inną wartością i liczy je od nowa, przed analizą partii z kolejki, bez **Analizuj ponownie** i bez powtarzania analizy silnika. Partia bez nowego klucza (jeszcze niepoliczonego albo przy błędzie explorera) nie liczy się w katalogu ani w przebudowie; po błędzie aplikacja szuka klucza ponownie po następnym uruchomieniu.
 6. Zmiana repertuaru (przebudowa) przelicza zejście z repertuaru przy następnym otwarciu partii; analiza silnika się nie powtarza.
 
 ### 4.10 Lista partii
@@ -183,8 +185,8 @@ Zmiana budowania repertuaru (spec nauki 4.2):
 - Sekcja **Katalog**: wybór debiutu, karta każdego wariantu z: nazwą, udziałem, oznaczeniem "z Twoich partii", liczbą partii użytkownika w wariancie i bilansem (wygrane-remisy-porażki), ruchami do pozycji katalogowej, szachownicą z pozycją katalogową i opisem katalogowym.
 - Pozycja katalogowa: po ruchu użytkownika numer `catalog.position_move` linii głównej; gdy linia jest krótsza, jej ostatnia pozycja.
 - Opis katalogowy: lista motywów (krótkie zdania) i lista figur, każda z polem, rodzajem (silna/słaba) i krótkim komentarzem; dotyczy figur obu kolorów. Na szachownicy silne figury mają zieloną obwódkę, słabe czerwoną; komentarz po najechaniu i na liście.
-- Opis generuje Claude przyciskiem **Opisz pozycję** (dla jednego wariantu) albo **Opisz wszystkie** (kolejno, bez opisu). Claude zapisuje opis wyłącznie narzędziem `record_catalog_description`, które odrzuca pole bez figury i figurę o złym kolorze; odrzucenie wraca do Claude'a jako błąd narzędzia.
-- Użytkownik może zmienić tekst motywów i komentarzy, usunąć wpis, dodać figurę wskazaną polem i rodzajem, oraz oznaczyć opis jako **zatwierdzony**. Stan opisu: wygenerowany, zmieniony, zatwierdzony.
+- Opis generuje Claude przyciskiem **Opisz pozycję** (dla jednego wariantu) albo **Opisz wszystkie** (kolejno, bez opisu). Claude zapisuje opis wyłącznie narzędziem `record_catalog_description`, podając kolor każdej figury; narzędzie odrzuca pole bez figury i figurę o złym kolorze (innym niż kolor figury stojącej na tym polu pozycji katalogowej), a odrzucenie wraca do Claude'a jako błąd narzędzia.
+- Użytkownik może zmienić tekst motywów i komentarzy, usunąć wpis, dodać figurę wskazaną polem i rodzajem (jej kolor wynika z figury stojącej na tym polu, więc użytkownik go nie podaje, a opis go nie zapisuje), oraz oznaczyć opis jako **zatwierdzony**. Stan opisu: wygenerowany, zmieniony, zatwierdzony.
 - Ponowne generowanie zmienionego lub zatwierdzonego opisu wymaga potwierdzenia.
 - Gdy po przebudowie pozycja katalogowa wariantu się zmieni, opis zostaje, ale ma znacznik "dotyczy poprzedniej pozycji" i figury nie są rysowane.
 - Z karty można otworzyć pozycję na szachownicy z analizą na żywo i checkpointem.
@@ -216,7 +218,8 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | Baza mistrzów niedostępna | 4.4.2: bez kategorii książkowej, znacznik "bez danych o teorii" |
 | Debiut niezbudowany | partie przypisane do debiutu, ale bez zejścia z repertuaru; katalog pokazuje przycisk budowania |
 | Opis katalogowy: Claude niedostępny | komunikat jak w spec nauki 4.7; zapisane opisy widoczne |
-| Plik danych z nieznaną `schema_version` | aplikacja nie startuje i podaje plik |
+| Plik danych wprowadzony przez ten dokument (6.3: `games/RRRR-MM.json`, `games/sync.json`, `saved-lines.json`, `settings.json`, `catalog/{opening_id}.json`) z nieznaną `schema_version` | aplikacja nie startuje i podaje plik. Reguła nie obejmuje plików ze spec nauki: plik repertuaru opisuje wiersz niżej, pozostałe zachowują dotychczasowe zachowanie |
+| Plik repertuaru z nieznaną `schema_version` | wyjątek, choć plik jest w tabeli 6.3: repertuar można zbudować ponownie, więc aplikacja startuje, wpis w logu podaje plik, debiut liczy się jako niezbudowany, a następne budowanie zastępuje plik |
 
 ## 6. Interfejsy
 
@@ -237,7 +240,8 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | `POST /api/games/months` (`year`, `month`) | "Pobierz miesiąc" |
 | `GET /api/games/{uuid}` | partia z analizą, kategoriami i zejściem z repertuaru |
 | `POST /api/games/{uuid}/analysis` | "Analizuj ponownie" |
-| `POST /api/chat` (dodatkowo `game_id` opcjonalnie) | czat jak w spec nauki, z kontekstem partii |
+| `POST /api/chat` (dodatkowo `game_id` opcjonalnie) | czat jak w spec nauki, z kontekstem partii. Rozmowa o repertuarze (pytania bez `game_id`) i rozmowa o partii są osobne. Rozmowa o partiach jest jedna naraz: pytanie o inną partię zaczyna ją od nowa |
+| `DELETE /api/chat` (`game_id` opcjonalnie) | nowa rozmowa: z `game_id` kończy rozmowę o partii (jedyną; wartość nie jest sprawdzana), bez niego rozmowę o repertuarze; druga rozmowa zostaje |
 | `GET /api/catalog/{opening_id}` | warianty katalogu z pozycją katalogową, statystykami partii i opisem |
 | `POST /api/catalog/{opening_id}/variants/{variant_id}/description` (`regenerate`) | generowanie opisu (SSE jak czat) |
 | `PUT /api/catalog/{opening_id}/variants/{variant_id}/description` (`motifs`, `pieces`, `approved`) | zapis zmian użytkownika |
@@ -247,18 +251,18 @@ Nowy debiut, np. obrona słowiańska albo obrona czarnymi przeciw Londonowi (`d4
 | Narzędzie | Wejście | Wynik |
 |---|---|---|
 | `get_game_context` | brak | 4.12; błąd, gdy rozmowa nie dotyczy partii |
-| `record_catalog_description` | `motifs` (lista tekstów), `pieces` (lista: `square`, `kind` = `strong`/`weak`, `note`) | zapis opisu albo błąd walidacji (pole puste, nieznane pole) |
+| `record_catalog_description` | `motifs` (lista tekstów), `pieces` (lista: `square`, `color` = `white`/`black`, `kind` = `strong`/`weak`, `note`) | zapis opisu (bez kolorów figur) albo błąd walidacji (pole puste, nieznane pole, kolor inny niż figury na tym polu) |
 
 ### 6.3 Pliki danych (w `data_dir`, JSON z `schema_version`, zapis atomowy)
 
 | Plik | Zawartość |
 |---|---|
-| `games/RRRR-MM.json` | partie miesiąca: `uuid`, `url`, `end_time`, `time_class`, `time_control`, `rated`, gracze (`username`, `rating`, `result`), kolor użytkownika, wynik dla użytkownika, PGN, debiut, klucz wariantu, analiza (stan, głębokość, ruchy z kategorią, stratą i zegarem, oceny pozycji, `book_unknown`) |
+| `games/RRRR-MM.json` | partie miesiąca: `uuid`, `url`, `end_time`, `time_class`, `time_control`, `rated`, gracze (`username`, `rating`, `result`), kolor użytkownika, wynik dla użytkownika, PGN, debiut, klucz wariantu i `split_move`, z którym powstał, analiza (stan, głębokość, ruchy z kategorią, stratą i zegarem, oceny pozycji, `book_unknown`) |
 | `games/sync.json` | ETag i czas ostatniego sprawdzenia każdego miesiąca, ostatni wynik |
 | `saved-lines.json` | zapisane linie (4.6) |
 | `settings.json` | ostatnie ustawienia silnika (4.7) |
 | `catalog/{opening_id}.json` | opisy katalogowe wariantów z pozycją, której dotyczą, i stanem |
-| repertuar | `schema_version` 3: warianty mogą mieć oznaczenie "z Twoich partii"; wersja 2 wczytuje się bez tego oznaczenia |
+| repertuar | `schema_version` 3: warianty mogą mieć oznaczenie "z Twoich partii"; wersja 2 wczytuje się bez tego oznaczenia; nieznana wersja nie zatrzymuje startu (rozdz. 5) |
 
 ## 7. Konfiguracja i sekrety
 
@@ -271,7 +275,7 @@ Nowe i zmienione klucze `config.yaml` (kod nie ma wartości domyślnych):
 | `classification.good_max_loss` | 0.05 | użytkownik stroi kategorie |
 | `classification.inaccuracy_max_loss` | 0.10 | jw. |
 | `classification.mistake_max_loss` | 0.20 | jw. |
-| `classification.material_loss_points` | 1 | jw. |
+| `classification.material_loss_points` | 2 | jw. |
 | `classification.miss_material_gain` | 3 | jw. |
 | `classification.material_horizon_plies` | 6 | jw. |
 | `classification.min_depth` | 14 | jw. |
@@ -279,7 +283,7 @@ Nowe i zmienione klucze `config.yaml` (kod nie ma wartości domyślnych):
 | `chess_com.username` | `Test-Player` | użytkownik |
 | `chess_com.user_agent` | ogólna nazwa narzędzia (bez danych osobowych; użytkownik może dopisać kontakt) | użytkownik |
 | `chess_com.poll_seconds` | 20 | użytkownik |
-| `chess_com.idle_poll_seconds` | 300 | użytkownik |
+| `chess_com.idle_poll_seconds` | 60 | użytkownik |
 | `chess_com.idle_after_minutes` | 30 | użytkownik |
 | `games.analysis_depth` | 16 | użytkownik |
 | `catalog.position_move` | 8 | użytkownik (musi być między `repertoire.min_move` a `repertoire.target_move`) |
@@ -290,11 +294,11 @@ Adres bazy mistrzów to `explorer.url` ze ścieżką `/masters`; zapytania do ob
 ## 8. Wymagania niefunkcjonalne
 
 - Wszystko ze spec nauki rozdz. 8, w tym start poniżej 3 s (procesy silnika startują przy pierwszym użyciu, synchronizacja po starcie serwera).
-- Analiza na żywo: pierwszy wynik na pasku do 0,5 s po zmianie pozycji; aktualizacje najwyżej 5 razy na sekundę; poprzednia analiza przerwana do 0,1 s po zmianie.
+- Analiza na żywo: pierwszy wynik na pasku do 0,5 s po zmianie pozycji, gdy proces na żywo już działa (cel nie obejmuje analizy, która go dopiero uruchamia: przy pierwszym użyciu i po awarii, 4.2); aktualizacje najwyżej 5 razy na sekundę; poprzednia analiza przerwana do 0,1 s po zmianie.
 - Klasyfikacja na szachownicy: do 2 s po ruchu przy `min_depth` 14 (pozycja z cache explorera).
 - Analiza partii 40-ruchowej na głębokości 16 z 4 wątkami: cel do 90 s (do potwierdzenia pomiarem).
-- Nowa partia widoczna na liście najpóźniej `poll_seconds` + 5 s po tym, jak chess.com ją udostępni w archiwum.
-- Synchronizacja w spoczynku: jedno zapytanie co `poll_seconds`, większość z odpowiedzią 304.
+- Nowa partia widoczna na liście po tym, jak chess.com ją udostępni w archiwum, najpóźniej po: `chess_com.poll_seconds` + 5 s w stanie aktywnym (krótki odstęp, 4.8) i `chess_com.idle_poll_seconds` + 5 s w stanie bezczynności (po `chess_com.idle_after_minutes` bez nowej partii, 4.8).
+- Synchronizacja w spoczynku (bez nowych partii): jedno zapytanie co `chess_com.poll_seconds` w stanie aktywnym i co `chess_com.idle_poll_seconds` w stanie bezczynności, większość z odpowiedzią 304; przez pierwszą dobę miesiąca (UTC) w każdym takim odstępie dochodzi zapytanie o poprzedni miesiąc (4.8).
 - Interfejs: bez frameworka i budowania; tekstury drewna i sukna w CSS lub lokalnych plikach SVG, bez zasobów z sieci.
 
 ## 9. Dane testowe

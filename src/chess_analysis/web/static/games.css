@@ -1,0 +1,225 @@
+/* The section of games. Colours and shadows are variables of theme.css. */
+
+.games-page {
+    display: flex;
+    height: calc(100vh - var(--topbar-height));
+    min-height: 640px;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 22px 32px;
+    box-shadow: var(--shadow-stage);
+    overflow: auto;
+}
+
+.games-page > * {
+    width: 100%;
+    max-width: 1240px;
+    flex: none;
+}
+
+.games-page > h2 {
+    margin: 0;
+}
+
+.games-top {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: stretch;
+    gap: 14px;
+}
+
+#month-fetch,
+#game-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+#month-fetch label,
+#game-filters label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 13px;
+}
+
+#month-fetch input[type="number"] {
+    width: 5.5rem;
+}
+
+.games-page > .game-card {
+    display: flex;
+    min-height: 18rem;
+    flex: 1 1 0;
+    flex-direction: column;
+}
+
+#game-filters {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--ivory-line);
+}
+
+.game-count {
+    margin-left: auto;
+}
+
+.game-table {
+    min-height: 0;
+    flex: 1 1 0;
+    overflow: auto;
+}
+
+.game-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--ivory);
+}
+
+.game-table th,
+.game-table td {
+    padding: 6px 8px;
+}
+
+.game-table tbody tr:nth-child(even) {
+    background: var(--ivory-stripe);
+}
+
+[data-section="games"] .badge {
+    margin-left: 0;
+}
+
+[data-section="games"] .badge.won {
+    background: var(--badge-positive-background);
+    color: var(--badge-positive-text);
+}
+
+[data-section="games"] .badge.drawn {
+    background: var(--ivory-shade);
+    color: var(--ink);
+}
+
+[data-section="games"] .badge.lost {
+    background: var(--ivory-shade);
+    color: var(--text-error);
+}
+
+/* A row opens the review of its game. */
+.game-table tbody tr {
+    cursor: pointer;
+}
+
+.game-table tbody tr:hover {
+    background: var(--brass-wash);
+}
+
+.game-link,
+.review-link {
+    color: inherit;
+    font-weight: 650;
+}
+
+.game-date {
+    white-space: nowrap;
+}
+
+/* A column of counts, headed by the badge of its category. */
+.game-table .counted {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.counted .move-category {
+    margin-right: 5px;
+    vertical-align: middle;
+}
+
+/* A dot of the user's colour beside the colour in words. */
+.side-mark {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border: 1px solid var(--ink-soft);
+    border-radius: 50%;
+}
+
+.side-mark.white {
+    background: var(--result-white);
+}
+
+.side-mark.black {
+    background: var(--result-black);
+}
+
+/* ---------- Review of a game ---------- */
+
+.back-to-games {
+    color: var(--heading);
+    font-weight: 550;
+}
+
+.review-card {
+    flex: none;
+    overflow-wrap: anywhere;
+}
+
+.review-player {
+    margin: 0.15rem 0;
+}
+
+[data-record] > h2 {
+    margin: 0;
+    padding: 10px 14px 8px;
+    border-bottom: 1px solid var(--ivory-line);
+}
+
+/* Beside the heading, in words of ordinary size. */
+[data-record] > h2 .muted {
+    margin-left: 0.5rem;
+    font-weight: 450;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+/* The user's moves stand out from the opponent's. */
+.game-moves button.own:not([aria-current]) {
+    background: var(--brass-tint);
+    font-weight: 700;
+}
+
+.game-moves button.own:not([aria-current]):hover {
+    border-color: var(--brass-dark);
+}
+
+/* The move that leaves the repertoire, told apart also without its colour. */
+.game-moves button.departure {
+    border: 2px dashed var(--notice-line);
+}
+
+.game-moves button.departure::before {
+    margin-right: 4px;
+    content: "⤷";
+}
+
+/* Moves played on the board beside the game, under the row where they leave it. */
+.game-moves .moves li.variation {
+    display: block;
+    margin: 3px 0 5px 1.6rem;
+    padding: 2px 6px 4px;
+    border-left: 3px solid var(--notice-line);
+    border-radius: 0 5px 5px 0;
+    background: var(--notice-background);
+}
+
+/* The board of a game that is not loaded yet. */
+[data-game-review] .board-row.awaiting {
+    visibility: hidden;
+}
+
+/* Under the controls: whether the board follows the game. */
+[data-position].off-game {
+    border-color: var(--brass);
+    font-weight: 650;
+}

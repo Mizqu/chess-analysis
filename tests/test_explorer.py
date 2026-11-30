@@ -133,6 +133,24 @@ def test_request_matches_the_one_the_fixtures_were_captured_with(
     assert request.headers["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_masters_request_matches_the_one_its_fixtures_were_captured_with(
+    make_explorer, lichess, board, explorer_fixture
+):
+    captured = explorer_fixture("masters_start")["request"]
+    lichess.replies = [httpx.Response(200, json=explorer_fixture("masters_start")["body"])]
+
+    make_explorer().master_statistics(board("masters_start"))
+
+    request = lichess.requests[0]
+    expected = {name: str(value) for name, value in captured["params"].items()}
+    # The fixtures close the date range to stay reproducible; the application does not.
+    del expected["until"]
+    assert request.method == "GET"
+    assert str(request.url.copy_with(query=None)) == captured["url"]
+    assert dict(request.url.params) == expected
+    assert request.headers["authorization"] == f"Bearer {TOKEN}"
+
+
 def test_request_follows_the_configuration(make_explorer, lichess, board):
     explorer = make_explorer(
         url="http://explorer.example/api/", ratings=[2000, 1600], speeds=["classical"]
@@ -199,6 +217,62 @@ def test_player_games_are_not_kept(make_explorer, lichess, board, explorer_fixtu
 
     assert "SomePlayer" not in statistics.model_dump_json()
     assert "SomePlayer" not in written_files(config_data)
+
+
+def test_master_statistics_hold_the_counts_of_the_masters_database(
+    make_explorer, lichess, board, explorer_fixture
+):
+    lichess.replies = [httpx.Response(200, json=explorer_fixture("masters_castling")["body"])]
+
+    statistics = make_explorer().master_statistics(board("masters_castling"))
+
+    assert (statistics.white, statistics.draws, statistics.black) == (1206, 2539, 546)
+    castling = [(move.uci, move.games) for move in statistics.moves if move.san == "O-O"]
+    assert castling == [("e1g1", 732)]
+
+
+# The two databases
+
+
+def test_databases_have_their_own_cache_entries(make_explorer, lichess, board, explorer_fixture):
+    explorer = make_explorer()
+    players = explorer.statistics(board("castling"))
+    lichess.replies = [httpx.Response(200, json=explorer_fixture("masters_castling")["body"])]
+
+    mastered = explorer.master_statistics(board("castling"))
+
+    assert mastered.games == 4291
+    assert players.games != mastered.games
+    assert explorer.master_statistics(board("castling")) == mastered
+    assert explorer.statistics(board("castling")) == players
+    assert len(lichess.requests) == 2
+
+
+def test_player_filters_do_not_touch_the_masters_cache(
+    make_explorer, lichess, board, explorer_fixture
+):
+    lichess.replies = [httpx.Response(200, json=explorer_fixture("masters_start")["body"])]
+    first = make_explorer().master_statistics(board("masters_start"))
+
+    changed = make_explorer(ratings=[2500], speeds=["classical"])
+
+    assert changed.master_statistics(board("masters_start")) == first
+    assert len(lichess.requests) == 1
+
+
+def test_both_databases_share_one_interval(make_explorer, lichess, board):
+    explorer = make_explorer(request_interval_seconds=2.5)
+
+    explorer.statistics(board("english_start"))
+    explorer.master_statistics(board("caro_kann_start"))
+    explorer.statistics(board("castling"))
+
+    assert lichess.times == [1000.0, 1002.5, 1005.0]
+    assert [request.url.path for request in lichess.requests] == [
+        "/lichess",
+        "/masters",
+        "/lichess",
+    ]
 
 
 # Cache
@@ -420,13 +494,18 @@ def test_concurrent_questions_are_asked_one_at_a_time(
     )
     failures = []
 
-    def ask(name):
+    def ask(name, database):
         try:
-            explorer.statistics(board(name))
+            database(board(name))
         except Exception as error:
             failures.append(error)
 
-    threads = [threading.Thread(target=ask, args=(name,)) for name in names * 3]
+    questions = [
+        (name, database)
+        for name in names
+        for database in (explorer.statistics, explorer.master_statistics)
+    ]
+    threads = [threading.Thread(target=ask, args=question) for question in questions * 3]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -434,8 +513,8 @@ def test_concurrent_questions_are_asked_one_at_a_time(
     explorer.close()
 
     assert failures == []
-    # One request for each position, never two of them at once.
-    assert most_at_once == [1, 1, 1]
+    # One request for each position and database, never two of them at once.
+    assert most_at_once == [1] * 6
 
 
 # Errors

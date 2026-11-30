@@ -11,6 +11,11 @@ const STAGES = {
     mistakes: ({done, total}) => `Błędy przeciwnika: ${done} z ${total}`,
 }
 
+// How far a running build is, from its `{stage, done, total}`.
+export function formatBuildProgress(progress) {
+    return STAGES[progress.stage](progress)
+}
+
 // `onSelect(openingId)` and `onBuild(openingId, refresh)` act on the user's wishes.
 export function createOpeningList(container, {onSelect, onBuild}) {
     // One card per opening, updated in place: progress changes several times a second.
@@ -33,8 +38,8 @@ export function createOpeningList(container, {onSelect, onBuild}) {
         const progress = element("div", "build-progress", bar, stage)
         const failure = element("p", "error")
         failure.setAttribute("role", "alert")
-        container.append(
-            element("li", "opening-card", select, state, actions, progress, failure))
+        container.append(element("li", `opening-card side-${opening.color}`,
+            select, state, actions, progress, failure))
         return {select, state, build, refresh, download, bar, stage, progress, failure}
     }
 
@@ -68,7 +73,7 @@ export function createOpeningList(container, {onSelect, onBuild}) {
             if (building) {
                 card.bar.max = build.progress.total || 1
                 card.bar.value = build.progress.done
-                card.stage.textContent = STAGES[build.progress.stage](build.progress)
+                card.stage.textContent = formatBuildProgress(build.progress)
             }
 
             let failure = refusals.get(opening.id) ?? ""

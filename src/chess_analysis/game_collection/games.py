@@ -1,0 +1,180 @@
+"""The games of the collection and the filters of their list."""
+
+import logging
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Literal
+
+import chess
+from pydantic import BaseModel, ConfigDict
+
+from chess_analysis.chess_com import ArchiveGame
+from chess_analysis.data_documents import describe_problem
+from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts, GameAnalysis
+from chess_analysis.move_classification import Category
+
+TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
+Color = Literal["white", "black"]
+UserResult = Literal["win", "draw", "loss"]
+# The value of the opening filter that selects the games of no configured opening.
+NO_OPENING = "none"
+
+# chess.com's name of standard chess, and its result code of the winner.
+_STANDARD_RULES = "chess"
+_WON = "win"
+
+_log = logging.getLogger(__name__)
+
+
+class Player(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    username: str
+    rating: int
+    # chess.com's code, for example "win", "resigned" or "agreed".
+    result: str
+
+
+class GameSummary(BaseModel):
+    """What the list of games says about a game."""
+
+    model_config = ConfigDict(frozen=True)
+
+    uuid: str
+    url: str
+    # Seconds since 1970 in UTC.
+    end_time: int
+    # One of `TimeClass`, unless chess.com adds another.
+    time_class: str
+    time_control: str
+    rated: bool
+    white: Player
+    black: Player
+    # The user's colour and result.
+    color: Color
+    result: UserResult
+    # The configured opening that the game belongs to; null for none.
+    opening_id: str | None = None
+
+
+class ListedGame(GameSummary):
+    """An entry of the list of games, with how far its analysis is."""
+
+    analysis_state: AnalysisState
+    # Of the user's own moves; null unless the analysis is ready.
+    error_counts: ErrorCounts | None
+
+
+class Game(GameSummary):
+    pgn: str
+    # The key of the variant of a game of an opening; null while it is not known.
+    variant_key: str | None = None
+    # The `repertoire.split_move` up to which positions gave the key; null without one.
+    variant_split_move: int | None = None
+    # Null until an analysis of the game has ended.
+    analysis: GameAnalysis | None = None
+
+    def summary(self) -> ListedGame:
+        """The game as the list shows it; one without a stored analysis counts as queued."""
+        return ListedGame(
+            **self.model_dump(include=set(GameSummary.model_fields)),
+            analysis_state="queued" if self.analysis is None else self.analysis.state,
+            error_counts=self._error_counts(),
+        )
+
+    def _error_counts(self) -> ErrorCounts | None:
+        if self.analysis is None or self.analysis.state != "ready":
+            return None
+        # White moves first: the games of the collection start from the initial position.
+        own = self.analysis.moves[0 if self.color == "white" else 1 :: 2]
+        made = Counter(move.category for move in own)
+        return ErrorCounts(
+            miss=made[Category.MISS],
+            mistake=made[Category.MISTAKE],
+            blunder=made[Category.BLUNDER],
+        )
+
+
+@dataclass(frozen=True)
+class GameFilter:
+    """The conditions that a listed game meets; a condition that is None allows any."""
+
+    time_class: TimeClass | None = None
+    color: Color | None = None
+    result: UserResult | None = None
+    # An opening id, or `NO_OPENING`.
+    opening_id: str | None = None
+
+    def allows(self, game: GameSummary) -> bool:
+        wanted_opening = None if self.opening_id == NO_OPENING else self.opening_id
+        return (
+            self.time_class in (None, game.time_class)
+            and self.color in (None, game.color)
+            and self.result in (None, game.result)
+            and (self.opening_id is None or game.opening_id == wanted_opening)
+        )
+
+
+@dataclass(frozen=True)
+class SelectedGames:
+    games: tuple[Game, ...]
+    # How many entries of an unexpected shape were left out.
+    unreadable: int
+
+
+def select_games(entries: Iterable[object], username: str) -> SelectedGames:
+    """The games of an archive that belong in the collection of `username`.
+
+    Variants and games from other starting positions are left out. An entry of an
+    unexpected shape is left out too, with a log entry that repeats none of its values.
+    """
+    games = []
+    unreadable = 0
+    for number, entry in enumerate(entries, start=1):
+        # Looked at first: a variant need not have the shape of a standard game.
+        rules = entry.get("rules") if isinstance(entry, dict) else None
+        if isinstance(rules, str) and rules != _STANDARD_RULES:
+            continue
+        try:
+            reported = ArchiveGame.model_validate(entry)
+            if _starts_from_the_initial_position(reported):
+                games.append(_collected(reported, username))
+        except ValueError as error:
+            unreadable += 1
+            _log.warning(
+                "Pominięto partię nr %d z archiwum chess.com: %s",
+                number,
+                describe_problem(error),
+            )
+    return SelectedGames(games=tuple(games), unreadable=unreadable)
+
+
+def _starts_from_the_initial_position(game: ArchiveGame) -> bool:
+    if not game.initial_setup:
+        return True
+    try:
+        start = chess.Board(game.initial_setup)
+    except ValueError:
+        # Without the message, which repeats the value.
+        raise ValueError("initial_setup nie jest pozycją FEN") from None
+    return start.epd() == chess.Board().epd()
+
+
+def _collected(game: ArchiveGame, username: str) -> Game:
+    sides = (("white", game.white, game.black), ("black", game.black, game.white))
+    for color, own, opponent in sides:
+        if own.username.casefold() == username.casefold():
+            break
+    else:
+        raise ValueError("żaden z graczy nie jest użytkownikiem z konfiguracji")
+    if own.result == _WON:
+        result: UserResult = "win"
+    else:
+        # chess.com names many ways to lose and to draw; only the winner has "win".
+        result = "loss" if opponent.result == _WON else "draw"
+    return Game(
+        **game.model_dump(exclude={"rules", "initial_setup"}),
+        color=color,
+        result=result,
+    )

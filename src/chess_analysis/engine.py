@@ -1,11 +1,19 @@
 """Analyse positions with Stockfish and keep the results on disk.
 
+`Engine` is the background process: every analysis but the one of the position on
+display goes to it. `EngineProcess` is what it shares with other users of
+Stockfish, each of which has a process of its own.
+
 A result is stored under everything the engine is asked: the position without
 its history and move number, the depth, the number of lines and, when the
 analysis is limited to certain moves, those moves.
 
 An analysis that nobody waits for any more can be abandoned: its search ends and
 its unfinished result is not stored.
+
+A deferrable analysis, one of many that nobody waits for in particular, lets every
+other one search first. Whatever else yields in the same way, as the other work
+of a game's analysis does, waits with `wait_while_holding_back`.
 """
 
 import concurrent.futures
@@ -20,17 +28,17 @@ from pathlib import Path
 import chess
 import chess.engine
 
-from chess_analysis.config import EngineConfig
+from chess_analysis.config import EngineConfig, EngineProcessConfig
 from chess_analysis.json_files import write_json
 
 _CACHE_DIRECTORY = Path("cache", "engine")
 _CACHE_SCHEMA_VERSION = 1
 _EXIT_TIMEOUT_SECONDS = 5
-# How often an analysis that waits for its turn looks whether it was abandoned.
-_ABANDONMENT_CHECK_SECONDS = 0.05
+# How often an analysis that waits for its turn looks whether it still should.
+_WAITING_CHECK_SECONDS = 0.05
 # python-chess reports a dead process with its own errors or, when its event loop
 # ends first, by cancelling the call. Starting the process can fail with OSError.
-_PROCESS_FAILURES = (chess.engine.EngineError, concurrent.futures.CancelledError, OSError)
+PROCESS_FAILURES = (chess.engine.EngineError, concurrent.futures.CancelledError, OSError)
 
 
 class EngineError(Exception):
@@ -98,21 +106,134 @@ class Analysis:
     lines: tuple[Line, ...]
 
 
+class EngineProcess:
+    """One Stockfish process with its own settings.
+
+    It starts when it is first asked for and starts again after a failure.
+    `close` ends it for good. Safe to share between threads.
+    """
+
+    def __init__(self, path: Path, settings: EngineProcessConfig) -> None:
+        self._path = path
+        self._settings = settings
+        # Guards the process handle, which `close` takes while a search runs.
+        self._handling = threading.Lock()
+        self._process: chess.engine.SimpleEngine | None = None
+        self._closed = False
+
+    def running(self) -> chess.engine.SimpleEngine:
+        """The process, started now when there is none; raises `EngineError`."""
+        with self._handling:
+            self.require_open()
+            if self._process is not None and self._process.returncode.done():
+                # It died between two searches.
+                self._process.close()
+                self._process = None
+            if self._process is None:
+                self._process = self._start()
+            return self._process
+
+    def require_open(self) -> None:
+        """Raise `EngineError` once the process has been closed."""
+        if self._closed:
+            raise EngineError("Silnik jest zamknięty.")
+
+    def discard(self, process: chess.engine.SimpleEngine) -> None:
+        """End `process`, which failed; the next use starts another one."""
+        with self._handling:
+            if self._process is process:
+                self._process = None
+        _stop(process)
+
+    def close(self) -> None:
+        """End the process, also in the middle of a search; no new one starts."""
+        with self._handling:
+            self._closed = True
+            process, self._process = self._process, None
+        if process is not None:
+            _stop(process)
+
+    def _start(self) -> chess.engine.SimpleEngine:
+        path = self._path
+        try:
+            process = chess.engine.SimpleEngine.popen_uci(str(path))
+        except PROCESS_FAILURES as error:
+            raise EngineError(f"Nie można uruchomić silnika {path}: {error!r}") from error
+        try:
+            process.configure(
+                {"Threads": self._settings.threads, "Hash": self._settings.hash_mb}
+            )
+        except PROCESS_FAILURES as error:
+            _stop(process)
+            raise EngineError(f"Silnik {path} odrzucił ustawienia: {error}") from error
+        return process
+
+
+class _SearchTurns:
+    """Who searches next: one at a time, a deferrable search only when no other wants to."""
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self._searching = False
+        # Searches that wait and are not deferrable.
+        self._waiting = 0
+        # Blocks inside which no deferrable search starts.
+        self._holding_back = 0
+
+    @contextlib.contextmanager
+    def turn(self, deferrable: bool, check: Callable[[], None]) -> Iterator[None]:
+        """The engine for one search; `check` raises to give up the wait for it."""
+        with self._changed:
+            if not deferrable:
+                self._waiting += 1
+            try:
+                while self._searching or (deferrable and (self._waiting or self._holding_back)):
+                    self._changed.wait(_WAITING_CHECK_SECONDS)
+                    check()
+                self._searching = True
+            finally:
+                if not deferrable:
+                    self._waiting -= 1
+                    self._changed.notify_all()
+        try:
+            check()
+            yield
+        finally:
+            with self._changed:
+                self._searching = False
+                self._changed.notify_all()
+
+    def wait_while_holding_back(self, check: Callable[[], None]) -> None:
+        """Return when no deferrable search is held back; `check` raises to give up."""
+        with self._changed:
+            check()
+            while self._holding_back:
+                self._changed.wait(_WAITING_CHECK_SECONDS)
+                check()
+
+    @contextlib.contextmanager
+    def holding_back_deferrable(self) -> Iterator[None]:
+        with self._changed:
+            self._holding_back += 1
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._holding_back -= 1
+                self._changed.notify_all()
+
+
 class Engine:
-    """Stockfish behind a disk cache.
+    """The background process of Stockfish behind a disk cache.
 
     The process starts with the first analysis that is not on disk and runs one
     analysis at a time. `close` ends it.
     """
 
     def __init__(self, settings: EngineConfig, data_dir: Path) -> None:
-        self._settings = settings
         self._cache = data_dir / _CACHE_DIRECTORY
-        self._analysing = threading.Lock()
-        # Guards the process handle, which `close` takes while an analysis runs.
-        self._handling_process = threading.Lock()
-        self._process: chess.engine.SimpleEngine | None = None
-        self._closed = False
+        self._turns = _SearchTurns()
+        self._process = EngineProcess(settings.path, settings.background)
 
     def analyse(
         self,
@@ -120,21 +241,50 @@ class Engine:
         depth: int,
         lines: int,
         abandonment: Abandonment | None = None,
+        *,
+        deferrable: bool = False,
     ) -> Analysis:
         """The best `lines` moves, or a line for every legal move when there are fewer.
 
         Raises `AnalysisAbandoned` when `abandonment` ends the analysis first. Only
         this analysis ends then: no other one is interrupted.
+
+        A `deferrable` analysis searches after every other one that waits, and not
+        inside `holding_back_deferrable`. A search that has begun is not
+        interrupted for a later one.
         """
-        _require_possible(board)
+        require_possible(board)
         count = min(lines, board.legal_moves.count())
-        return self._cached(board, depth, count, None, abandonment or Abandonment())
+        return self._cached(
+            board, depth, count, None, abandonment or Abandonment(), deferrable
+        )
+
+    def holding_back_deferrable(self) -> contextlib.AbstractContextManager[None]:
+        """Inside the block no deferrable analysis starts a search, also between others.
+
+        For work that asks for one analysis after another and should not wait for a
+        deferrable one in between.
+        """
+        return self._turns.holding_back_deferrable()
+
+    def wait_while_holding_back(self, abandonment: Abandonment) -> None:
+        """Return once no block of `holding_back_deferrable` is open.
+
+        Raises `AnalysisAbandoned` when `abandonment` ends the wait, and
+        `EngineError` when the engine is closed.
+        """
+
+        def still_wanted() -> None:
+            abandonment.check()
+            self._process.require_open()
+
+        self._turns.wait_while_holding_back(still_wanted)
 
     def evaluate_moves(
         self, board: chess.Board, depth: int, moves: Iterable[chess.Move]
     ) -> Analysis:
         """Evaluate `moves` together with the engine's best move, in one analysis."""
-        _require_possible(board)
+        require_possible(board)
         wanted = {_legal(board, move) for move in moves}
         best = self.analyse(board, depth, 1)
         if not best.lines:
@@ -143,15 +293,11 @@ class Engine:
         if len(wanted) == 1:
             return best
         ordered = sorted(wanted, key=chess.Move.uci)
-        return self._cached(board, depth, len(ordered), ordered, Abandonment())
+        return self._cached(board, depth, len(ordered), ordered, Abandonment(), False)
 
     def close(self) -> None:
         """End the process, also in the middle of an analysis; no new one starts."""
-        with self._handling_process:
-            self._closed = True
-            process, self._process = self._process, None
-        if process is not None:
-            _stop(process)
+        self._process.close()
 
     def _cached(
         self,
@@ -160,11 +306,11 @@ class Engine:
         count: int,
         moves: list[chess.Move] | None,
         abandonment: Abandonment,
+        deferrable: bool,
     ) -> Analysis:
         if count == 0:
             return Analysis(())
-        # Every field of the FEN except the move number, which no evaluation depends on.
-        position = board.fen().rsplit(" ", 1)[0]
+        position = evaluated_position(board)
         key = {
             "position": position,
             "depth": depth,
@@ -177,7 +323,12 @@ class Engine:
         stored = _read(path, key)
         if stored is not None:
             return stored
-        with self._turn(abandonment):
+
+        def still_wanted() -> None:
+            abandonment.check()
+            self._process.require_open()
+
+        with self._turns.turn(deferrable, still_wanted):
             # Another call may have stored it while this one waited.
             stored = _read(path, key)
             if stored is not None:
@@ -195,17 +346,6 @@ class Engine:
             )
             return analysis
 
-    @contextlib.contextmanager
-    def _turn(self, abandonment: Abandonment) -> Iterator[None]:
-        """The engine for one search; abandoning the analysis also ends the wait for it."""
-        while not self._analysing.acquire(timeout=_ABANDONMENT_CHECK_SECONDS):
-            abandonment.check()
-        try:
-            abandonment.check()
-            yield
-        finally:
-            self._analysing.release()
-
     def _search(
         self,
         board: chess.Board,
@@ -214,64 +354,39 @@ class Engine:
         moves: list[chess.Move] | None,
         abandonment: Abandonment,
     ) -> Analysis:
-        process = self._running_process()
+        process = self._process.running()
         try:
             search = process.analysis(
                 board, chess.engine.Limit(depth=depth), multipv=count, root_moves=moves
             )
-            with abandonment.stopping(lambda: _end_search(search)):
+            with abandonment.stopping(lambda: end_search(search)):
                 search.wait()
             # A stopped search ends too, with a result that must not be used.
             abandonment.check()
             found = search.multipv
-        except _PROCESS_FAILURES as error:
-            self._discard(process)
+        except PROCESS_FAILURES as error:
+            self._process.discard(process)
             raise EngineError(f"Silnik przerwał analizę: {error!r}") from error
         lines = tuple(
-            Line(_from_white(info["score"].white()), tuple(info["pv"]))
-            for info in found
-            if "score" in info and info.get("pv")
+            line_from_info(info) for info in found if "score" in info and info.get("pv")
         )
         if len(lines) != count:
-            self._discard(process)
+            self._process.discard(process)
             raise EngineError(f"Silnik zwrócił {len(lines)} linii zamiast {count}.")
         return Analysis(lines)
 
-    def _running_process(self) -> chess.engine.SimpleEngine:
-        with self._handling_process:
-            if self._closed:
-                raise EngineError("Silnik jest zamknięty.")
-            if self._process is not None and self._process.returncode.done():
-                # It died between two analyses.
-                self._process.close()
-                self._process = None
-            if self._process is None:
-                self._process = self._start()
-            return self._process
 
-    def _start(self) -> chess.engine.SimpleEngine:
-        path = self._settings.path
-        try:
-            process = chess.engine.SimpleEngine.popen_uci(str(path))
-        except _PROCESS_FAILURES as error:
-            raise EngineError(f"Nie można uruchomić silnika {path}: {error!r}") from error
-        try:
-            process.configure(
-                {"Threads": self._settings.threads, "Hash": self._settings.hash_mb}
-            )
-        except _PROCESS_FAILURES as error:
-            _stop(process)
-            raise EngineError(f"Silnik {path} odrzucił ustawienia: {error}") from error
-        return process
-
-    def _discard(self, process: chess.engine.SimpleEngine) -> None:
-        with self._handling_process:
-            if self._process is process:
-                self._process = None
-        _stop(process)
+def evaluated_position(board: chess.Board) -> str:
+    """Every field of the FEN except the move number, which no evaluation depends on."""
+    return board.fen().rsplit(" ", 1)[0]
 
 
-def _end_search(search: chess.engine.SimpleAnalysisResult) -> None:
+def line_from_info(info: chess.engine.InfoDict) -> Line:
+    """The line that the engine reports with its score and variation."""
+    return Line(_from_white(info["score"].white()), tuple(info["pv"]))
+
+
+def end_search(search: chess.engine.SimpleAnalysisResult) -> None:
     """Tell the engine to end `search`; a finished search is not affected."""
     # The process may have ended, and its search with it.
     with contextlib.suppress(chess.engine.EngineError):
@@ -285,7 +400,7 @@ def _stop(process: chess.engine.SimpleEngine) -> None:
     concurrent.futures.wait([process.returncode], timeout=_EXIT_TIMEOUT_SECONDS)
 
 
-def _require_possible(board: chess.Board) -> None:
+def require_possible(board: chess.Board) -> None:
     # Stockfish can crash on a position that no game can reach.
     if not board.is_valid():
         raise ValueError(f"niemożliwa pozycja: {board.fen()}")

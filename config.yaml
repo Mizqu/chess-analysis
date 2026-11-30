@@ -8,8 +8,13 @@ data_dir: D:/chess_analysis_data
 
 engine:
   path: D:/chess_engines/stockfish/stockfish/stockfish-windows-x86-64-universal.exe
-  threads: 8
-  hash_mb: 1024
+  # Proces na żywo analizuje wyświetlaną pozycję, proces w tle robi resztę.
+  live:
+    threads: 4
+    hash_mb: 512
+  background:
+    threads: 4
+    hash_mb: 512
   build_depth: 19
   analysis_depth: 20
   analysis_lines: 3
@@ -36,6 +41,24 @@ repertoire:
   min_move_games: 100
   min_position_games: 50
 
+catalog:
+  # Pozycja katalogowa: po tym ruchu użytkownika w linii głównej wariantu.
+  # Między repertoire.min_move a repertoire.target_move.
+  position_move: 8
+  # Tyle Twoich partii w wariancie dodaje go do repertuaru przy budowaniu.
+  min_own_games: 3
+
+classification:
+  # Największa strata (0-1) ruchu dobrego, niedokładności i błędu.
+  good_max_loss: 0.05
+  inaccuracy_max_loss: 0.10
+  mistake_max_loss: 0.20
+  material_loss_points: 2
+  miss_material_gain: 3
+  material_horizon_plies: 6
+  min_depth: 14
+  book_min_games: 20
+
 openings:
   - id: english
     name: Partia angielska
@@ -48,3 +71,15 @@ openings:
 
 assistant:
   model: claude-sonnet-5-5
+
+chess_com:
+  username: Test-Player
+  # Nazwa narzędzia w zapytaniach do chess.com, bez danych osobowych; można dopisać kontakt.
+  user_agent: chess-study-client
+  poll_seconds: 20
+  idle_poll_seconds: 60
+  idle_after_minutes: 30
+
+games:
+  # Głębokość analizy każdej pozycji zebranej partii.
+  analysis_depth: 16

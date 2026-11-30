@@ -2,10 +2,11 @@
 
 import hashlib
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import partial
 from typing import Literal
 
 import chess
@@ -33,8 +34,11 @@ from chess_analysis.repertoire.own_move import (
 )
 from chess_analysis.repertoire.variants import (
     Group,
+    PlayedGame,
+    frequent_keys,
     grouped,
     main_line,
+    main_line_of_games,
     opening_family,
     tree_paths,
 )
@@ -55,8 +59,18 @@ class BuildProgress(BaseModel):
 
 
 @dataclass(frozen=True)
+class _PlannedVariant:
+    key: str
+    # Of the explorer's games.
+    share: Fraction
+    from_own_games: bool
+    # Asks the explorer and the engine, so it runs when the line's turn comes.
+    main_line: Callable[[], tuple[chess.Move, ...]]
+
+
+@dataclass(frozen=True)
 class _MainLine:
-    group: Group
+    variant: _PlannedVariant
     moves: tuple[chess.Move, ...]
     # One more than the moves: from the starting position to the target position.
     positions: list[chess.Board]
@@ -161,6 +175,44 @@ class _Decisions:
         return self._recommendations[position]
 
 
+def _planned_variants(
+    groups: list[Group],
+    own_games: Sequence[PlayedGame],
+    min_own_games: int,
+    start: chess.Board,
+    color: chess.Color,
+    settings: RepertoireConfig,
+    known: _Decisions,
+) -> list[_PlannedVariant]:
+    """The variants selected from the explorer, then those that the user's games add.
+
+    `groups` are all variants of the explorer's tree, most probable first.
+    """
+    line_arguments = (color, settings, known.statistics, known.own_move)
+    planned = [
+        _PlannedVariant(
+            group.key, group.probability, False, partial(main_line, start, group, *line_arguments)
+        )
+        for group in groups[: settings.variant_count]
+    ]
+    selected = {variant.key for variant in planned}
+    # A key that the tree does not hold has no share of the explorer's games.
+    shares = {group.key: group.probability for group in groups}
+    for key, _ in frequent_keys((game.key for game in own_games), min_own_games):
+        if key in selected:
+            continue
+        taken = [game for game in own_games if game.key == key]
+        planned.append(
+            _PlannedVariant(
+                key,
+                shares.get(key, Fraction(0)),
+                True,
+                partial(main_line_of_games, start, taken, *line_arguments),
+            )
+        )
+    return planned
+
+
 def build_repertoire(
     opening: Opening,
     settings: RepertoireConfig,
@@ -169,15 +221,19 @@ def build_repertoire(
     explorer: Explorer,
     engine: Engine,
     choices: Mapping[str, str],
+    own_games: Sequence[PlayedGame],
+    min_own_games: int,
     refresh: bool,
     report: Callable[[BuildProgress], None],
 ) -> Repertoire:
     """Build the variants of `opening`, analysing at `depth`.
 
     `choices` maps a position (the first four FEN fields) to the user's move in
-    UCI. `refresh` asks the explorer again for positions it has cached. The same
-    arguments and the same cached data give the same repertoire. Raises
-    `ExplorerError` and `EngineError`.
+    UCI. `own_games` are the user's games of this opening: every variant that at
+    least `min_own_games` of them took joins those selected from the explorer.
+    `refresh` asks the explorer again for positions it has cached. The same
+    arguments and the same cached data give the same repertoire, whatever the order
+    of the games. Raises `ExplorerError` and `EngineError`.
     """
     color = chess.WHITE if opening.color == "white" else chess.BLACK
     start = opening.position()
@@ -192,7 +248,15 @@ def build_repertoire(
         start, color, family, settings, known.statistics, known.own_move, report_tree
     )
     report_tree(Fraction(1))
-    groups = grouped(paths)[: settings.variant_count]
+    planned = _planned_variants(
+        grouped(paths),
+        own_games,
+        min_own_games,
+        start,
+        color,
+        settings,
+        known,
+    )
 
     variants = []
     abandoned = threading.Event()
@@ -200,11 +264,9 @@ def build_repertoire(
     with ThreadPoolExecutor(max_workers=1) as background:
         try:
             lines: list[_MainLine] = []
-            for count, group in enumerate(groups):
-                report(BuildProgress(stage="lines", done=count, total=len(groups)))
-                moves = main_line(
-                    start, group, color, settings, known.statistics, known.own_move
-                )
+            for count, variant in enumerate(planned):
+                report(BuildProgress(stage="lines", done=count, total=len(planned)))
+                moves = variant.main_line()
                 positions = [start]
                 for move in moves:
                     positions.append(positions[-1].copy())
@@ -228,17 +290,18 @@ def build_repertoire(
                     depth,
                     abandoned,
                 )
-                lines.append(_MainLine(group, moves, positions, own, mistakes))
-            report(BuildProgress(stage="lines", done=len(groups), total=len(groups)))
+                lines.append(_MainLine(variant, moves, positions, own, mistakes))
+            report(BuildProgress(stage="lines", done=len(planned), total=len(planned)))
             assessed_choices = known.assessed_choices()
 
             for count, line in enumerate(lines):
                 report(BuildProgress(stage="mistakes", done=count, total=len(lines)))
                 variants.append(
                     Variant(
-                        id=hashlib.sha256(line.group.key.encode("utf-8")).hexdigest()[:12],
-                        name=line.group.key,
-                        share=float(line.group.probability),
+                        id=hashlib.sha256(line.variant.key.encode("utf-8")).hexdigest()[:12],
+                        name=line.variant.key,
+                        share=float(line.variant.share),
+                        from_own_games=line.variant.from_own_games,
                         low_data=line.positions[-1].ply() // 2 < settings.min_move,
                         moves=line_moves(start, line.moves),
                         own_positions=line.own_positions,
@@ -257,7 +320,7 @@ def build_repertoire(
         opening_moves=line_moves(start.root(), start.move_stack),
         start_fen=start.fen(),
         requested_variants=settings.variant_count,
-        coverage=float(sum((group.probability for group in groups), Fraction(0))),
+        coverage=float(sum((variant.share for variant in planned), Fraction(0))),
         variants=tuple(variants),
         assessed_choices=assessed_choices,
     )

@@ -1,16 +1,21 @@
 """Divide an opening into variants and give each a main line (specification 4.2).
 
+The explorer's games give the variants and their probabilities. The user's own games
+add the variants that they took often enough, with main lines that follow what the
+opponents played in them (specification 4.13).
+
 Probabilities are fractions, so that sums that are equal tie.
 """
 
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
 import chess
 
-from chess_analysis.config import RepertoireConfig
-from chess_analysis.explorer import MoveStatistics, OpeningName, PositionStatistics
+from chess_analysis.config import Opening, RepertoireConfig
+from chess_analysis.explorer import OpeningName, PositionStatistics
 
 Statistics = Callable[[chess.Board], PositionStatistics]
 # The move that the repertoire plays for the user in a position.
@@ -37,6 +42,15 @@ class Group:
     key: str
     probability: Fraction
     paths: tuple[Path, ...]
+
+
+@dataclass(frozen=True)
+class PlayedGame:
+    """A game of the user in the opening, under the key of the variant that it took."""
+
+    key: str
+    # From the initial position.
+    moves: tuple[chess.Move, ...]
 
 
 @dataclass(frozen=True)
@@ -72,6 +86,41 @@ def opening_family(start: chess.Board, statistics: Statistics, fallback: str) ->
         if not board.move_stack:
             return fallback
         board.pop()
+
+
+def game_variant_key(
+    opening: Opening,
+    moves: Sequence[chess.Move],
+    settings: RepertoireConfig,
+    statistics: Statistics,
+) -> str:
+    """The key of the variant of a game of `opening`, named like a path of the tree.
+
+    `moves` are those of the game from the initial position, and begin with the
+    moves of the opening. The positions up to the split move name the game.
+    """
+    start = opening.position()
+    color = chess.WHITE if opening.color == "white" else chess.BLACK
+    family = opening_family(start, statistics, opening.name)
+    board = start.copy()
+    names = _Names()
+    first_reply = None
+    # False once no game continues from a position: nothing after it adds a name.
+    played_on = True
+    for move in moves[len(start.move_stack) :]:
+        if board.ply() >= 2 * settings.split_move:
+            break
+        if first_reply is None and board.turn != color:
+            first_reply = _numbered(board, board.san(move))
+        if played_on:
+            position = statistics(board)
+            names = names.then(position.opening)
+            played_on = bool(position.moves)
+            # A move that the explorer does not list has no name.
+            entry = next((m for m in position.moves if m.uci == move.uci()), None)
+            names = names.then(None if entry is None else entry.opening)
+        board.push(move)
+    return names.key(family, first_reply)
 
 
 def tree_paths(
@@ -121,7 +170,7 @@ def tree_paths(
         for entry in sorted(position.moves, key=lambda entry: entry.uci):
             move = chess.Move.from_uci(entry.uci)
             share = Fraction(entry.games, total)
-            reply = first_reply or _numbered(board, entry)
+            reply = first_reply or _numbered(board, entry.san)
             child = (*moves, move), probability * share, names.then(entry.opening), reply
             if entry.games >= settings.min_move_games and share >= Fraction(
                 str(settings.min_branch_share)
@@ -146,6 +195,16 @@ def grouped(paths: list[Path]) -> list[Group]:
     return sorted(groups, key=lambda group: (-group.probability, group.key))
 
 
+def frequent_keys(keys: Iterable[str], min_games: int) -> list[tuple[str, int]]:
+    """The keys of at least `min_games` games with their numbers of games.
+
+    `keys` holds the variant key of each game. The keys of the most games come first;
+    equally frequent ones go by name.
+    """
+    counted = [(key, games) for key, games in Counter(keys).items() if games >= min_games]
+    return sorted(counted, key=lambda item: (-item[1], item[0]))
+
+
 def main_line(
     start: chess.Board,
     group: Group,
@@ -166,6 +225,46 @@ def main_line(
     board = start.copy(stack=False)
     for move in moves:
         board.push(move)
+    return _extended(board, color, settings, statistics, own_move)
+
+
+def main_line_of_games(
+    start: chess.Board,
+    games: Sequence[PlayedGame],
+    color: chess.Color,
+    settings: RepertoireConfig,
+    statistics: Statistics,
+    own_move: OwnMove,
+) -> tuple[chess.Move, ...]:
+    """The line of a variant that the user's `games` took, extended towards the target move.
+
+    Up to the split move the opponent plays what was played most often in these games in
+    the position of the line, however they reached it. A position in which none of them
+    has a move of the opponent ends their part of the line.
+    """
+    replies = _moves_by_position(games)
+    board = start.copy(stack=False)
+    while board.ply() < 2 * settings.split_move and not board.is_game_over():
+        if board.turn == color:
+            board.push(own_move(board))
+        elif played := replies.get(board.epd()):
+            board.push(min(played, key=lambda move: (-played[move], move.uci())))
+        else:
+            break
+    return _extended(board, color, settings, statistics, own_move)
+
+
+def _extended(
+    board: chess.Board,
+    color: chess.Color,
+    settings: RepertoireConfig,
+    statistics: Statistics,
+    own_move: OwnMove,
+) -> tuple[chess.Move, ...]:
+    """Play on from `board` towards the target move while the explorer has enough games.
+
+    Changes `board` and returns all of its moves.
+    """
     while board.ply() < 2 * settings.target_move and not board.is_game_over():
         position = statistics(board)
         if position.games < settings.min_position_games or not position.moves:
@@ -176,6 +275,17 @@ def main_line(
             common = min(position.moves, key=lambda entry: (-entry.games, entry.uci))
             board.push_uci(common.uci)
     return tuple(board.move_stack)
+
+
+def _moves_by_position(games: Sequence[PlayedGame]) -> dict[str, Counter[chess.Move]]:
+    """How often each move was played in each position (EPD) of the games."""
+    played: dict[str, Counter[chess.Move]] = {}
+    for game in games:
+        board = chess.Board()
+        for move in game.moves:
+            played.setdefault(board.epd(), Counter())[move] += 1
+            board.push(move)
+    return played
 
 
 def _along_largest_branches(
@@ -207,7 +317,7 @@ def _after(board: chess.Board, move: chess.Move) -> chess.Board:
     return child
 
 
-def _numbered(board: chess.Board, entry: MoveStatistics) -> str:
+def _numbered(board: chess.Board, san: str) -> str:
     """The move with its number, as in `2.Nf3` and `1...e5`."""
     dots = "." if board.turn == chess.WHITE else "..."
-    return f"{board.fullmove_number}{dots}{entry.san}"
+    return f"{board.fullmove_number}{dots}{san}"

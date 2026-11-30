@@ -9,8 +9,30 @@ const PAWNS = new Intl.NumberFormat("pl-PL", {
     maximumFractionDigits: 2,
     signDisplay: "exceptZero",
 })
+const SHORT_PAWNS = new Intl.NumberFormat("pl-PL", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+})
 // A date without a time is read as midnight UTC, so it is written in UTC too.
 const DATE = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium", timeZone: "UTC"})
+// The calendar date of an instant where the user is.
+const LOCAL_DATE = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium"})
+
+// "1 ruch", "3 ruchy", "5 ruchów".
+const PLURALS = new Intl.PluralRules("pl-PL")
+const MOVE_FORMS = {one: "ruch", few: "ruchy", many: "ruchów"}
+
+export function formatMoveCount(count) {
+    return `${formatCount(count)} ${MOVE_FORMS[PLURALS.select(count)]}`
+}
+
+// "1 partia", "3 partie", "5 partii".
+const GAME_FORMS = {one: "partia", few: "partie", many: "partii"}
+
+export function formatGameCount(count) {
+    return `${formatCount(count)} ${GAME_FORMS[PLURALS.select(count)]}`
+}
 
 export function formatShare(share) {
     return PERCENT.format(share)
@@ -25,6 +47,11 @@ export function formatDate(date) {
     return DATE.format(new Date(date))
 }
 
+// The local date of a time written as "2026-11-28T23:30:00Z".
+export function formatLocalDate(timestamp) {
+    return LOCAL_DATE.format(new Date(timestamp))
+}
+
 // An evaluation from White's point of view: pawns, or the moves to mate.
 export function formatEvaluation({cp, mate}) {
     if (mate === null) {
@@ -33,14 +60,30 @@ export function formatEvaluation({cp, mate}) {
     return `${mate < 0 ? "-" : "+"}M${Math.abs(mate)}`
 }
 
+// As `formatEvaluation`, as short as chess.com writes it on its bar: "+0,8", "-M2".
+export function formatBarEvaluation({cp, mate}) {
+    if (mate === null) {
+        return SHORT_PAWNS.format(cp / 100)
+    }
+    return `${mate < 0 ? "-" : ""}M${Math.abs(mate)}`
+}
+
+// A result as in PGN, with a draw written as it is read.
+export function formatResult(result) {
+    return result === "1/2-1/2" ? "½-½" : result
+}
+
 export function sideToMove(fen) {
     return fen.split(" ")[1] === "w" ? "white" : "black"
 }
 
-// Positions that differ only in their move counters are the same position.
+// A FEN without its move counters: positions with the same key are the same position.
+export function positionKey(fen) {
+    return fen.split(" ").slice(0, 4).join(" ")
+}
+
 export function samePosition(first, second) {
-    const placement = (fen) => fen.split(" ").slice(0, 4).join(" ")
-    return placement(first) === placement(second)
+    return positionKey(first) === positionKey(second)
 }
 
 // A move with its number, as played from the position `fen`: "3.Nf3" or "3...a6".

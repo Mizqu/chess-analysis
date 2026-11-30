@@ -11,6 +11,7 @@ from pathlib import Path
 import chess
 import pytest
 from chess.engine import Cp
+from engine_substitute import processes  # noqa: F401  (the fixture)
 
 from chess_analysis.config import EngineConfig
 from chess_analysis.engine import Abandonment, AnalysisAbandoned, Engine, EngineError
@@ -35,8 +36,8 @@ WHITE_WITHOUT_QUEEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR {turn} KQkq -
 def settings(path: Path, **change) -> EngineConfig:
     values = {
         "path": str(path),
-        "threads": 1,
-        "hash_mb": 16,
+        "live": {"threads": 1, "hash_mb": 16},
+        "background": {"threads": 1, "hash_mb": 16},
         "build_depth": DEPTH,
         "analysis_depth": DEPTH,
         "analysis_lines": 3,
@@ -259,7 +260,7 @@ def test_an_impossible_position_is_refused_before_the_engine_sees_it(unusable_en
 
 @pytest.mark.engine
 def test_depth_lines_and_settings_reach_the_engine(make_engine, stockfish_path, caplog):
-    engine = make_engine(stockfish_path, threads=2, hash_mb=32)
+    engine = make_engine(stockfish_path, background={"threads": 2, "hash_mb": 32})
 
     with caplog.at_level(logging.DEBUG, logger="chess.engine"):
         engine.analyse(chess.Board(), 11, 4)
@@ -378,7 +379,7 @@ def test_a_program_that_is_not_an_engine_is_reported_with_its_path(unusable_engi
 def test_a_setting_the_engine_rejects_leaves_no_process(
     make_engine, stockfish_path, engine_processes
 ):
-    engine = make_engine(stockfish_path, hash_mb=10**9)
+    engine = make_engine(stockfish_path, background={"threads": 1, "hash_mb": 10**9})
 
     with pytest.raises(EngineError, match="Hash"):
         engine.analyse(chess.Board(), DEPTH, 1)
@@ -585,3 +586,146 @@ def test_abandoning_a_finished_analysis_keeps_its_stored_result(
 
     assert make_engine(unusable_path).analyse(chess.Board(), DEPTH, 2) == found
     assert len(engine.analyse(chess.Board(AFTER_E4), DEPTH, 1).lines) == 1
+
+
+class Request:
+    """An analysis asked for in another thread."""
+
+    def __init__(self, engine: Engine, fen: str, **options) -> None:
+        self.outcome = None
+        self.thread = threading.Thread(
+            target=self._run, args=(engine, fen, options), daemon=True
+        )
+        self.thread.start()
+
+    def _run(self, engine: Engine, fen: str, options: dict) -> None:
+        try:
+            self.outcome = engine.analyse(chess.Board(fen), DEPTH, 1, **options)
+        except Exception as error:
+            self.outcome = error
+
+    def waits(self) -> bool:
+        """Whether it still has no outcome after a while."""
+        self.thread.join(0.3)
+        return self.thread.is_alive()
+
+    def result(self):
+        self.thread.join(WAIT_SECONDS)
+        assert not self.thread.is_alive(), "the analysis did not end"
+        return self.outcome
+
+
+def finish(search) -> None:
+    """Let a search of the substitute end with the one line it was asked for."""
+    first = min(search.board.legal_moves, key=chess.Move.uci)
+    search.report(DEPTH, (first.uci(), 0))
+    search.end()
+
+
+@pytest.fixture
+def substituted(make_engine, unusable_path, processes) -> Engine:
+    """An engine over a substitute process."""
+    return make_engine(unusable_path)
+
+
+def test_the_background_settings_configure_the_process(make_engine, unusable_path, processes):
+    engine = make_engine(unusable_path, background={"threads": 3, "hash_mb": 48})
+
+    request = Request(engine, START)
+    finish(processes.next_search())
+
+    assert len(request.result().lines) == 1
+    assert processes.processes[0].options == {"Threads": 3, "Hash": 48}
+
+
+def test_a_deferrable_analysis_searches_when_nothing_else_wants_the_engine(
+    substituted, processes
+):
+    request = Request(substituted, START, deferrable=True)
+
+    finish(processes.next_search())
+
+    assert len(request.result().lines) == 1
+
+
+def test_a_waiting_analysis_goes_before_a_deferrable_one_that_waited_longer(
+    substituted, processes
+):
+    running = Request(substituted, START)
+    search = processes.next_search()
+    deferrable = Request(substituted, AFTER_E4, deferrable=True)
+    assert deferrable.waits()
+    urgent = Request(substituted, CASTLING)
+    assert urgent.waits()
+
+    finish(search)
+
+    following = processes.next_search()
+    assert following.board.fen() == CASTLING
+    finish(following)
+    last = processes.next_search()
+    assert last.board.fen() == AFTER_E4
+    finish(last)
+    assert all(len(item.result().lines) == 1 for item in (running, urgent, deferrable))
+
+
+def test_a_running_deferrable_search_is_finished_before_a_later_analysis(
+    substituted, processes
+):
+    deferrable = Request(substituted, START, deferrable=True)
+    search = processes.next_search()
+    urgent = Request(substituted, AFTER_E4)
+
+    assert urgent.waits()
+    assert not search.stopped.is_set()
+    finish(search)
+
+    finish(processes.next_search())
+    assert len(deferrable.result().lines) == 1
+    assert len(urgent.result().lines) == 1
+
+
+def test_no_deferrable_analysis_starts_while_it_is_held_back(substituted, processes):
+    with substituted.holding_back_deferrable():
+        with substituted.holding_back_deferrable():
+            pass
+        deferrable = Request(substituted, AFTER_E4, deferrable=True)
+        assert deferrable.waits()
+        urgent = Request(substituted, START)
+        search = processes.next_search()
+        assert search.board.fen() == START
+        finish(search)
+        urgent.result()
+        # The engine is free, and it is still not the deferrable one's turn.
+        assert deferrable.waits()
+        assert processes.searches.empty()
+
+    following = processes.next_search()
+    assert following.board.fen() == AFTER_E4
+    finish(following)
+    assert len(deferrable.result().lines) == 1
+
+
+def test_a_held_back_analysis_can_be_abandoned(substituted, processes):
+    abandonment = Abandonment()
+    with substituted.holding_back_deferrable():
+        deferrable = Request(
+            substituted, START, deferrable=True, abandonment=abandonment
+        )
+        assert deferrable.waits()
+
+        abandonment.abandon()
+
+        assert isinstance(deferrable.result(), AnalysisAbandoned)
+    assert processes.processes == []
+
+
+def test_closing_ends_the_wait_of_a_held_back_analysis(substituted, processes):
+    with substituted.holding_back_deferrable():
+        deferrable = Request(substituted, START, deferrable=True)
+        assert deferrable.waits()
+
+        substituted.close()
+
+        assert isinstance(deferrable.result(), EngineError)
+    assert processes.processes == []

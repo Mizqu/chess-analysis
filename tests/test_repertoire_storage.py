@@ -6,6 +6,7 @@ from repertoire_fakes import CARO_KANN, ENGLISH, Engine, Explorer, board_after, 
 
 from chess_analysis.config import Opening
 from chess_analysis.repertoire.storage import Choice, DataFileError, RepertoireStore
+from chess_analysis.repertoire.variants import PlayedGame
 
 
 @pytest.fixture
@@ -26,19 +27,48 @@ def test_a_saved_repertoire_is_loaded_again(store, tmp_path):
 
     assert RepertoireStore(tmp_path).load(ENGLISH) == built
     stored = json.loads((tmp_path / "repertoires" / "english.json").read_text(encoding="utf-8"))
-    assert stored["schema_version"] == 2
+    assert stored["schema_version"] == 3
 
 
-def test_a_repertoire_saved_before_choices_were_assessed_is_still_loaded(store, tmp_path):
+def test_the_mark_of_a_variant_added_by_the_user_s_games_is_kept(store, tmp_path):
+    explorer = Explorer()
+    explorer.add("c4", e5=1000)
+    key = "English Opening 1...b6"
+    own = [PlayedGame(key, tuple(board_after("c4 b6").move_stack))] * 3
+    built = build(explorer, Engine(), own_games=own)
+
+    store.save(built)
+
+    loaded = RepertoireStore(tmp_path).load(ENGLISH)
+    assert loaded == built
+    assert [variant.from_own_games for variant in loaded.variants] == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("version", "absent"),
+    [
+        # Before the user's games added variants.
+        (2, []),
+        # Before the saved choices were assessed.
+        (1, ["assessed_choices"]),
+    ],
+)
+def test_a_repertoire_of_an_earlier_version_is_still_loaded(store, tmp_path, version, absent):
     built = repertoire()
     store.save(built)
     path = tmp_path / "repertoires" / "english.json"
     stored = json.loads(path.read_text(encoding="utf-8"))
-    stored["schema_version"] = 1
-    del stored["repertoire"]["assessed_choices"]
+    stored["schema_version"] = version
+    for name in absent:
+        del stored["repertoire"][name]
+    for variant in stored["repertoire"]["variants"]:
+        del variant["from_own_games"]
     path.write_text(json.dumps(stored), encoding="utf-8")
 
-    assert store.load(ENGLISH) == built
+    loaded = store.load(ENGLISH)
+
+    assert loaded == built
+    assert not any(variant.from_own_games for variant in loaded.variants)
 
 
 def test_an_opening_without_a_repertoire_loads_nothing(store):
@@ -66,6 +96,7 @@ def test_a_repertoire_of_an_opening_configured_differently_is_not_loaded(store, 
         b"{",
         b"\xff\xfe",
         b"[]",
+        b'{"schema_version": 4, "repertoire": {}}',
         b'{"schema_version": 3, "repertoire": {}}',
         b'{"schema_version": 2, "repertoire": {}}',
         b'{"schema_version": 2}',

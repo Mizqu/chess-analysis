@@ -1,0 +1,165 @@
+/*
+ * Theme "Klub szachowy": dark wood, green felt, a boxwood and rosewood board, ivory
+ * cards and brass accents.
+ *
+ * Every colour, shadow, texture and font of the page is a variable of this file; the
+ * other style sheets only use the variables. Another theme is another set of values.
+ */
+:root {
+    --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --scheme-dark: dark;
+    --scheme-light: light;
+
+    /* Wood: the frames and the panels. The two shades bound the colours of the grain. */
+    --wood: #3a2318;
+    --wood-lit: #462a1c;
+    --wood-image:
+        repeating-linear-gradient(91deg, rgba(255, 235, 200, 0.022) 0 1px, transparent 1px 6px),
+        repeating-linear-gradient(89.3deg, rgba(0, 0, 0, 0.1) 0 1px, transparent 1px 17px),
+        repeating-linear-gradient(90.6deg, rgba(120, 60, 30, 0.1) 0 9px, transparent 9px 41px),
+        linear-gradient(90deg, #3c2419 0%, var(--wood-lit) 22%, #39221766 46%, #432819 70%, var(--wood) 100%);
+    --wood-dark: #2e1b12;
+    --wood-dark-lit: #342015;
+    --wood-dark-image:
+        repeating-linear-gradient(90.4deg, rgba(255, 235, 200, 0.018) 0 1px, transparent 1px 7px),
+        repeating-linear-gradient(89.6deg, rgba(0, 0, 0, 0.12) 0 1px, transparent 1px 21px),
+        linear-gradient(90deg, #2b1a11, var(--wood-dark-lit) 50%, #2b1a11);
+    --wood-edge: #1a0f09;
+    --on-wood: #efe3cc;
+    --on-wood-soft: #bfac93;
+
+    /* Felt: the middle of the page, lightest under the board. */
+    --felt: #2c4a3b;
+    --felt-deep: #213a2e;
+    --felt-lit: #355846;
+    --felt-image:
+        radial-gradient(rgba(255, 255, 255, 0.035) 0.6px, transparent 0.9px),
+        radial-gradient(rgba(0, 0, 0, 0.07) 0.6px, transparent 0.9px),
+        radial-gradient(
+            ellipse 80% 70% at 50% 42%,
+            var(--felt-lit) 0%, var(--felt) 55%, var(--felt-deep) 100%);
+    --felt-image-size: 3px 3px, 4px 4px, 100% 100%;
+    --felt-image-position: 0 0, 1px 2px, 0 0;
+    --on-felt: #efe6d2;
+    --on-felt-soft: #c4d1c0;
+    --felt-panel: rgba(16, 30, 23, 0.55);
+    --felt-panel-line: rgba(239, 230, 210, 0.14);
+    --felt-control: rgba(0, 0, 0, 0.22);
+    --felt-control-line: rgba(239, 230, 210, 0.22);
+
+    /* Ivory: the cards of lists and lines. */
+    --ivory: #f2ead8;
+    --ivory-shade: #e7dac0;
+    --ivory-stripe: rgba(214, 198, 166, 0.22);
+    --ivory-line: #d6c6a6;
+    --ivory-field: #fbf8f0;
+    --ink: #2a1e16;
+    --ink-soft: #66503f;
+    --ink-faint: #8d7c6b;
+
+    /* Brass: the accents of what is active. */
+    --brass: #c9a54a;
+    --brass-light: #e2c97e;
+    --brass-dark: #8f7330;
+    --brass-edge: #6e5622;
+    --brass-image: linear-gradient(180deg, #e4cb82, var(--brass) 55%, var(--brass-image-shade));
+    --brass-image-lit: linear-gradient(180deg, #ebd493, #d1ae55 55%, #b8963f);
+    --brass-image-shade: #b08e3b;
+    --brass-wash: rgba(201, 165, 74, 0.12);
+    --brass-tint: rgba(201, 165, 74, 0.2);
+    --brass-line: rgba(201, 165, 74, 0.45);
+
+    /* On the dark surfaces. */
+    --inset: rgba(0, 0, 0, 0.18);
+    --inset-deep: rgba(0, 0, 0, 0.25);
+    --hairline: rgba(255, 235, 200, 0.1);
+    --disabled-on-dark: rgba(239, 227, 204, 0.42);
+    --disabled-line-on-dark: rgba(255, 235, 200, 0.14);
+
+    /* Messages. */
+    --error-on-dark: #ffbcb0;
+    --error-on-light: #9b1c1c;
+    --notice-background: #fbf0d4;
+    --notice-text: #3d2c10;
+    --notice-line: #b7791f;
+    --badge-background: #efe0bd;
+    --badge-text: #4a3716;
+    --badge-positive-background: #d3e7cc;
+    --badge-positive-text: #1f4a17;
+    --off-line-text: #7a3e00;
+
+    /* The evaluation bar: White's and Black's shares, and the number written on each. */
+    --evaluation-white: #ede4d1;
+    --evaluation-white-image: linear-gradient(90deg, #f7f1e3, var(--evaluation-white));
+    --evaluation-on-white: #2a1e16;
+    --evaluation-black: #17110d;
+    --evaluation-on-black: #efe3cc;
+
+    /* A switch: its track while off and while on, and its knob. */
+    --switch-off: #cdbe9f;
+    --switch-on: #1f7a55;
+    --switch-knob: #ffffff;
+
+    /* Results of games: White's wins, draws, Black's wins. */
+    --result-white: #ffffff;
+    --result-draw: #a69a86;
+    --result-black: #2a1e16;
+    --result-line: #8a7d68;
+
+    /* The categories of moves. */
+    --category-book: #7d5a3a;
+    --category-best: #1f7a55;
+    --category-good: #47667d;
+    --category-inaccuracy: #d9a932;
+    --category-mistake: #ad4e17;
+    --category-blunder: #9e2420;
+    --category-miss: #6a4a94;
+    --on-category: #ffffff;
+    --on-category-light: #2a1e16;
+    --category-ring: rgba(255, 255, 255, 0.75);
+
+    /* The strong and weak pieces of a catalog position: their rings and signs. */
+    --piece-strong: #1d7a34;
+    --piece-weak: #b3261e;
+    --on-piece-mark: #ffffff;
+
+    /* The board: boxwood and rosewood with a grain. A paint is a colour or a pattern
+       of the page; the patterns take their colours from here. */
+    --square-light: #e8cfa0;
+    --square-light-grain: rgba(185, 139, 82, 0.22);
+    --square-light-paint: url("#grain-light");
+    --square-dark: #94583a;
+    --square-dark-grain: rgba(74, 36, 20, 0.3);
+    --square-dark-paint: url("#grain-dark");
+    --coordinate-on-light: #74451f;
+    --coordinate-on-dark: #fbedcb;
+    --hint-highlight: #1f8f3a;
+    --promotion-backdrop: rgba(251, 248, 240, 0.94);
+    --promotion-line: rgba(42, 30, 22, 0.5);
+    --promotion-hover: rgba(201, 165, 74, 0.45);
+
+    /* Shadows. */
+    --shadow-topbar: 0 1px 0 rgba(226, 201, 126, 0.18), 0 6px 14px rgba(0, 0, 0, 0.35);
+    --shadow-sidebar-edge: inset -1px 0 0 rgba(226, 201, 126, 0.12);
+    --shadow-panel-edge: inset 1px 0 0 rgba(226, 201, 126, 0.12);
+    --shadow-stage:
+        inset 0 10px 18px -8px rgba(0, 0, 0, 0.55),
+        inset 10px 0 18px -10px rgba(0, 0, 0, 0.5),
+        inset -10px 0 18px -10px rgba(0, 0, 0, 0.5);
+    --shadow-card: inset 0 0 0 1px var(--ivory-line), 0 3px 10px rgba(0, 0, 0, 0.4);
+    --shadow-chat: inset 0 1px 0 rgba(255, 235, 200, 0.05), 0 2px 8px rgba(0, 0, 0, 0.35);
+    --shadow-board-frame:
+        inset 0 0 0 1px rgba(255, 235, 200, 0.08), 0 0 0 1px #140b06,
+        0 14px 30px rgba(0, 0, 0, 0.5), 0 3px 6px rgba(0, 0, 0, 0.35);
+    --shadow-board: 0 0 0 1px var(--brass-dark), 0 0 0 2px rgba(0, 0, 0, 0.4);
+    --shadow-brass:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-evaluation-bar:
+        0 0 0 1px var(--brass-dark), 0 6px 14px rgba(0, 0, 0, 0.45);
+    --shadow-switch-track: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-switch-knob: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-brand-mark:
+        inset 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --brand-mark-image: radial-gradient(
+        circle at 35% 30%, var(--brass-light), var(--brass) 55%, var(--brass-dark));
+}

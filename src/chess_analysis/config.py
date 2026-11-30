@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -42,6 +43,13 @@ def _require_http_url(url: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.netloc:
         raise ValueError(f"oczekiwano adresu http lub https, jest {url!r}")
     return url
+
+
+def _require_header_text(text: str) -> str:
+    # Anything else cannot be sent in a request header.
+    if not (text.isascii() and text.isprintable() and text == text.strip()):
+        raise ValueError("oczekiwano znaków ASCII bez spacji na początku i końcu")
+    return text
 
 
 def _play(moves: list[str]) -> chess.Board:
@@ -79,10 +87,19 @@ class ServerConfig(_Section):
     port: Annotated[int, Field(ge=1, le=65535)]
 
 
-class EngineConfig(_Section):
-    path: Annotated[LocalPath, AfterValidator(_require_file)]
+class EngineProcessConfig(_Section):
+    """What one Stockfish process may use."""
+
     threads: PositiveInt
     hash_mb: PositiveInt
+
+
+class EngineConfig(_Section):
+    path: Annotated[LocalPath, AfterValidator(_require_file)]
+    # The process that analyses the position on display.
+    live: EngineProcessConfig
+    # The process behind every other analysis.
+    background: EngineProcessConfig
     build_depth: PositiveInt
     analysis_depth: AnalysisDepth
     analysis_lines: AnalysisLineCount
@@ -116,6 +133,32 @@ class RepertoireConfig(_Section):
         return self
 
 
+class CatalogConfig(_Section):
+    # The number of the user's move after which a main line shows the catalog position.
+    position_move: PositiveInt
+    # So many of the user's games in a variant add it to the repertoire.
+    min_own_games: PositiveInt
+
+
+class ClassificationConfig(_Section):
+    good_max_loss: Share
+    inaccuracy_max_loss: Share
+    mistake_max_loss: Share
+    material_loss_points: PositiveInt
+    miss_material_gain: PositiveInt
+    material_horizon_plies: PositiveInt
+    min_depth: PositiveInt
+    book_min_games: PositiveInt
+
+    @model_validator(mode="after")
+    def _loss_thresholds_are_ordered(self) -> "ClassificationConfig":
+        if not self.good_max_loss <= self.inaccuracy_max_loss <= self.mistake_max_loss:
+            raise ValueError(
+                "progi muszą spełniać good_max_loss <= inaccuracy_max_loss <= mistake_max_loss"
+            )
+        return self
+
+
 class Opening(_Section):
     # The id appears in URLs and data file names.
     id: Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]
@@ -138,14 +181,47 @@ class AssistantConfig(_Section):
     model: NonEmptyText
 
 
+class ChessComConfig(_Section):
+    # The name appears in the addresses that are asked.
+    username: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
+    # An HTTP header value.
+    user_agent: Annotated[NonEmptyText, AfterValidator(_require_header_text)]
+    poll_seconds: PositiveInt
+    idle_poll_seconds: PositiveInt
+    idle_after_minutes: PositiveInt
+
+
+class GamesConfig(_Section):
+    # Of the engine's analysis of every position of a collected game.
+    analysis_depth: PositiveInt
+
+
 class Config(_Section):
     server: ServerConfig
     data_dir: LocalPath
     engine: EngineConfig
     explorer: ExplorerConfig
     repertoire: RepertoireConfig
+    # After `repertoire`, whose line lengths bound it.
+    catalog: CatalogConfig
+    classification: ClassificationConfig
     openings: Annotated[list[Opening], Field(min_length=1)]
     assistant: AssistantConfig
+    chess_com: ChessComConfig
+    games: GamesConfig
+
+    @field_validator("catalog")
+    @classmethod
+    def _catalog_position_lies_on_the_main_lines(
+        cls, catalog: CatalogConfig, info: ValidationInfo
+    ) -> CatalogConfig:
+        # Absent when it is not valid itself.
+        lines: RepertoireConfig | None = info.data.get("repertoire")
+        if lines and not lines.min_move <= catalog.position_move <= lines.target_move:
+            raise ValueError(
+                "position_move musi być między repertoire.min_move a repertoire.target_move"
+            )
+        return catalog
 
     @field_validator("openings")
     @classmethod

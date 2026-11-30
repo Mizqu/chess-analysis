@@ -1,9 +1,11 @@
 """Opening statistics from the Lichess Opening Explorer, cached on disk.
 
-A cached position never goes to the network, so whatever was built from the cache
-works offline. Requests go out one at a time, `explorer.request_interval_seconds`
-apart. The token is sent in the request header and kept nowhere else: no cache
-entry, error message or log line contains it.
+The explorer has two databases: the games of players on Lichess, filtered as
+configured, and the games of masters. A cached position never goes to the network,
+so whatever was built from the cache works offline. Requests to both databases go
+out one at a time, `explorer.request_interval_seconds` apart. The token is sent in
+the request header and kept nowhere else: no cache entry, error message or log line
+contains it.
 """
 
 import hashlib
@@ -12,6 +14,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
@@ -24,10 +27,12 @@ from chess_analysis.json_files import write_json
 
 TOKEN_VARIABLE = "LICHESS_TOKEN"
 
-# The database of games played on Lichess.
-_DATABASE_PATH = "/lichess"
+_PLAYER_GAMES_PATH = "/lichess"
+_MASTER_GAMES_PATH = "/masters"
+# Only the counts are asked for, with no example games.
 # The API default of 12 moves leaves games out of the per-move counts.
-_MOVE_LIMIT = 250
+_PLAYER_COUNTS = {"moves": 250, "topGames": 0, "recentGames": 0}
+_MASTER_COUNTS = {"moves": 250, "topGames": 0}
 _TIMEOUT_SECONDS = 30
 # The wait that the explorer asks for after status 429.
 _RATE_LIMIT_PAUSE_SECONDS = 60
@@ -114,6 +119,17 @@ class _ReportedPosition(_GameCounts):
     moves: list[_ReportedMove]
 
 
+@dataclass(frozen=True)
+class _Database:
+    """One of the explorer's databases: its address and what every question to it says."""
+
+    url: str
+    parameters: dict[str, str | int]
+
+    def question(self, position: str) -> dict[str, str | int]:
+        return {**self.parameters, "fen": position}
+
+
 def _read_response(board: chess.Board, body: bytes) -> PositionStatistics:
     try:
         reported = _ReportedPosition.model_validate_json(body)
@@ -151,7 +167,7 @@ def _usable_token(token: str | None) -> str | None:
 
 
 class Explorer:
-    """Statistics of a position for the configured ratings and speeds.
+    """Statistics of a position, from the player games or from the master games.
 
     Safe to share between threads. `clock` and `sleep` measure and make the pauses
     between requests.
@@ -167,16 +183,18 @@ class Explorer:
         clock: Callable[[], float] = time.perf_counter,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._url = config.url.rstrip("/") + _DATABASE_PATH
-        self._filters = {
-            "variant": "standard",
-            # Sorted, so that the order in the configuration does not change the cache key.
-            "ratings": ",".join(str(rating) for rating in sorted(set(config.ratings))),
-            "speeds": ",".join(sorted(set(config.speeds))),
-            "moves": _MOVE_LIMIT,
-            "topGames": 0,
-            "recentGames": 0,
-        }
+        url = config.url.rstrip("/")
+        self._players = _Database(
+            url + _PLAYER_GAMES_PATH,
+            {
+                "variant": "standard",
+                # Sorted, so that the order in the configuration does not change the cache key.
+                "ratings": ",".join(str(rating) for rating in sorted(set(config.ratings))),
+                "speeds": ",".join(sorted(set(config.speeds))),
+                **_PLAYER_COUNTS,
+            },
+        )
+        self._masters = _Database(url + _MASTER_GAMES_PATH, _MASTER_COUNTS)
         self._interval = config.request_interval_seconds
         self._directory = data_dir / _CACHE_DIRECTORY
         self._token = _usable_token(token)
@@ -193,8 +211,30 @@ class Explorer:
         self._http.close()
 
     def cached(self, board: chess.Board) -> PositionStatistics | None:
-        """The statistics stored for the position, without asking the explorer."""
-        path = self._entry(board)
+        """The player games stored for the position, without asking the explorer."""
+        return self._stored(self._players, board)
+
+    def cached_master_statistics(self, board: chess.Board) -> PositionStatistics | None:
+        """The master games stored for the position, without asking the explorer."""
+        return self._stored(self._masters, board)
+
+    def statistics(self, board: chess.Board, *, refresh: bool = False) -> PositionStatistics:
+        """The player games of the position, from the cache or else from the explorer.
+
+        `refresh` asks the explorer even for a cached position and replaces the entry.
+        The call can block for the pauses between requests. Raises `ExplorerError`.
+        """
+        return self._statistics(self._players, board, refresh)
+
+    def master_statistics(self, board: chess.Board) -> PositionStatistics:
+        """The master games of the position, from the cache or else from the explorer.
+
+        The call can block for the pauses between requests. Raises `ExplorerError`.
+        """
+        return self._statistics(self._masters, board, refresh=False)
+
+    def _stored(self, database: _Database, board: chess.Board) -> PositionStatistics | None:
+        path = self._entry(database, board)
         try:
             with self._files:
                 text = path.read_text(encoding="utf-8")
@@ -208,34 +248,30 @@ class Explorer:
             _log.warning("Pominięto nieczytelny wpis cache explorera %s: %s", path, error)
             return None
 
-    def statistics(self, board: chess.Board, *, refresh: bool = False) -> PositionStatistics:
-        """The statistics of the position, from the cache or else from the explorer.
-
-        `refresh` asks the explorer even for a cached position and replaces the entry.
-        The call can block for the pauses between requests. Raises `ExplorerError`.
-        """
-        if not refresh and (found := self.cached(board)) is not None:
+    def _statistics(
+        self, database: _Database, board: chess.Board, refresh: bool
+    ) -> PositionStatistics:
+        if not refresh and (found := self._stored(database, board)) is not None:
             return found
         with self._network:
             # Another thread may have fetched the position while this one waited.
-            if not refresh and (found := self.cached(board)) is not None:
+            if not refresh and (found := self._stored(database, board)) is not None:
                 return found
-            statistics = self._fetch(board)
-            self._store(board, statistics)
+            statistics = self._fetch(database, board)
+            self._store(database, board, statistics)
             return statistics
 
-    def _parameters(self, position: str) -> dict[str, str | int]:
-        return {**self._filters, "fen": position}
-
-    def _entry(self, board: chess.Board) -> Path:
+    def _entry(self, database: _Database, board: chess.Board) -> Path:
         # The first four FEN fields: move counters do not change the statistics, so
         # transpositions share an entry. The address and the filters are part of the
         # key, so a changed configuration never reads old entries.
-        query = {"url": self._url, "params": self._parameters(board.epd())}
+        query = {"url": database.url, "params": database.question(board.epd())}
         key = hashlib.sha256(json.dumps(query, sort_keys=True).encode()).hexdigest()
         return self._directory / f"{key}.json"
 
-    def _store(self, board: chess.Board, statistics: PositionStatistics) -> None:
+    def _store(
+        self, database: _Database, board: chess.Board, statistics: PositionStatistics
+    ) -> None:
         entry = {
             "schema_version": _CACHE_SCHEMA_VERSION,
             "position": board.epd(),
@@ -243,22 +279,22 @@ class Explorer:
         }
         try:
             with self._files:
-                write_json(self._entry(board), entry)
+                write_json(self._entry(database, board), entry)
         except OSError as error:
             raise ExplorerError(
                 f"Nie można zapisać cache explorera w {self._directory}: {error}"
             ) from error
 
-    def _fetch(self, board: chess.Board) -> PositionStatistics:
+    def _fetch(self, database: _Database, board: chess.Board) -> PositionStatistics:
         if self._token is None:
             raise ExplorerUnauthorized(
                 f"Brak poprawnego tokenu Lichess: ustaw zmienną środowiskową {TOKEN_VARIABLE} "
                 "i uruchom aplikację ponownie."
             )
-        response = self._send(board)
+        response = self._send(database, board)
         if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
             self._next_request_at = self._clock() + max(_RATE_LIMIT_PAUSE_SECONDS, self._interval)
-            response = self._send(board)
+            response = self._send(database, board)
         if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
             raise ExplorerRateLimited(
                 f"Limit zapytań Lichess (429) także po {_RATE_LIMIT_PAUSE_SECONDS} s przerwy. "
@@ -273,15 +309,15 @@ class Explorer:
             raise ExplorerError(f"Explorer Lichess odpowiedział statusem {response.status_code}.")
         return _read_response(board, response.content)
 
-    def _send(self, board: chess.Board) -> httpx.Response:
+    def _send(self, database: _Database, board: chess.Board) -> httpx.Response:
         """Send one request, no sooner than the pause after the previous one allows."""
         while (wait := self._next_request_at - self._clock()) > 0:
             self._sleep(wait)
         # The causes are suppressed: they carry the request with its token.
         try:
             return self._http.get(
-                self._url,
-                params=self._parameters(board.fen()),
+                database.url,
+                params=database.question(board.fen()),
                 headers={"Authorization": f"Bearer {self._token}"},
             )
         except httpx.TransportError as error:

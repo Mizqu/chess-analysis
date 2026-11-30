@@ -1,0 +1,170 @@
+/* The checkpoint of a board and the saved lines, in their card. Colours are
+   variables of theme.css. */
+
+.saved-lines {
+    flex: none;
+}
+
+.checkpoint p:empty {
+    display: none;
+}
+
+.checkpoint-status {
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The dot of a running recording. */
+.checkpoint-status.recording::before {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--text-error);
+    content: "";
+}
+
+.saved-line-disclosure {
+    margin-top: 6px;
+    border-top: 1px solid var(--separator);
+}
+
+.saved-line-disclosure summary {
+    margin-top: 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+/* A list of its own height, so that many lines do not push the moves below away. */
+.saved-line-list {
+    max-height: clamp(7rem, 18vh, 15rem);
+    overflow-y: auto;
+}
+
+/* Beside the board of an exercise there is nothing below to keep in view. */
+.practice-layout .saved-line-list {
+    max-height: 50vh;
+}
+
+/* Beside the study board in a low window the card is lower, so that the moves below
+   stay in view: the checkpoint stands beside the heading, and the list is lower. */
+@media (height < 900px) {
+    #saved-lines h2 {
+        float: left;
+        margin: 0 0.75rem 0 0;
+        line-height: 30px;
+    }
+
+    #saved-lines .checkpoint .actions {
+        justify-content: flex-end;
+    }
+
+    #saved-lines .checkpoint > p {
+        clear: left;
+    }
+
+    #saved-lines .saved-line-list {
+        max-height: 7rem;
+    }
+
+    /* What a recording says, and a "Mój ruch" that says more than the recommended
+       move, take room of their own. */
+    #saved-lines:has(.checkpoint-status:not(:empty)) .saved-line-list,
+    #saved-lines:has(~ #own-move [data-content] > :nth-child(3)) .saved-line-list {
+        max-height: 3.5rem;
+    }
+}
+
+.saved-line {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--separator);
+}
+
+.saved-line:last-child {
+    border-bottom: 0;
+}
+
+.saved-line-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.saved-line button.star {
+    flex: none;
+    padding: 0 0.35rem;
+    border-color: transparent;
+    background: transparent;
+    font-size: 18px;
+    line-height: 1.35;
+}
+
+.saved-line button.star[aria-pressed="true"] {
+    color: var(--brass-dark);
+}
+
+.saved-line button.saved-line-open {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 0;
+    flex-direction: column;
+    padding: 2px 6px;
+    border-color: transparent;
+    background: transparent;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+.saved-line-moves {
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 450;
+}
+
+.saved-line > .saved-line-note,
+.saved-line > .actions,
+.saved-line > .saved-line-form,
+.saved-line > .error {
+    margin: 3px 0 0 2rem;
+}
+
+.saved-line-note {
+    font-size: 12.5px;
+}
+
+.saved-line .actions {
+    font-size: 12.5px;
+}
+
+.saved-line .actions button {
+    padding: 0.1rem 0.5rem;
+    font-size: 12px;
+}
+
+.saved-line-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.saved-line-form label {
+    display: flex;
+    flex-direction: column;
+    font-size: 12.5px;
+}
+
+.saved-line-form input,
+.saved-line-form textarea {
+    width: 100%;
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--control-line);
+    border-radius: 7px;
+    background: var(--field);
+    color: inherit;
+    font-size: 13px;
+}
+
+.saved-line-form textarea {
+    resize: vertical;
+}
