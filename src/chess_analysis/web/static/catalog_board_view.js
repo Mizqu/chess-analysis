@@ -14,13 +14,16 @@ import {createSavedLines} from "./saved_lines.js"
 
 // Fills the `root` of the view. `settings` are those of engine_settings.js,
 // `categories` is a memory of move_categories.js, `lineStore` the store of the saved
-// lines, and `onClose()` is asked to leave the view.
-export function createCatalogBoard(root, {settings, categories, lineStore, onClose}) {
+// lines, `positionGames(section)` makes a card of position_games.js, and `onClose()`
+// is asked to leave the view.
+export function createCatalogBoard(
+    root, {settings, categories, lineStore, positionGames, onClose}) {
     const part = (name) => root.querySelector(`[data-${name}]`)
     const title = part("title")
     const line = part("line")
     const problem = part("problem")
     const description = part("description")
+    const games = positionGames(part("position-games"))
     // Made when the view is first shown: a hidden board has no size.
     let board = null
     let marks = null
@@ -80,6 +83,7 @@ export function createCatalogBoard(root, {settings, categories, lineStore, onClo
         const {opening, repertoire, variant, place} = shown
         const {fen} = navigation.currentPosition(place)
         board.show(opening.color, fen, navigation.pathOf(place))
+        games.show({fen, color: opening.color})
         positions.show(fen)
         const {legalMoves, failure} = positions.get(fen)
         problem.hidden = failure === null
@@ -174,6 +178,7 @@ export function createCatalogBoard(root, {settings, categories, lineStore, onClo
             savedLines.end()
             shown = null
             board?.conceal()
+            games.conceal()
         },
 
         // Moves along the line as the control `name` does, "back" or "forward".

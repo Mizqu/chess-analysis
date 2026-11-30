@@ -90,17 +90,21 @@
     margin-left: 0;
 }
 
-[data-section="games"] .badge.won {
+/* The results of games, also on the cards of the games of a position. */
+[data-section="games"] .badge.won,
+.position-games .badge.won {
     background: var(--badge-positive-background);
     color: var(--badge-positive-text);
 }
 
-[data-section="games"] .badge.drawn {
+[data-section="games"] .badge.drawn,
+.position-games .badge.drawn {
     background: var(--ivory-shade);
     color: var(--ink);
 }
 
-[data-section="games"] .badge.lost {
+[data-section="games"] .badge.lost,
+.position-games .badge.lost {
     background: var(--ivory-shade);
     color: var(--text-error);
 }

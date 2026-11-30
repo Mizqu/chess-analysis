@@ -63,6 +63,9 @@ def test_openings_are_listed_in_configuration_order(client):
         ("/static/move_categories.css", "text/css"),
         ("/static/catalog.css", "text/css"),
         ("/static/catalog_view.js", "text/javascript"),
+        ("/static/position_games.js", "text/javascript"),
+        ("/static/position_search_settings.js", "text/javascript"),
+        ("/static/position_games.css", "text/css"),
         ("/static/icons/crossed-eye.svg", "image/svg+xml"),
         ("/static/icons/thumbs-up.svg", "image/svg+xml"),
         ("/static/vendor/cm-chessboard/src/Chessboard.js", "text/javascript"),
@@ -106,6 +109,29 @@ def test_every_file_of_the_page_is_served_by_the_application(client):
         # No resource comes from the network.
         assert address.startswith("/static/")
         assert client.get(address).status_code == 200, address
+
+
+def test_every_module_that_the_page_imports_is_served_by_the_application(client):
+    waiting = [address for address in _addresses_of_page(client) if address.endswith(".js")]
+    loaded = set()
+    while waiting:
+        address = waiting.pop()
+        if address in loaded:
+            continue
+        loaded.add(address)
+        response = client.get(address)
+        assert response.status_code == 200, address
+        assert response.headers["content-type"].startswith("text/javascript"), address
+        # The static imports and re-exports of an ES module, as far as they are relative.
+        for imported in re.findall(
+            r"""^(?:import|export)\b[^"']*?\bfrom\s+["'](\.[^"']+)["']""",
+            response.text,
+            re.MULTILINE,
+        ):
+            waiting.append(normpath(join(address.rpartition("/")[0], imported)))
+
+    assert "/static/position_games.js" in loaded
+    assert "/static/position_search_settings.js" in loaded
 
 
 def test_every_file_of_the_style_sheets_is_served_by_the_application(client):

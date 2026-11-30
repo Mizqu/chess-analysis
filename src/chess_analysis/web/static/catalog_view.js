@@ -10,9 +10,10 @@ import {formatGameCount} from "./formatting.js"
 import {formatBuildProgress} from "./opening_list.js"
 import {button, element} from "./rendering.js"
 
-// `settings`, `categories` and `lineStore` are those of the boards of the page, and
-// `onBuild(openingId)` starts a build of an opening's repertoire.
-export function createCatalogView(section, {settings, categories, lineStore, onBuild}) {
+// `settings`, `categories`, `lineStore` and `positionGames` are those of the boards
+// of the page, and `onBuild(openingId)` starts a build of an opening's repertoire.
+export function createCatalogView(
+    section, {settings, categories, lineStore, positionGames, onBuild}) {
     const part = (name) => section.querySelector(`[data-${name}]`)
     const list = part("list")
     const openingChoice = part("openings")
@@ -49,7 +50,7 @@ export function createCatalogView(section, {settings, categories, lineStore, onB
     let left = null
 
     const board = createCatalogBoard(boardRoot,
-        {settings, categories, lineStore, onClose: closeBoard})
+        {settings, categories, lineStore, positionGames, onClose: closeBoard})
     const runs = createDescriptionRuns({
         onChange: draw,
         onAnswered: async (openingId) => {

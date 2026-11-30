@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/static/move_categories.css">
     <link rel="stylesheet" href="/static/saved_lines.css">
     <link rel="stylesheet" href="/static/catalog.css">
+    <link rel="stylesheet" href="/static/position_games.css">
 </head>
 <body>
     <!-- Shared drawings: the grain of the squares and the icons. Not hidden with
@@ -110,6 +111,7 @@
                 </div>
                 <div class="side-panel wood">
                     <section id="analysis" class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section id="position-games-study" class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                     <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
                         <h2 id="saved-lines-title">Zapisane linie</h2>
                     </section>
@@ -179,6 +181,7 @@
                         </div>
                     </section>
                     <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section data-position-games class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                     <section data-saved-lines class="card saved-lines" aria-labelledby="practice-lines-title">
                         <h2 id="practice-lines-title">Zapisane linie</h2>
                     </section>
@@ -337,6 +340,7 @@
                 </div>
                 <div class="side-panel wood">
                     <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section data-position-games class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                     <section class="card record-card" data-record aria-labelledby="game-moves-title" hidden>
                         <h2 id="game-moves-title">Ruchy partii <span class="muted">Twoje są wyróżnione</span></h2>
                         <div class="tab-panel game-moves">
@@ -397,6 +401,7 @@
                         </div>
                     </section>
                     <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section data-position-games class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                     <section data-record class="card record-card" aria-label="Ruchy">
                         <div data-moves class="tab-panel catalog-moves-list"></div>
                     </section>
@@ -428,6 +433,23 @@
             <span class="muted" data-analysis-status role="status"></span>
         </p>
         <ol class="analysis-lines" data-analysis-lines title="Oceny z punktu widzenia białych"></ol>
+    </template>
+    <!-- The content of every card of the games of a position, see position_games.js. -->
+    <template id="position-games">
+        <h2><button type="button" data-toggle>Twoje partie z tej pozycji</button></h2>
+        <p class="position-games-summary muted" data-summary title="Bilans: wygrane-remisy-porażki"></p>
+        <div data-body>
+            <div class="position-games-settings">
+                <label>Dni wstecz <input type="number" name="days" min="1" max="90" disabled></label>
+                <label>Do ruchu <input type="number" name="max_move" min="1" max="20" disabled></label>
+            </div>
+            <p class="error" data-settings-problem role="alert" hidden></p>
+            <div class="position-games-results">
+                <p class="notice" data-missing hidden></p>
+                <p class="muted" data-message role="status"></p>
+                <ol data-list aria-label="Partie od najnowszej" hidden></ol>
+            </div>
+        </div>
     </template>
     <!-- The legend of the move categories, see move_categories.js. -->
     <template id="category-legend">
