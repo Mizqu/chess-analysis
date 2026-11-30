@@ -230,7 +230,8 @@ def _is_sacrifice(board: chess.Board, move: chess.Move, points: int) -> bool:
 
     The opponent has to win at least `points` more on the square of the piece than
     `move` takes. The piece is the one that moves, or one that the opponent could not
-    win that much with before its last move, so that a piece counts only once.
+    win that much with before its last move, so that a piece counts only once. A
+    piece that `move` promotes to is not given up by it.
     """
     side = board.turn
     taken = _captured_value(board, move)
@@ -244,6 +245,8 @@ def _is_sacrifice(board: chess.Board, move: chess.Move, points: int) -> bool:
         previous.pop()
     for piece in _SACRIFICEABLE:
         for square in position.pieces(piece, side):
+            if move.promotion and square == move.to_square:
+                continue
             if _exchange_gain(position, square) - taken < points:
                 continue
             if square == move.to_square or (
