@@ -28,6 +28,7 @@ from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.live_analysis import LiveAnalysis
 from chess_analysis.live_classification import LiveClassification
 from chess_analysis.opening_book import OpeningBook
+from chess_analysis.position_search import PositionSearch
 from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
@@ -44,6 +45,7 @@ from chess_analysis.web.games import games_router
 from chess_analysis.web.local_only import LocalOnlyMiddleware
 from chess_analysis.web.openings import openings_router
 from chess_analysis.web.pgn import pgn_router
+from chess_analysis.web.position_games import position_games_router
 from chess_analysis.web.positions import positions_router
 from chess_analysis.web.practice import practice_router
 from chess_analysis.web.saved_lines import saved_lines_router
@@ -151,6 +153,7 @@ def create_app(
             days=config.position_search.days, max_move=config.position_search.max_move
         ),
     )
+    position_search = PositionSearch(games, settings, now=lambda: datetime.now(UTC))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -189,6 +192,7 @@ def create_app(
     app.include_router(positions_router(explorer))
     app.include_router(saved_lines_router(config.openings, repertoires, saved_lines))
     app.include_router(settings_router(settings))
+    app.include_router(position_games_router(position_search))
     app.include_router(
         analysis_router(live_analysis, live_classification, config.engine)
     )
