@@ -49,7 +49,8 @@ catalog:
   min_own_games: 3
 
 classification:
-  # Największa strata (0-1) ruchu dobrego, niedokładności i błędu.
+  # Największa strata (0-1) ruchu bardzo dobrego, dobrego, niedokładności i błędu.
+  excellent_max_loss: 0.02
   good_max_loss: 0.05
   inaccuracy_max_loss: 0.10
   mistake_max_loss: 0.20
@@ -58,6 +59,13 @@ classification:
   material_horizon_plies: 6
   min_depth: 14
   book_min_games: 20
+  # Wspaniały: o tyle (0-1) najlepszy ruch przewyższa drugi.
+  great_min_gap: 0.10
+  # Genialny: ofiara co najmniej tylu pionów, po której oczekiwany wynik (0-1) wynosi
+  # co najmniej brilliant_min_result, a alternatywy mniej niż brilliant_max_alternative.
+  brilliant_min_sacrifice: 2
+  brilliant_min_result: 0.50
+  brilliant_max_alternative: 0.90
 
 openings:
   - id: english

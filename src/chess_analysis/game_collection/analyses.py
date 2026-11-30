@@ -45,6 +45,9 @@ class GameAnalysis(_Record):
     state: FinishedState
     # Of the engine; null unless the state is "ready".
     depth: int | None = None
+    # The version of the rules that gave the categories of the moves. An analysis
+    # stored without one was made by the first rules.
+    categories_version: int = 1
     # The moves of the game in order; empty unless the state is "ready".
     moves: tuple[AnalysedMove, ...] = ()
     # One more than the moves: from the initial position to the last one.
