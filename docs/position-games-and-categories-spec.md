@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 ---
 
 # Partie z tą pozycją, czat w katalogu i nowe kategorie ruchów: specyfikacja
@@ -45,7 +45,7 @@ Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.
 - Kolejność: od najnowszej. Wynik ma bilans wygrane-remisy-porażki zwróconych partii.
 - Pozycja początkowa nie jest przeszukiwana (pasuje do każdej partii).
 - Pozycja, której półruch jest większy niż `2N`, jest poza zakresem i nie jest przeszukiwana.
-- Wynik podaje miesiące zasięgu, które nie są jeszcze kompletne (4.4).
+- Wynik podaje brakujące miesiące zasięgu: te przed bieżącym, które nie są jeszcze kompletne (4.4).
 - Wyszukiwanie czyta tylko zebrane partie; nie pyta sieci ani silnika.
 
 ### 4.2 Karta "Twoje partie z tej pozycji"
@@ -77,6 +77,7 @@ Zmienia spec partii 4.8.
 - Partie ze starszych miesięcy trafiają do kolejki analizy jak inne i nie skracają odstępu sprawdzania.
 - Zmniejszenie zasięgu niczego nie usuwa.
 - Sprawdzanie bieżącego miesiąca działa jak dotąd.
+- Bieżący miesiąc, który przed swoim końcem nie może być kompletny, nie jest brakującym miesiącem: wynik wyszukiwania (4.1) i narzędzia (4.6) go nie wymienia, a karta nie zgłasza go jako braku. Poprzedni miesiąc, dopóki nie jest kompletny (także przed upływem 24 h od końca), jest wymieniany.
 
 ### 4.5 Skok do partii i powrót
 

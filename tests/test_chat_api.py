@@ -952,7 +952,11 @@ def test_both_chats_search_the_range_of_the_page_and_name_its_missing_months(
 ):
     turn = [init(), FIND_GAMES, *answer("Tak.")[1:]]
     claude = ClaudeSubstitute(turn, turn)
-    client = start(claude)
+    chess_com = ChessComSubstitute()
+    # A past month of the range that chess.com does not give, so it stays missing.
+    lacking = f"{datetime.now(UTC) - timedelta(days=45):%Y-%m}"
+    chess_com.month_replies[lacking] = httpx.Response(500)
+    client = start(claude, chess_com_transport=httpx.MockTransport(chess_com))
     chosen = {"days": 90, "max_move": 12}
     assert client.put("/api/settings/position-search", json=chosen).status_code == 200
 
@@ -968,8 +972,7 @@ def test_both_chats_search_the_range_of_the_page_and_name_its_missing_months(
     ask_about(client, 2, fen=CARO_KANN)
 
     missing = page_names_missing()
-    # The current month cannot be complete.
-    assert missing
+    assert lacking in missing
     repertoire_chat, game_chat = claude.clients
     for client_of_claude in (repertoire_chat, game_chat):
         told = found_games(client_of_claude)

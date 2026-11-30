@@ -3,7 +3,7 @@
 A position is the first four fields of a FEN, a capture in passing counting only
 while it is legal, so the order of the moves does not matter. The search reads the
 collected games alone: it asks neither the network nor the engine. It names the
-months of its range that may still lack games.
+months of its range before the current one that may still lack games.
 
 The moves of a collected game never change, so its positions are worked out once,
 when a search first meets it, and are kept in memory. The games themselves are read
@@ -13,7 +13,7 @@ anew for every search, so that it knows the new ones and the finished analyses.
 import threading
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import chess
@@ -89,7 +89,8 @@ class SearchResult:
     # The range of the search, as the user chose it.
     days: int
     max_move: int
-    # The months of the range, "YYYY-MM", that may still lack games.
+    # The months of the range before the current one, "YYYY-MM", that may still lack
+    # games.
     missing_months: tuple[str, ...]
     # How the found games ended.
     record: Record
@@ -146,7 +147,10 @@ class PositionSearch:
         since = now - timedelta(days=chosen.days)
         # Before the games are read, so that no month whose games the search missed,
         # because it was completed meanwhile, counts as complete.
-        missing = tuple(str(month) for month in self._incomplete_months(since, now))
+        incomplete = self._incomplete_months(since, now)
+        # The current month cannot be complete before it ends, so it is not named.
+        current = Month.of(now.astimezone(UTC))
+        missing = tuple(str(month) for month in incomplete if month != current)
         state: SearchState = "searched"
         matches: tuple[Match, ...] = ()
         if _position(board) == _INITIAL_POSITION:
