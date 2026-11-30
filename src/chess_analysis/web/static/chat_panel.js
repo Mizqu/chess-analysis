@@ -9,14 +9,19 @@ import {button, element} from "./rendering.js"
 const FOLLOW_PIXELS = 40
 
 // `context()` tells what the user looks at, as the fields of a question besides its
-// message: `{fen, opening_id, variant_id}` beside a repertoire and `{fen, game_id}`
-// beside a game, or null while no position is shown. `onLine(asked, line)` receives
-// a line as Claude shows it, and `onShowLine(asked, line)` one that the user asks to
-// see again; `asked` is what `context` told when the question was asked.
+// message: `{fen, opening_id, variant_id}` beside a repertoire, the same with
+// `catalog: true` beside the catalog's board and `{fen, game_id}` beside a game, or
+// null while no position is shown. `onLine(asked, line)` receives a line as Claude
+// shows it, and `onShowLine(asked, line)` one that the user asks to see, which may
+// reject with why it cannot be shown; `asked` is what `context` told when the
+// question was asked. `conversation` holds the parameters that name the panel's
+// conversation to the server when the user ends it; a panel beside games or beside a
+// repertoire has none of its own.
 //
 // A panel beside games holds the conversation of one game, as the server does: it
 // shows beside that game only, and a question about another one replaces it.
-export function createChatPanel(section, {context, onLine, onShowLine}) {
+export function createChatPanel(
+    section, {context, onLine, onShowLine, conversation = {}}) {
     const messages = section.querySelector("[data-messages]")
     const form = section.querySelector("form")
     const input = form.querySelector("[name=message]")
@@ -53,9 +58,22 @@ export function createChatPanel(section, {context, onLine, onShowLine}) {
         messages.hidden = false
     }
 
+    // Says below the conversation what could not be done.
+    function report(text) {
+        const failure = element("li", "error", text)
+        failure.setAttribute("role", "alert")
+        grow(() => messages.append(failure))
+    }
+
     function lineButton(asked, line) {
         const moves = formatLine(line.fen, line.moves.map((move) => move.san))
-        const show = button("claude-line", "", () => onShowLine(asked, line))
+        const show = button("claude-line", "", async () => {
+            try {
+                await onShowLine(asked, line)
+            } catch (error) {
+                report(`Nie udało się pokazać linii: ${error.message}`)
+            }
+        })
         show.title = "Pokaż linię na szachownicy"
         show.append(element("strong", "", line.caption), element("span", "", moves))
         return show
@@ -139,17 +157,13 @@ export function createChatPanel(section, {context, onLine, onShowLine}) {
         restarting = true
         clear()
         update()
-        const conversation = game === null
-            ? "/api/chat"
-            : `/api/chat?${new URLSearchParams({game_id: game})}`
+        const query = String(new URLSearchParams(
+            game === null ? conversation : {game_id: game}))
         try {
             // A question sent before this answer would be stopped by it.
-            await send(conversation, {method: "DELETE"})
+            await send(query === "" ? "/api/chat" : `/api/chat?${query}`, {method: "DELETE"})
         } catch (error) {
-            const failure = element("li", "error",
-                `Nie udało się rozpocząć nowej rozmowy: ${error.message}`)
-            failure.setAttribute("role", "alert")
-            messages.append(failure)
+            report(`Nie udało się rozpocząć nowej rozmowy: ${error.message}`)
         } finally {
             restarting = false
             update()

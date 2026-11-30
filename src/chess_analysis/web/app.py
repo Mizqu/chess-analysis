@@ -156,6 +156,16 @@ def create_app(
         keep_conversation=True,
         position_search=position_search,
     )
+    # Apart from both, and with no reviewed game to tell of.
+    catalog_chat = Assistant(
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
+        offers_game_context=False,
+    )
     # Apart from the chat, so that an explanation depends on its variant alone.
     explainer = Assistant(
         config, engine, explorer, create_client=claude_client, keep_conversation=False
@@ -185,6 +195,7 @@ def create_app(
             try:
                 await chat.close()
                 await game_chat.close()
+                await catalog_chat.close()
                 await explainer.close()
                 await describer.close()
             finally:
@@ -216,7 +227,17 @@ def create_app(
         analysis_router(live_analysis, live_classification, config.engine)
     )
     app.include_router(
-        chat_router(chat, game_chat, config.openings, repertoires, games, game_analyses)
+        chat_router(
+            chat,
+            game_chat,
+            catalog_chat,
+            config.openings,
+            repertoires,
+            games,
+            game_analyses,
+            descriptions,
+            config.catalog.position_move,
+        )
     )
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)

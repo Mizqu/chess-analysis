@@ -39,6 +39,8 @@ COMMON_TOOLS = [
 ]
 # Of the chats: exactly these (position games specification 4.6).
 ALLOWED_TOOLS = [*COMMON_TOOLS, "mcp__chess__find_position_games"]
+# Of the catalog's chat, which has no game to tell of (position games specification 4.7).
+CATALOG_TOOLS = [tool for tool in ALLOWED_TOOLS if tool != "mcp__chess__get_game_context"]
 # Of the explanation of a plan and of a catalog description.
 EXPLANATION_TOOLS = COMMON_TOOLS
 DESCRIPTION_TOOLS = [*COMMON_TOOLS, "mcp__chess__record_catalog_description"]
@@ -49,6 +51,17 @@ SESSIONS = {
         "/api/chat",
         {"message": "?", "fen": START, "game_id": archive_game(1)["uuid"]},
         ALLOWED_TOOLS,
+    ),
+    "catalog chat": (
+        "/api/chat",
+        {
+            "message": "?",
+            "fen": START,
+            "opening_id": "caro-kann",
+            "variant_id": "advance",
+            "catalog": True,
+        },
+        CATALOG_TOOLS,
     ),
     "explanation": (
         "/api/openings/caro-kann/variants/advance/explanation",
@@ -158,7 +171,7 @@ def test_each_kind_of_session_has_exactly_its_tools(start, stored, session):
     assert made.options.permission_mode == "dontAsk"
     assert served(made.options) == tools
     # The instructions name the search of the games where, and only where, it exists.
-    searches = tools == ALLOWED_TOOLS
+    searches = "mcp__chess__find_position_games" in tools
     assert ("find_position_games" in made.options.system_prompt) == searches
     # The instructions say how to get the next page of the games (4.6).
     for name in ("has_next_page", "page"):
