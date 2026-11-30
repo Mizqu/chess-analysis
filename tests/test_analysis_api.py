@@ -267,12 +267,15 @@ def test_a_finished_position_gives_its_result_and_no_analysis(client, processes,
     board = chess.Board()
     for uci in moves.split(","):
         board.push_uci(uci)
-    last = board.peek().uci()
+    before = board.copy()
+    last = before.pop()
+    # Not the move that was made: the engine's own move would be searched with two lines.
+    best = next(move for move in before.legal_moves if move != last)
 
     with live(client, fen=None, moves=moves) as response:
         stream = events(response)
         # Only the position before the last move is searched.
-        answer_the_position_before(processes, last)
+        answer_the_position_before(processes, best.uci())
         sent = results_and_end(stream)
 
     assert sent == [("done", {"fen": board.fen(), "reason": "game_over", "result": result})]

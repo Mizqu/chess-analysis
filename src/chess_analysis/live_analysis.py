@@ -9,13 +9,17 @@ is stored on disk.
 A request can ask for what comparing the position with the one before its last move
 takes. That earlier position is then analysed first, as deep as asked, unless such
 a result of it is remembered, and the shown position is searched at least as deep.
+The comparison may also turn out to need the earlier position with two lines
+(position games specification 4.8.4). The search of the shown position then stops
+for that analysis and starts again after it, unless it has reached its depth.
 """
 
+import contextlib
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, Protocol
 
 import chess
 import chess.engine
@@ -37,6 +41,8 @@ _log = logging.getLogger(__name__)
 
 _THREAD_NAME = "live-analysis"
 _THREAD_END_TIMEOUT_SECONDS = 5
+# Of the analysis that tells how much better the best move is than the second one.
+_SECOND_LINES = 2
 
 # Why a search is over: it reached its depth, no move is legal in its position, a
 # later request took its place, its reader left, or the engine failed.
@@ -61,6 +67,9 @@ class LiveState:
     # Of the position before the last move, once there is one as deep as the
     # comparison asks for.
     previous: DepthAnalysis | None = None
+    # Of the position before the last move with at least two lines, once there is
+    # one as deep as the comparison asks for.
+    previous_two_lines: DepthAnalysis | None = None
     # Of the position two moves back, when a result that deep was remembered at the
     # time of the request.
     two_back: DepthAnalysis | None = None
@@ -72,6 +81,26 @@ class LiveState:
     error: str | None = None
     # A later request came, whether or not the search was over by then.
     overtaken: bool = False
+
+
+class Comparison(Protocol):
+    """What comparing the position of a search with the one before its last move
+    takes. Safe to share between threads.
+    """
+
+    # How deep the position and the one before it are analysed.
+    depth: int
+
+    def needs_second_line(self, state: LiveState) -> bool | None:
+        """Whether the comparison needs the earlier position with two lines too, as
+        far as `state` of the search tells. None while that also depends on something
+        that `subscribe` tells of.
+        """
+
+    def subscribe(self, listener: Callable[[], None]) -> None:
+        """Call `listener`, from any thread, when `needs_second_line` may answer
+        otherwise although the state is the same.
+        """
 
 
 class LiveSearch:
@@ -86,7 +115,7 @@ class LiveSearch:
         board: chess.Board,
         lines: int,
         depth: int | None,
-        comparison_depth: int | None,
+        comparison: Comparison | None,
         state: LiveState,
         notify: Callable[[], None],
     ) -> None:
@@ -95,14 +124,22 @@ class LiveSearch:
         self.lines = lines
         # None searches until the search is stopped.
         self.depth = depth
-        # How deep the position and the one before it are analysed to be compared;
-        # None when they are not.
-        self.comparison_depth = comparison_depth
+        # None when the position is not compared with the one before its last move.
+        self.comparison = comparison
         # Stops the engine's search of this request, once it is over.
         self.abandonment = Abandonment()
+        # Set when the comparison may have learnt whether it needs the second line.
+        self.reconsidered = threading.Event()
         self._notify = notify
         self._lock = threading.Lock()
         self._state = state
+        # Whether the position before the last move has been searched with two lines.
+        self._second_line_searched = False
+        # Stops the engine's search of the shown position, while one runs.
+        self._pause: Callable[[], None] | None = None
+        # The ending, with the result of the game, that the search has when a later
+        # request takes its place after the shown position needs no further search.
+        self._reached: tuple[Ending, str | None] | None = None
 
     def state(self) -> LiveState:
         with self._lock:
@@ -129,17 +166,75 @@ class LiveSearch:
 
     def compare_with(self, previous: DepthAnalysis) -> None:
         """Take the analysis of the position before the last move."""
+        self._take(previous=previous)
+
+    def compare_with_two_lines(self, previous: DepthAnalysis) -> None:
+        """Take the analysis with two lines of the position before the last move."""
+        self._take(previous_two_lines=previous)
+
+    def second_line_wanted(self) -> bool | None:
+        """Whether the position before the last move is to be searched with two lines
+        now; None while the comparison cannot tell yet.
+        """
+        state = self.state()
+        if (
+            self.comparison is None
+            or self._second_line_searched
+            or state.ending is not None
+            or state.previous_two_lines is not None
+        ):
+            return False
+        return self.comparison.needs_second_line(state)
+
+    def start_second_line(self) -> None:
+        """The search with two lines begins; it is not repeated, whatever it finds."""
+        self._second_line_searched = True
+
+    @contextlib.contextmanager
+    def pausing(self, stop: Callable[[], None]) -> Iterator[None]:
+        """Call `stop`, which ends the search of the shown position, when the second
+        line is wanted inside the block.
+        """
         with self._lock:
-            if self._state.ending is not None:
-                return
-            self._state = replace(self._state, previous=previous)
-        self._notify()
+            self._pause = stop
+        try:
+            self.pause_if_second_line_wanted()
+            yield
+        finally:
+            with self._lock:
+                self._pause = None
+
+    def pause_if_second_line_wanted(self) -> None:
+        if self.second_line_wanted():
+            with self._lock:
+                stop = self._pause
+            if stop is not None:
+                stop()
+
+    def reconsider(self) -> None:
+        """The comparison may now tell whether it needs the second line."""
+        self.pause_if_second_line_wanted()
+        self.reconsidered.set()
+
+    def wait_to_be_reconsidered(self) -> None:
+        """Return after `reconsider`, and once the search is over."""
+        with self.abandonment.stopping(self.reconsidered.set):
+            self.reconsidered.wait()
+
+    def reach(self, ending: Ending, result: str | None = None) -> None:
+        """The shown position needs no further search: the search keeps `ending` and
+        `result` also when a later request comes before it is over.
+        """
+        with self._lock:
+            self._reached = ending, result
 
     def overtake(self) -> None:
         """A later request takes the place of this one, which ends it if it still runs."""
         with self._lock:
-            ending = self._state.ending or "superseded"
-            self._state = replace(self._state, ending=ending, overtaken=True)
+            if self._state.ending is None:
+                ending, result = self._reached or ("superseded", None)
+                self._state = replace(self._state, ending=ending, result=result)
+            self._state = replace(self._state, overtaken=True)
         self.abandonment.abandon()
         self._notify()
 
@@ -150,6 +245,13 @@ class LiveSearch:
                 return
             self._state = replace(self._state, ending=ending, result=result, error=error)
         self.abandonment.abandon()
+        self._notify()
+
+    def _take(self, **found: DepthAnalysis) -> None:
+        with self._lock:
+            if self._state.ending is not None:
+                return
+            self._state = replace(self._state, **found)
         self._notify()
 
 
@@ -180,20 +282,21 @@ class LiveAnalysis:
         lines: int,
         depth: int | None,
         notify: Callable[[], None],
-        comparison_depth: int | None = None,
+        comparison: Comparison | None = None,
     ) -> LiveSearch:
         """Analyse `board` in place of whatever is analysed now.
 
         `board` carries the moves that led to it, so that the engine sees
         repetitions. The search ends at `depth`, or only when it is stopped.
 
-        With `comparison_depth`, and a board that a move led to, the search also
-        gives the analysis of the position before that move, that deep, and goes at
-        least that deep itself, also beyond `depth`, without showing those results.
+        With `comparison`, and a board that a move led to, the search also gives the
+        analysis of the position before that move, as deep as the comparison asks,
+        and with two lines when it turns out to need them. It goes at least that deep
+        itself, also beyond `depth`, without showing those results.
         """
         require_possible(board)
         count = min(lines, board.legal_moves.count())
-        compared = comparison_depth if board.move_stack else None
+        compared = comparison if board.move_stack else None
         with self._changed:
             earlier = self._current
             remembered = self._remembered.get(evaluated_position(board), {}).get(count)
@@ -201,15 +304,24 @@ class LiveAnalysis:
             if compared is not None:
                 state = replace(
                     state,
-                    previous=self._remembered_before(board, 1, compared),
-                    two_back=self._remembered_before(board, 2, compared),
+                    previous=self._remembered_before(board, 1, compared.depth),
+                    previous_two_lines=self._remembered_before(
+                        board, 1, compared.depth, _SECOND_LINES
+                    ),
+                    two_back=self._remembered_before(board, 2, compared.depth),
                 )
             search = LiveSearch(board.copy(), count, depth, compared, state, notify)
+            if compared is not None:
+                # Before the thread asks for the first time, so that nothing is missed.
+                compared.subscribe(search.reconsider)
             self._current = search
             self._next = None
             if self._closed:
                 search.end("failed", error="Silnik jest zamknięty.")
-            elif count == 0 and (compared is None or state.previous is not None):
+            elif count == 0 and (
+                compared is None
+                or (state.previous is not None and search.second_line_wanted() is False)
+            ):
                 search.end("game_over", result=board.result())
             else:
                 self._next = search
@@ -247,21 +359,15 @@ class LiveAnalysis:
             self._search(search)
 
     def _search(self, search: LiveSearch) -> None:
-        """Run the engine until it reaches the depths of `search` or `search` is over."""
+        """Run the engine until `search` has what it asks for or is over."""
         if search.state().ending is not None:
             return
         process = None
         try:
             process = self._process.running()
-            if search.comparison_depth is not None and search.state().previous is None:
+            if search.comparison is not None and search.state().previous is None:
                 self._analyse_previous(process, search)
-            if search.lines == 0:
-                search.end("game_over", result=search.board.result())
-            elif search.state().ending is None:
-                depth = search.depth
-                if depth is not None and search.comparison_depth is not None:
-                    depth = max(depth, search.comparison_depth)
-                self._run(process, search, search.board, search.lines, depth, search.show)
+            self._follow(process, search)
         except EngineError as error:
             self._fail(search, str(error))
         except PROCESS_FAILURES as error:
@@ -278,19 +384,81 @@ class LiveAnalysis:
                 f"({type(error).__name__}). Szczegóły są w logu.",
             )
         else:
-            search.end("completed")
+            if search.lines == 0:
+                search.end("game_over", result=search.board.result())
+            else:
+                search.end("completed")
+
+    def _follow(self, process: chess.engine.SimpleEngine, search: LiveSearch) -> None:
+        """Search the shown position, and the one before it with two lines when the
+        comparison turns out to need that, until nothing is left to search or to
+        learn.
+        """
+        searched = search.lines == 0
+        if searched:
+            search.reach("game_over", search.board.result())
+        while search.state().ending is None:
+            # Cleared first, so that nothing learnt during the question is missed.
+            search.reconsidered.clear()
+            wanted = search.second_line_wanted()
+            if wanted:
+                self._analyse_second_line(process, search)
+            elif not searched:
+                searched = self._search_shown(process, search)
+                if searched:
+                    search.reach("completed")
+            elif wanted is None:
+                search.wait_to_be_reconsidered()
+            else:
+                return
+
+    def _search_shown(self, process: chess.engine.SimpleEngine, search: LiveSearch) -> bool:
+        """Search the shown position; False when the search stopped for the second
+        line and is to start again after it.
+        """
+        depth = search.depth
+        if depth is not None and search.comparison is not None:
+            depth = max(depth, search.comparison.depth)
+
+        def take(analysis: DepthAnalysis) -> None:
+            search.show(analysis)
+            search.pause_if_second_line_wanted()
+
+        self._run(process, search, search.board, search.lines, depth, take, search.pausing)
+        deepest = search.state().deepest
+        if depth is not None and deepest is not None and deepest.depth >= depth:
+            return True
+        return not search.second_line_wanted()
 
     def _analyse_previous(
         self, process: chess.engine.SimpleEngine, search: LiveSearch
     ) -> None:
         """Analyse the position before the last move of `search`, as deep as it asks."""
-        board = _moves_back(search.board, 1)
         # One line: only the best one is compared, and it is found the soonest.
-        self._run(process, search, board, 1, search.comparison_depth, lambda _: None)
-        with self._changed:
-            found = self._remembered_before(search.board, 1, search.comparison_depth)
+        found = self._analyse_before(process, search, 1)
         if found is not None:
             search.compare_with(found)
+
+    def _analyse_second_line(
+        self, process: chess.engine.SimpleEngine, search: LiveSearch
+    ) -> None:
+        """Analyse that position with two lines, as deep."""
+        search.start_second_line()
+        found = self._analyse_before(process, search, _SECOND_LINES)
+        if found is not None:
+            search.compare_with_two_lines(found)
+
+    def _analyse_before(
+        self, process: chess.engine.SimpleEngine, search: LiveSearch, lines: int
+    ) -> DepthAnalysis | None:
+        """Search the position before the last move of `search` with `lines` lines, as
+        deep as the comparison asks; none when the search ends short of that.
+        """
+        depth = search.comparison.depth
+        board = _moves_back(search.board, 1)
+        self._run(process, search, board, lines, depth, lambda _: None)
+        with self._changed:
+            return self._remembered_before(search.board, 1, depth, lines)
 
     def _run(
         self,
@@ -300,12 +468,23 @@ class LiveAnalysis:
         lines: int,
         depth: int | None,
         take: Callable[[DepthAnalysis], None],
+        pausing: Callable[
+            [Callable[[], None]], contextlib.AbstractContextManager[None]
+        ] = contextlib.nullcontext,
     ) -> None:
-        """One search of the engine for `search`; `take` receives the results of `board`."""
+        """One search of the engine for `search`; `take` receives the results of `board`.
+
+        `pausing` is given what ends this search before it is over, for as long as
+        the search runs.
+        """
         limit = None if depth is None else chess.engine.Limit(depth=depth)
         found = process.analysis(board, limit, multipv=lines)
         report = _Report(lines)
-        with search.abandonment.stopping(lambda: end_search(found)):
+
+        def stop() -> None:
+            end_search(found)
+
+        with search.abandonment.stopping(stop), pausing(stop):
             # Read to the end also when stopped: only then is the engine free.
             for info in found:
                 analysis = report.add(info)
@@ -334,17 +513,21 @@ class LiveAnalysis:
         return True
 
     def _remembered_before(
-        self, board: chess.Board, moves: int, depth: int
+        self, board: chess.Board, moves: int, depth: int, lines: int = 1
     ) -> DepthAnalysis | None:
-        """The deepest remembered result, of any number of lines, `moves` moves back.
+        """The deepest remembered result, of `lines` lines or more, `moves` moves back.
 
-        None when `board` has not that many moves or no result is `depth` deep. The
-        caller holds `_changed`.
+        None when `board` has not that many moves or no such result is `depth` deep.
+        The caller holds `_changed`.
         """
         if len(board.move_stack) < moves:
             return None
         results = self._remembered.get(evaluated_position(_moves_back(board, moves)), {})
-        found = max(results.values(), key=lambda result: result.depth, default=None)
+        found = max(
+            (result for count, result in results.items() if count >= lines),
+            key=lambda result: result.depth,
+            default=None,
+        )
         return found if found is not None and found.depth >= depth else None
 
 
