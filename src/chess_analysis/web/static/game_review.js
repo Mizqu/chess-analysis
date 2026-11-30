@@ -1,6 +1,6 @@
 // The review of a collected game: its board from the user's side with the live
-// analysis, the other games of the shown position, its moves with the categories of
-// its analysis, where it leaves the repertoire, the lines saved in it and the
+// analysis, its moves with the categories of its analysis, the other games of the
+// shown position, where it leaves the repertoire, the lines saved in it and the
 // conversation with Claude about it. Moves played on the board beside the game are
 // judged live, and "Wróć do partii" goes back to the game.
 
