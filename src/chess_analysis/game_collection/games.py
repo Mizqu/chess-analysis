@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 import chess
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from chess_analysis.chess_com import ArchiveGame
+from chess_analysis.data_documents import describe_problem
 from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts, GameAnalysis
 from chess_analysis.move_classification import Category
 
@@ -147,17 +148,6 @@ def select_games(entries: Iterable[object], username: str) -> SelectedGames:
                 describe_problem(error),
             )
     return SelectedGames(games=tuple(games), unreadable=unreadable)
-
-
-def describe_problem(error: Exception) -> str:
-    """What is wrong with data, without any of their values, which name the players."""
-    if not isinstance(error, ValidationError):
-        return str(error)
-    problems = error.errors(include_url=False, include_context=False, include_input=False)
-    return ", ".join(
-        f"{'.'.join(str(step) for step in problem['loc']) or '(całość)'}: {problem['type']}"
-        for problem in problems
-    )
 
 
 def _starts_from_the_initial_position(game: ArchiveGame) -> bool:

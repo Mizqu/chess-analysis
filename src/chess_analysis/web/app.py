@@ -74,7 +74,6 @@ def create_app(
     """
     descriptions = DescriptionStore(config.data_dir)
     games = GameStore(config.data_dir)
-    games.require_known_versions()
     game_feed = GameFeed()
     chess_com = ChessCom(config.chess_com, transport=chess_com_transport)
     explorer = Explorer(

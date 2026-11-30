@@ -10,7 +10,7 @@ import pytest
 from chess_com_substitute import USERNAME, archive_game
 
 from chess_analysis.game_collection.games import select_games
-from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.game_collection.storage import GameStore, LastCheck, SyncState
 from chess_analysis.repertoire.storage import DataFileError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "chess_com" / "month_archive.json"
@@ -249,26 +249,142 @@ def test_a_file_that_cannot_be_read_is_never_written_over(store, tmp_path, caplo
 
 @pytest.mark.parametrize("name", ["2026-11.json", "sync.json"])
 @pytest.mark.parametrize("content", ['{"schema_version": 99}', "{}"])
-def test_a_file_of_an_unknown_version_is_named(name, content, store, tmp_path):
+def test_a_file_of_an_unknown_version_is_named(name, content, tmp_path):
     path = tmp_path / "games" / name
     path.parent.mkdir()
     path.write_text(content, encoding="utf-8")
 
     with pytest.raises(DataFileError) as caught:
-        store.require_known_versions()
+        GameStore(tmp_path)
 
     assert str(path) in str(caught.value)
 
 
-def test_absent_known_and_broken_files_do_not_stop_the_start(store, tmp_path):
-    store.require_known_versions()
-    store.add(collected(archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC))))
+def test_absent_known_and_broken_files_do_not_stop_the_start(tmp_path):
+    GameStore(tmp_path).add(
+        collected(archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC)))
+    )
     (tmp_path / "games" / "2026-11.json").write_text("half a fi", encoding="utf-8")
     (tmp_path / "games" / "sync.json").write_bytes(b"\xff\xfe")
 
-    store.require_known_versions()
+    restarted = GameStore(tmp_path)
 
-    assert store.sync_state().months == {}
+    assert restarted.sync_state() == SyncState()
+    assert numbered(restarted.games()) == [1]
+
+
+def test_an_unknown_version_that_appears_while_running_leaves_the_other_months(
+    store, tmp_path, caplog
+):
+    store.add(collected(archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC))))
+    path = tmp_path / "games" / "2026-11.json"
+    path.write_text('{"schema_version": 99, "games": []}', encoding="utf-8")
+    november = collected(archive_game(2, ended=datetime(2026, 11, 5, tzinfo=UTC)))
+
+    with pytest.raises(DataFileError) as caught:
+        store.add(november)
+    store.change_all(with_variant("A"))
+
+    assert str(path) in str(caught.value)
+    assert [(game.variant_key, numbered([game])) for game in store.games()] == [("A", [1])]
+    assert str(path) in caplog.text
+    assert path.read_text(encoding="utf-8") == '{"schema_version": 99, "games": []}'
+
+    # Once the file is mended, the month is used again without a restart.
+    path.write_text('{"schema_version": 1, "games": []}', encoding="utf-8")
+    assert numbered(store.add(november)) == [2]
+
+
+def _damaged_game(change):
+    def damage(content: bytes) -> bytes:
+        stored = json.loads(content)
+        change(stored["games"][0])
+        return json.dumps(stored).encode("utf-8")
+
+    return damage
+
+
+@pytest.mark.parametrize(
+    ("damage", "problem"),
+    [
+        (
+            _damaged_game(_with("opponent-1", "black")),
+            "games.0.black: model_type",
+        ),
+        (
+            _damaged_game(_with("1500 Elo", "white", "rating")),
+            "games.0.white.rating: int_parsing",
+        ),
+        (
+            lambda content: content.replace(b"opponent-1", b"opponent-\xff"),
+            "to nie jest tekst UTF-8",
+        ),
+    ],
+    ids=["player not an object", "rating not a number", "not UTF-8"],
+)
+def test_a_file_that_cannot_be_read_is_reported_without_its_values(
+    damage, problem, store, tmp_path, caplog
+):
+    november = collected(archive_game(1, ended=datetime(2026, 11, 5, tzinfo=UTC)))
+    store.add(
+        [*november, *collected(archive_game(2, ended=datetime(2026, 10, 5, tzinfo=UTC)))]
+    )
+    path = tmp_path / "games" / "2026-11.json"
+    damaged = damage(path.read_bytes())
+    assert damaged != path.read_bytes()
+    path.write_bytes(damaged)
+    expected = f"Nie można odczytać pliku danych {path}: {problem}"
+
+    for use in (
+        lambda: store.add(
+            collected(archive_game(3, ended=datetime(2026, 11, 6, tzinfo=UTC)))
+        ),
+        lambda: store.change(november[0], with_variant("A")),
+    ):
+        with pytest.raises(DataFileError) as caught:
+            use()
+        assert str(caught.value) == expected
+        # Nor in a traceback: the cause would repeat the values.
+        assert caught.value.__cause__ is None
+        assert caught.value.__suppress_context__
+
+    with caplog.at_level(logging.WARNING):
+        listed = store.games()
+        assert [entry.getMessage() for entry in caplog.records] == [expected]
+        caplog.clear()
+        store.change_all(with_variant("A"))
+        assert [entry.getMessage() for entry in caplog.records] == [expected]
+
+    assert numbered(listed) == [2]
+    assert path.read_bytes() == damaged
+
+
+def test_an_unreadable_synchronisation_state_counts_as_none_and_is_replaced(
+    store, tmp_path, caplog
+):
+    path = tmp_path / "games" / "sync.json"
+    path.parent.mkdir()
+    path.write_text(
+        '{"schema_version": 1, "months": {}, "last": "opponent-1"}', encoding="utf-8"
+    )
+    state = SyncState(
+        last=LastCheck(
+            checked_at=datetime(2026, 11, 5, tzinfo=UTC),
+            outcome="unchanged",
+            added=0,
+            message=None,
+        )
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert store.sync_state() == SyncState()
+    store.save_sync_state(state)
+
+    assert [entry.getMessage() for entry in caplog.records] == [
+        "Pominięto nieczytelny stan synchronizacji: "
+        f"Nie można odczytać pliku danych {path}: last: model_type"
+    ]
+    assert GameStore(tmp_path).sync_state() == state
 
 
 def with_variant(key: str):
