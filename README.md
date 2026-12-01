@@ -10,6 +10,8 @@ Obecny zakres: strona do nauki (budowanie repertuaru, przeglądanie wariantów i
 - [Stockfish](https://stockfishchess.org/download/) dla Windows.
 - Do czatu i wyjaśnień wariantów: [Claude Code](https://code.claude.com/docs/en/setup) zalogowany na subskrypcję Claude (polecenie `claude`, potem `/login`). Bez logowania reszta aplikacji działa.
 
+Do [uruchomienia w Dockerze](#uruchomienie-w-dockerze) wystarczy Docker Desktop: Python, Stockfish i Claude Code są w obrazie.
+
 ## Instalacja
 
 ```powershell
@@ -29,6 +31,30 @@ python -m chess_analysis --config config.yaml
 Potem otwórz `http://127.0.0.1:8765` (port z `server.port`). Aplikację zatrzymuje `Ctrl+C`.
 
 Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem `Host` lub `Origin`.
+
+## Uruchomienie w Dockerze
+
+Na tym komputerze, w katalogu repozytorium:
+
+```powershell
+docker compose up -d --build
+```
+
+Potem otwórz `http://127.0.0.1:8765`. Pierwsze budowanie obrazu pobiera pakiety i Stockfisha. `docker compose logs -f` pokazuje log, a `docker compose down` zatrzymuje aplikację. Niezatrzymana startuje razem z Docker Desktop.
+
+Logowanie do czatu i wyjaśnień robi się raz, przy działającym kontenerze; polecenie podaje adres do otwarcia w przeglądarce:
+
+```powershell
+docker compose exec app claude auth login
+```
+
+Logowanie zostaje w wolumenie `chess-analysis_claude-login` i jest niezależne od Claude Code zainstalowanego w Windows. Usuwa je `docker compose down --volumes`.
+
+- **Konfiguracja:** kontener czyta ten sam `config.yaml` i zastępuje w nim tylko `data_dir` (katalog `D:/chess_analysis_data` zapisany w `compose.yaml`) oraz `engine.path` (Stockfish 19 dla Linuksa). Po zmianie `config.yaml`: `docker compose restart`. Po zmianie `data_dir` albo `server.port` zmień je też w `compose.yaml` i uruchom `docker compose up -d`.
+- **Aktualizacja:** po zmianie kodu ponów `docker compose up -d --build`.
+- **`LICHESS_TOKEN`:** kontener dostaje wartość ze zmiennej środowiskowej okna, w którym działa `docker compose up`. Docker przechowuje ją w ustawieniach kontenera (widać ją w `docker inspect` i `docker compose config`), nie w obrazie.
+- **Jedno uruchomienie naraz:** przed startem w Dockerze zatrzymaj aplikację uruchomioną bez niego, i odwrotnie, bo obie pracują na tych samych danych.
+- **Sieć:** port jest publikowany tylko na `127.0.0.1` komputera. W kontenerze `docker/start.py` przekazuje połączenia do serwera, który nadal słucha na pętli zwrotnej.
 
 ## Strona
 

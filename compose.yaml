@@ -1,0 +1,36 @@
+# Aplikacja w Dockerze na tym komputerze. Opis: README.md, „Uruchomienie w Dockerze”.
+# Zmienne CHESS_* ustawia się tylko dla próby (TESTING.md); bez nich działają prawdziwe dane.
+name: chess-analysis
+
+services:
+  app:
+    # Bez nazwy obrazu: każdy projekt Compose buduje własny, więc próba nie podmienia Twojego.
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      # Tylko pętla zwrotna komputera: inny adres wpuściłby do aplikacji sieć lokalną.
+      # CHESS_PORT musi być równy server.port, bo aplikacja sprawdza nagłówek Host.
+      - "127.0.0.1:${CHESS_PORT:-8765}:8000"
+    environment:
+      # Daty w ćwiczeniach są datami lokalnymi.
+      TZ: Europe/Warsaw
+      # Bez wartości: przekazywana ze środowiska, w którym działa `docker compose up`.
+      LICHESS_TOKEN:
+    volumes:
+      # Katalog danych na dysku komputera; zastępuje data_dir z konfiguracji.
+      - type: bind
+        source: ${CHESS_DATA_DIR:-D:/chess_analysis_data}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CHESS_CONFIG:-./config.yaml}
+        target: /config/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - claude-login:/claude
+
+volumes:
+  claude-login:
