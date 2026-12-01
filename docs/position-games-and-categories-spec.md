@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 ---
 
 # Partie z tą pozycją, czat w katalogu i nowe kategorie ruchów: specyfikacja
@@ -12,7 +12,7 @@ Rozszerza aplikację z [games-and-catalog-spec.md](games-and-catalog-spec.md) (d
 2. Claude jest dostępny także przy szachownicy katalogu, a we wszystkich czatach potrafi sięgnąć po te partie.
 3. Kategorie ruchów zyskują "genialny", "wspaniały" i "bardzo dobry".
 
-Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1, o stronach wyniku w 4.6 i, po zbudowaniu karty, o liście ruchów nad nią w 4.2) oraz z 2026-12-01 (o pokazanym ruchu w repertuarze w 4.2).
+Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1, o stronach wyniku w 4.6 i, po zbudowaniu karty, o liście ruchów nad nią w 4.2) oraz z 2026-12-01 (o pokazanym ruchu w repertuarze w 4.2, o limicie zapytań do modelu w 4.6 i o pozycji opisu katalogowego w 4.7).
 
 ## 2. Zakres
 
@@ -99,13 +99,15 @@ Zmienia spec partii 4.8.
 - Bez debiutu i bez partii (brak koloru) narzędzie zwraca błąd.
 - Instrukcje czatów mówią, że partie użytkownika z pozycją Claude bierze wyłącznie z tego narzędzia, i jak pobrać następną stronę.
 - Wyjaśnienie planu i opis katalogowy nie dostają tego narzędzia.
+- Jedno pytanie w każdym z trzech czatów może wykonać do 20 zapytań do modelu (wliczając te po wywołaniach narzędzi); pytanie, które potrzebuje więcej, kończy się błędem `too_many_steps`. Limit jest stałą w kodzie i obowiązuje też wyjaśnienie planu i opis katalogowy.
 
 Zmienia spec partii 4.12: zestaw narzędzi czatów to `get_study_context`, `get_game_context`, `analyze_position`, `opening_statistics`, `show_line`, `find_position_games`.
 
 ### 4.7 Czat w katalogu
 
 - Widok szachownicy katalogu ma czat po lewej stronie, wyglądem i obsługą jak w przeglądzie partii.
-- Wiadomość niesie debiut, wariant i wyświetlaną pozycję. `get_study_context` zwraca w czacie katalogu dodatkowo opis katalogowy wariantu w chwili pytania (motywy, figury, stan, czy dotyczy obecnej pozycji katalogowej) albo informację, że opisu nie ma.
+- Wiadomość niesie debiut, wariant i wyświetlaną pozycję. `get_study_context` zwraca w czacie katalogu dodatkowo opis katalogowy wariantu w chwili pytania (pozycja, której dotyczy opis, motywy, figury, stan, czy dotyczy obecnej pozycji katalogowej) albo informację, że opisu nie ma.
+- Pola figur opisu odnoszą się do pozycji, której dotyczy opis, a nie do wyświetlanej; dla opisu nieaktualnego jest to poprzednia pozycja katalogowa. Opis narzędzia i instrukcje czatu mówią Claude'owi, jak ją czytać względem pozycji wyświetlanej.
 - Narzędzia: `get_study_context`, `analyze_position`, `opening_statistics`, `show_line`, `find_position_games`. Czat nie zmienia opisów.
 - Jest jedna rozmowa dla całego katalogu, osobna od rozmów o repertuarze i partiach. Claude pamięta ją po zmianie wariantu i debiutu, zamknięciu widoku i zmianie sekcji. Kończy ją **Nowa rozmowa** albo zamknięcie aplikacji.
 - Linia z odpowiedzi o otwartym wariancie trafia na szachownicę. Linia z odpowiedzi o innym wariancie czeka na kliknięcie, które otwiera tamten wariant z tą linią.
@@ -206,6 +208,8 @@ Zdarzenie `classification` i `GET /api/games/{uuid}` mogą nieść nowe wartośc
 ### 6.2 Narzędzie Claude'a
 
 `find_position_games` (opcjonalnie `page`): wynik jak w 4.6, polami `fen`, `settings` {`days`, `max_move`}, `state`, `missing_months`, `record` {`wins`, `draws`, `losses`}, `matching_games`, `page`, `has_next_page`, `games` (`date`, `result`, `time_class`, `move_number`, `next_move`, `next_move_category`, `ended`).
+
+W czacie katalogu `get_study_context` ma pole `catalog_description` (4.7): `null` albo dokładnie `fen` (pozycja, której dotyczy opis: pierwsze cztery pola FEN, rozdz. 3), `motifs`, `pieces` (`square`, `kind`, `note`), `state` i `outdated`. W pozostałych czatach tego pola nie ma.
 
 ### 6.3 Pliki danych
 
