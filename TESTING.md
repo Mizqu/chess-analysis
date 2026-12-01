@@ -97,7 +97,7 @@ app = subprocess.Popen(
 ### W Dockerze
 
 ```
-docker compose up -d --build
+docker compose up -d --build --wait
 ```
 
 Adres i zachowanie jak wyżej; opis w `README.md`, „Uruchomienie w Dockerze”. Polecenie bez zmiennych `CHESS_*` i bez `-p` to uruchomienie użytkownika, na jego prawdziwych danych, także z worktree.
@@ -105,9 +105,10 @@ Adres i zachowanie jak wyżej; opis w `README.md`, „Uruchomienie w Dockerze”
 Próba w Dockerze wymaga:
 
 - własnej nazwy projektu Compose (`-p`), innej niż `chess-analysis`, w każdym poleceniu `docker compose`;
-- `CHESS_CONFIG`: kopia `config.yaml` poza repozytorium (ścieżka bezwzględna) z `server.port` innym niż port użytkownika;
+- `CHESS_CONFIG`: kopia `config.yaml` poza repozytorium (ścieżka bezwzględna) z `server.port` innym niż port użytkownika i z `data_dir` równym `CHESS_DATA_DIR`: kontener nie startuje, gdy `data_dir` albo port w kopii różni się od `CHESS_DATA_DIR` albo `CHESS_PORT`;
 - `CHESS_PORT`: ten sam port co w kopii;
-- `CHESS_DATA_DIR`: ścieżka bezwzględna istniejącego katalogu poza prawdziwym katalogiem danych (`data_dir` z kopii kontener zastępuje tym katalogiem).
+- `CHESS_DATA_DIR`: ścieżka bezwzględna istniejącego katalogu poza prawdziwym katalogiem danych; w kontenerze `data_dir` z kopii jest zastąpiony ścieżką `/data`, pod którą ten katalog jest zamontowany;
+- `LICHESS_TOKEN`: ustawiony w środowisku polecenia (pusty, gdy próba ma działać bez tokenu; bez zmiennej `docker compose` kończy się błędem).
 
 Start ze sprawdzeniem warunków, `python` ze środowiska worktree; w pierwszych czterech przypisaniach wpisz własne wartości:
 
@@ -134,21 +135,24 @@ if not trial_data.is_dir() or not trial_data.is_absolute() or trial_data.resolve
     sys.exit(f"CHESS_DATA_DIR: wymagany katalog poza {user.data_dir}, jest {trial_data}")
 if trial.server.port == user.server.port:
     sys.exit(f"server.port: {trial.server.port} to port użytkownika")
+if trial.data_dir.resolve() != trial_data.resolve():
+    sys.exit(f"data_dir w kopii: jest {trial.data_dir}, a ma być {trial_data}")
 
 subprocess.run(
-    ["docker", "compose", "-p", project, "up", "-d", "--build"],
+    ["docker", "compose", "-p", project, "up", "-d", "--build", "--wait"],
     cwd=repository,
     env=os.environ
     | {
         "CHESS_CONFIG": str(trial_config),
         "CHESS_DATA_DIR": str(trial_data),
         "CHESS_PORT": str(trial.server.port),
+        "LICHESS_TOKEN": os.environ.get("LICHESS_TOKEN", ""),
     },
     check=True,
 )
 ```
 
-Po próbie, z tymi samymi trzema zmiennymi: `docker compose -p <nazwa> down --volumes --rmi local`. Polecenie `docker compose config` wypisuje `LICHESS_TOKEN` jawnie; nie uruchamiaj go tam, gdzie wynik trafia do logu.
+Po próbie, z tymi samymi zmiennymi `CHESS_*` i `LICHESS_TOKEN`: `docker compose -p <nazwa> down --volumes --rmi local`. Polecenie `docker compose config` wypisuje `LICHESS_TOKEN` jawnie; nie uruchamiaj go tam, gdzie wynik trafia do logu.
 
 ## Known failures
 

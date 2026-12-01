@@ -9,7 +9,7 @@ the container's network interface.
 import os
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import yaml
 
@@ -29,6 +29,7 @@ _FORWARDED_PORT = 8000
 def main() -> None:
     try:
         settings = yaml.safe_load(_USER_CONFIG.read_text(encoding="utf-8"))
+        host_data_dir = str(settings["data_dir"])
         settings["data_dir"] = _DATA_DIR
         settings["engine"]["path"] = _ENGINE_PATH
     except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError) as error:
@@ -40,6 +41,7 @@ def main() -> None:
         port = load_config(_CONTAINER_CONFIG).server.port
     except ConfigError as error:
         raise SystemExit(str(error)) from None
+    _require_compose_to_agree(host_data_dir, port)
     if port == _FORWARDED_PORT:
         raise SystemExit(f"server.port: w kontenerze port {port} jest zajęty, wybierz inny")
     subprocess.Popen(
@@ -53,6 +55,32 @@ def main() -> None:
         sys.executable,
         [sys.executable, "-m", "chess_analysis", "--config", str(_CONTAINER_CONFIG)],
     )
+
+
+def _require_compose_to_agree(data_dir: str, port: int) -> None:
+    """Stop unless compose.yaml mounts the data directory of config.yaml and publishes its port.
+
+    The two files name them separately, and a difference would split the data between the
+    application started on the host and the one in the container, or fail every request.
+    """
+    try:
+        mounted = os.environ["HOST_DATA_DIR"]
+        published = os.environ["HOST_PORT"]
+    except KeyError as error:
+        raise SystemExit(
+            f"Brak zmiennej {error.args[0]}: uruchom kontener przez compose.yaml"
+        ) from None
+    # Both are paths on the host, which is Windows.
+    if PureWindowsPath(data_dir) != PureWindowsPath(mounted):
+        raise SystemExit(
+            f"data_dir: config.yaml ma {data_dir}, a compose.yaml montuje {mounted}; "
+            "zmień jedno z nich, żeby się zgadzały"
+        )
+    if str(port) != published:
+        raise SystemExit(
+            f"server.port: config.yaml ma {port}, a compose.yaml publikuje {published}; "
+            "zmień jedno z nich, żeby się zgadzały"
+        )
 
 
 if __name__ == "__main__":

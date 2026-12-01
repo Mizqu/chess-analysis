@@ -37,10 +37,10 @@ Serwer nasłuchuje tylko na `127.0.0.1` i odrzuca żądania z obcym nagłówkiem
 Na tym komputerze, w katalogu repozytorium:
 
 ```powershell
-docker compose up -d --build
+docker compose up -d --build --wait
 ```
 
-Potem otwórz `http://127.0.0.1:8765`. Pierwsze budowanie obrazu pobiera pakiety i Stockfisha. `docker compose logs -f` pokazuje log, a `docker compose down` zatrzymuje aplikację. Niezatrzymana startuje razem z Docker Desktop.
+Potem otwórz `http://127.0.0.1:8765`. Pierwsze budowanie obrazu pobiera pakiety i Stockfisha. `--wait` kończy polecenie dopiero, gdy aplikacja odpowiada, a gdy kontener się zatrzyma (np. przez błąd konfiguracji), kończy je błędem. `docker compose logs -f` pokazuje log, a `docker compose down` zatrzymuje aplikację. Niezatrzymana startuje razem z Docker Desktop.
 
 Logowanie do czatu i wyjaśnień robi się raz, przy działającym kontenerze; polecenie podaje adres do otwarcia w przeglądarce:
 
@@ -50,9 +50,9 @@ docker compose exec app claude auth login
 
 Logowanie zostaje w wolumenie `chess-analysis_claude-login` i jest niezależne od Claude Code zainstalowanego w Windows. Usuwa je `docker compose down --volumes`. Komunikat czatu o braku logowania mówi o poleceniu `claude` i `/login`; w Dockerze zrób to poleceniem powyżej.
 
-- **Konfiguracja:** kontener czyta ten sam `config.yaml` i zastępuje w nim tylko `data_dir` (katalog `D:/chess_analysis_data` zapisany w `compose.yaml`) oraz `engine.path` (Stockfish 19 dla Linuksa). Po zmianie `config.yaml`: `docker compose restart`. Po zmianie `data_dir` albo `server.port` zmień je też w `compose.yaml` i uruchom `docker compose up -d`.
-- **Aktualizacja:** po zmianie kodu ponów `docker compose up -d --build`.
-- **`LICHESS_TOKEN`:** kontener dostaje wartość ze zmiennej środowiskowej okna, w którym działa `docker compose up`. Docker przechowuje ją w ustawieniach kontenera (widać ją w `docker inspect` i `docker compose config`), nie w obrazie.
+- **Konfiguracja:** kontener czyta ten sam `config.yaml` i zastępuje w nim tylko `data_dir` (katalog `D:/chess_analysis_data` zapisany w `compose.yaml`) oraz `engine.path` (Stockfish 19 dla Linuksa). Po zmianie `config.yaml`: `docker compose restart`. `data_dir` i `server.port` są też w `compose.yaml` (katalog danych i port); kontener nie startuje, gdy któraś z tych wartości różni się między plikami, i `docker compose logs` mówi, która. Po zmianie jednej z nich popraw drugi plik i uruchom `docker compose up -d --wait`.
+- **Aktualizacja:** po zmianie kodu ponów `docker compose up -d --build --wait`.
+- **`LICHESS_TOKEN`:** kontener dostaje wartość ze zmiennej środowiskowej okna, w którym działa `docker compose up`. Bez niej polecenie kończy się błędem, zamiast po cichu uruchomić aplikację bez tokenu. Start bez tokenu na własne życzenie: plik `.env` obok `compose.yaml` z jedną linią `LICHESS_TOKEN=` (plik jest poza repozytorium). Docker przechowuje ją w ustawieniach kontenera (widać ją w `docker inspect` i `docker compose config`), nie w obrazie.
 - **Jedno uruchomienie naraz:** przed startem w Dockerze zatrzymaj aplikację uruchomioną bez niego, i odwrotnie, bo obie pracują na tych samych danych.
 - **Sieć:** port jest publikowany tylko na `127.0.0.1` komputera. W kontenerze `docker/start.py` przekazuje połączenia do serwera, który nadal słucha na pętli zwrotnej.
 
