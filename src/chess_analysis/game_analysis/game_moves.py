@@ -54,3 +54,15 @@ def read_game(pgn: str) -> GameRecord:
         return GameRecord(moves=(), complete=True)
     moves = tuple(PlayedMove(node.move, node.clock()) for node in game.mainline())
     return GameRecord(moves=moves, complete=not game.errors)
+
+
+def same_moves(first: str, second: str) -> bool:
+    """Whether two records give the same moves; one that cannot be read to its end gives none."""
+    if first == second:
+        return True
+    one, other = read_game(first), read_game(second)
+    return (
+        one.complete
+        and other.complete
+        and [played.move for played in one.moves] == [played.move for played in other.moves]
+    )

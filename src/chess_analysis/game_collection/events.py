@@ -3,6 +3,22 @@
 import queue
 import threading
 
+from pydantic import BaseModel
+
+from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts
+
+
+class AnalysisProgress(BaseModel):
+    """The data of an `analysis_progress` event."""
+
+    uuid: str
+    analysis_state: AnalysisState
+    # Of the user's moves; null unless the state is "ready".
+    error_counts: ErrorCounts | None
+    # Null unless the state is "running".
+    analysed_positions: int | None = None
+    total_positions: int | None = None
+
 
 class Subscription:
     """The events published since it was made, until `close`."""

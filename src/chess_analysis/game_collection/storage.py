@@ -1,14 +1,18 @@
 """Keep the games and the state of their synchronisation in the data directory.
 
-The games that ended in one month (UTC) share a file. The collection only grows:
-a stored game is never replaced by one from chess.com, only completed with what
-the application finds out about it, and a file that cannot be read is never
+The games that ended in one month (UTC) share a file. A game is stored once, by its
+`uuid`. What chess.com reports about a stored game replaces what is stored, and the
+game moves to the file of its month when its end changes (finished game import
+specification 4.4); what the application finds out about the game, its opening,
+variant and analysis, stays while its moves do. A file that cannot be read is never
 written over. Each file is a data document, so every write replaces it in one step.
 """
 
 import logging
 import threading
 from collections.abc import Callable, Iterable
+from contextlib import ExitStack
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -17,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 
 from chess_analysis.chess_com import Month
 from chess_analysis.data_documents import DataDocument
+from chess_analysis.game_analysis.game_moves import same_moves
 from chess_analysis.game_collection.games import Game
 from chess_analysis.repertoire.storage import DataFileError
 
@@ -30,6 +35,9 @@ _EARLIER_GAMES_SCHEMA_VERSION = 1
 # Of the state of the synchronisation. Version 2 added which months are complete.
 _SYNC_SCHEMA_VERSION = 2
 _EARLIER_SYNC_SCHEMA_VERSION = 1
+# What the application finds out about a game: it stays when chess.com reports the
+# same moves again, and is gone when the moves differ.
+_FOUND_OUT = {"opening_id", "variant_key", "variant_split_move", "analysis"}
 
 Outcome = Literal["new_games", "unchanged", "error"]
 
@@ -68,6 +76,16 @@ class SyncState(BaseModel):
     # By month, "YYYY-MM".
     months: dict[str, MonthRecord] = {}
     last: LastCheck | None = None
+
+
+@dataclass(frozen=True)
+class Stored:
+    """What `GameStore.add` did."""
+
+    # The games that were not stored yet, oldest first.
+    added: list[Game]
+    # The games that were stored with other data, as they are stored now.
+    replaced: list[Game]
 
 
 class _MonthFile(BaseModel):
@@ -123,30 +141,87 @@ class GameStore:
     def game(self, uuid: str) -> Game | None:
         return next((game for game in self.games() if game.uuid == uuid), None)
 
-    def add(self, games: Iterable[Game]) -> list[Game]:
-        """Store those of `games` that are not stored yet and return them, oldest first.
+    def add(self, games: Iterable[Game]) -> Stored:
+        """Store those of `games` that are not stored yet and replace those whose data differ.
 
-        Raises `DataFileError`.
+        Of a game with a stored `uuid`, the data that chess.com reports replace the
+        stored ones. The opening, variant and analysis stay when the moves are the
+        same; when they differ, the game is stored as given: without a variant, and
+        with the analysis and the opening that it comes with. A game of another month
+        than the stored one moves to the file of its month. A game that does not
+        differ leaves its file unwritten. Of games with one `uuid`, the first counts.
+
+        Raises `DataFileError`; then nothing has been written, except that a game that
+        moved may still be in the file of its earlier month as well.
         """
         by_file: dict[Path, list[Game]] = {}
         for game in sorted(games, key=lambda game: game.end_time):
             by_file.setdefault(self._file_of(game), []).append(game)
-        added = []
-        for path, candidates in by_file.items():
-            document = self._month(path)
-            # Held from reading to writing, so that no change of the file is lost.
-            with document.changing():
-                stored = _games(document)
-                known = {game.uuid for game in stored}
-                new = []
+        elsewhere = self._stored_elsewhere(by_file)
+        # The files of the months first: a game that moves is in its new file before it
+        # leaves the old one.
+        paths = [*by_file, *sorted({*elsewhere.values()} - by_file.keys())]
+        result = Stored(added=[], replaced=[])
+        with ExitStack() as held:
+            documents = {path: self._month(path) for path in paths}
+            # In one order, so that two additions cannot wait for each other.
+            for path in sorted(paths):
+                held.enter_context(documents[path].changing())
+            # Held from reading to writing, so that no game or change of a file is lost.
+            contents = {path: _games(document) for path, document in documents.items()}
+            changed: set[Path] = set()
+            for path, candidates in by_file.items():
                 for game in candidates:
-                    if game.uuid not in known:
-                        known.add(game.uuid)
-                        new.append(game)
-                if new:
-                    _save(document, stored + new)
-                    added.extend(new)
-        return added
+                    where = _where(game.uuid, (path, elsewhere.get(game.uuid)), contents)
+                    if where is None:
+                        contents[path].append(game)
+                        changed.add(path)
+                        result.added.append(game)
+                        continue
+                    source, index = where
+                    replacement = _replacement(contents[source][index], game)
+                    if replacement is None:
+                        continue
+                    if source == path:
+                        contents[path][index] = replacement
+                    else:
+                        del contents[source][index]
+                        contents[path].append(replacement)
+                        changed.add(source)
+                    changed.add(path)
+                    result.replaced.append(replacement)
+            for path in paths:
+                if path in changed:
+                    _save(documents[path], contents[path])
+        return result
+
+    def _stored_elsewhere(self, by_file: dict[Path, list[Game]]) -> dict[str, Path]:
+        """The files that store a game of `by_file` outside the file of its month.
+
+        Only a game that its own file lacks is looked for, so adding the games of a
+        month that are all stored reads that file alone.
+        """
+        unknown: set[str] = set()
+        for path, candidates in by_file.items():
+            try:
+                known = {game.uuid for game in _games(self._month(path))}
+            except DataFileError:
+                # Raised, with its path, when the file is read again under its lock.
+                continue
+            unknown |= {game.uuid for game in candidates} - known
+        found: dict[str, Path] = {}
+        if not unknown:
+            return found
+        for path in self._month_files():
+            try:
+                stored = _games(self._month(path))
+            except DataFileError as error:
+                _log.warning("%s", error)
+                continue
+            for game in stored:
+                if game.uuid in unknown:
+                    found.setdefault(game.uuid, path)
+        return found
 
     def change(self, game: Game, change: Callable[[Game], Game]) -> Game | None:
         """Replace the stored `game` with `change` of it and return the new one.
@@ -232,3 +307,27 @@ def _games(document: DataDocument[_MonthFile]) -> list[Game]:
 def _save(document: DataDocument[_MonthFile], games: list[Game]) -> None:
     """Replace the games of a month file. Raises `DataFileError`."""
     document.write(_MonthFile(schema_version=_GAMES_SCHEMA_VERSION, games=games))
+
+
+def _where(
+    uuid: str, files: Iterable[Path | None], contents: dict[Path, list[Game]]
+) -> tuple[Path, int] | None:
+    """The first of `files` that stores the game `uuid`, and its place in it."""
+    for path in files:
+        if path in contents:
+            for index, stored in enumerate(contents[path]):
+                if stored.uuid == uuid:
+                    return path, index
+    return None
+
+
+def _replacement(stored: Game, reported: Game) -> Game | None:
+    """The game to store in place of `stored` for what chess.com `reported`; None if none.
+
+    Only a difference outside what the application found out counts.
+    """
+    if reported.model_dump(exclude=_FOUND_OUT) == stored.model_dump(exclude=_FOUND_OUT):
+        return None
+    if same_moves(stored.pgn, reported.pgn):
+        return reported.model_copy(update={name: getattr(stored, name) for name in _FOUND_OUT})
+    return reported

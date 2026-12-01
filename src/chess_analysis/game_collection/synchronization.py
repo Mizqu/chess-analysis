@@ -6,6 +6,10 @@ month. Each check also asks for the months of the range, the last days in which 
 games are searched, that are not complete (position games specification 4.4). A
 month is complete once it was fetched at least a day after its end. Any month can
 be fetched on request. One check or fetch runs at a time.
+
+A game that the archive reports with other data than the stored ones replaces it
+(finished game import specification 4.4). That is no new game: the news is an
+`analysis_progress` event, as after a change of its analysis.
 """
 
 import logging
@@ -25,7 +29,7 @@ from chess_analysis.chess_com import (
     Month,
 )
 from chess_analysis.config import ChessComConfig
-from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.events import AnalysisProgress, GameFeed
 from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.schedule import PollingSchedule
 from chess_analysis.game_collection.storage import (
@@ -77,7 +81,8 @@ class Synchronization:
     `range_days` gives the days of the range as they are chosen now, and raises
     `DataFileError` when they cannot be read. `clock` measures the intervals between
     checks and `now` tells the date. `prepare` completes each game before it is
-    stored, and `on_new_games` is called after a check or fetch that stored some.
+    stored, and `on_new_games` is called after a check or fetch that stored or
+    replaced some.
     `start` begins the periodic checks and `close` ends them.
     """
 
@@ -176,19 +181,19 @@ class Synchronization:
             with self._guard:
                 self._schedule.begin_check()
             try:
-                added = self._check_months()
+                added, replaced = self._check_months()
             finally:
                 with self._guard:
                     self._schedule.end_check()
         self._publish_status()
-        self._announce(added)
+        self._announce(added, replaced)
 
     def fetch_month(self, month: Month) -> MonthImport:
         """Add the games of the month. Raises `ChessComError` or `DataFileError`."""
         try:
             with self._importing:
                 try:
-                    imported = self._import(month, only_changes=False)
+                    imported, replaced = self._import(month, only_changes=False)
                 except (ChessComError, DataFileError) as error:
                     self._conclude(0, [self._note_failure(month, error)])
                     raise
@@ -200,7 +205,7 @@ class Synchronization:
                 )
         finally:
             self._publish_status()
-        self._announce(imported.added)
+        self._announce(imported.added, replaced)
         return imported
 
     def _keep_checking(self) -> None:
@@ -219,22 +224,26 @@ class Synchronization:
                     "".join(traceback.format_tb(error.__traceback__)),
                 )
 
-    def _check_months(self) -> int:
-        """Import what is new in the months to check and return the number of new games."""
+    def _check_months(self) -> tuple[int, int]:
+        """Import what is new in the months to check.
+
+        Returns the number of new games and of the games that were replaced.
+        """
         today = self._now()
         # Where a game that has just been played can be.
         recent = [Month.of(today)]
         if today.day == 1:
             recent.append(recent[0].previous())
         added = 0
+        replaced = 0
         added_recently = 0
         problems = []
         # The recent months go first, so that no older one holds them up.
         for month in [*recent, *self._older_months_of_range(today, recent)]:
             if self._stopping.is_set():
-                return added
+                return added, replaced
             try:
-                imported = self._import(month, only_changes=True)
+                imported, replaced_here = self._import(month, only_changes=True)
             except (ChessComError, DataFileError) as error:
                 problems.append(self._note_failure(month, error))
                 if isinstance(error, (ChessComRateLimited, ChessComUnknownUser)):
@@ -242,13 +251,14 @@ class Synchronization:
                     break
             else:
                 added += imported.added
+                replaced += replaced_here
                 if month in recent:
                     added_recently += imported.added
                 if imported.problem is not None:
                     problems.append(imported.problem)
         # A game of an older month has not just been played.
         self._conclude(added, problems, new_games_arrived=added_recently > 0)
-        return added
+        return added, replaced
 
     def _older_months_of_range(self, today: datetime, recent: list[Month]) -> list[Month]:
         """The other months of the range that are not complete, newest first."""
@@ -260,8 +270,11 @@ class Synchronization:
         incomplete = self.incomplete_months(today - timedelta(days=days), today)
         return [month for month in reversed(incomplete) if month not in recent]
 
-    def _import(self, month: Month, *, only_changes: bool) -> MonthImport:
-        """Bring the month into the collection; `only_changes` skips a known content."""
+    def _import(self, month: Month, *, only_changes: bool) -> tuple[MonthImport, int]:
+        """Bring the month into the collection; `only_changes` skips a known content.
+
+        Returns what it brought and the number of games that it replaced.
+        """
         if not self._user_verified:
             self._client.verify_player()
             self._user_verified = True
@@ -274,9 +287,9 @@ class Synchronization:
         if archive is None:
             # What was left out of the unchanged content still is.
             self._remember(month, record.etag, record.problem, fetched_at=asked_at)
-            return MonthImport(month=str(month), added=0, problem=record.problem)
+            return MonthImport(month=str(month), added=0, problem=record.problem), 0
         selected = select_games(archive.games, self._username)
-        added = self._store.add(self._prepare(game) for game in selected.games)
+        stored = self._store.add(self._prepare(game) for game in selected.games)
         problem = None
         if selected.unreadable:
             problem = (
@@ -286,9 +299,18 @@ class Synchronization:
         # After the games: an ETag is kept, and a month completed, only for games that
         # are stored.
         self._remember(month, archive.etag, problem, fetched_at=asked_at)
-        for game in added:
+        for game in stored.added:
             self._feed.publish("game_added", game.summary().model_dump(mode="json"))
-        return MonthImport(month=str(month), added=len(added), problem=problem)
+        for game in stored.replaced:
+            # What the list and the review of the game show: its state of analysis.
+            progress = AnalysisProgress(
+                **game.summary().model_dump(include={"uuid", "analysis_state", "error_counts"})
+            )
+            self._feed.publish("analysis_progress", progress.model_dump(mode="json"))
+        return (
+            MonthImport(month=str(month), added=len(stored.added), problem=problem),
+            len(stored.replaced),
+        )
 
     def _note_failure(self, month: Month, error: Exception) -> str:
         """Account for a month that could not be imported and return the reason."""
@@ -356,9 +378,10 @@ class Synchronization:
         except DataFileError as error:
             _log.warning("%s", error)
 
-    def _announce(self, added: int) -> None:
+    def _announce(self, added: int, replaced: int) -> None:
         # After the events of the import, so that no news of a game goes before them.
-        if added:
+        # A replaced game may be back in the queue.
+        if added or replaced:
             self._on_new_games()
 
     def _publish_status(self) -> None:

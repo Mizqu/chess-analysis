@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 from chess_com_substitute import USERNAME, archive_game
 
-from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.analyses import AnalysedMove, GameAnalysis
+from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore, LastCheck, SyncState
+from chess_analysis.move_classification import Category
 from chess_analysis.repertoire.storage import DataFileError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "chess_com" / "month_archive.json"
@@ -220,15 +222,16 @@ def test_games_survive_a_restart_newest_first(tmp_path):
     assert restarted.game("unknown") is None
 
 
-def test_a_stored_game_is_neither_repeated_nor_replaced(store):
+def test_a_stored_game_is_not_repeated_and_what_was_found_out_about_it_is_not_replaced(store):
     original = collected(archive_game(1))
-    assert numbered(store.add(original)) == [1]
+    assert numbered(store.add(original).added) == [1]
     changed = original[0].model_copy(update={"opening_id": "english"})
     store.add([changed])
 
-    added = store.add([original[0], *collected(archive_game(2), archive_game(2))])
+    stored = store.add([original[0], *collected(archive_game(2), archive_game(2))])
 
-    assert numbered(added) == [2]
+    assert numbered(stored.added) == [2]
+    assert stored.replaced == []
     assert sorted(numbered(store.games())) == [1, 2]
     assert store.game(original[0].uuid).opening_id is None
 
@@ -369,7 +372,7 @@ def test_an_unknown_version_that_appears_while_running_leaves_the_other_months(
 
     # Once the file is mended, the month is used again without a restart.
     path.write_text('{"schema_version": 1, "games": []}', encoding="utf-8")
-    assert numbered(store.add(november)) == [2]
+    assert numbered(store.add(november).added) == [2]
 
 
 def _damaged_game(change):
@@ -552,3 +555,226 @@ def test_a_change_of_every_game_leaves_a_file_that_cannot_be_read(store, tmp_pat
 
     assert [game.variant_key for game in store.games()] == ["A"]
     assert broken.read_text(encoding="utf-8") == "half a fi"
+
+
+# What chess.com reports again about a stored game (finished game import specification 4.4).
+
+NOVEMBER_FILE = "2026-11.json"
+OCTOBER_END = datetime(2026, 10, 31, 23, 0, tzinfo=UTC)
+OTHER_MOVES = "1. d4 d5 *"
+
+
+def found_out(game: Game) -> Game:
+    """`game` with the opening, variant and analysis that the application found out."""
+    analysis = GameAnalysis(
+        state="ready",
+        depth=16,
+        moves=(
+            AnalysedMove(uci="e2e4", category=Category.GOOD, loss=0.01, clock=None),
+            AnalysedMove(uci="e7e5", category=Category.BLUNDER, loss=0.4, clock=None),
+        ),
+    )
+    return game.model_copy(
+        update={
+            "opening_id": "english",
+            "variant_key": "Partia angielska 1...e5",
+            "variant_split_move": 6,
+            "analysis": analysis,
+        }
+    )
+
+
+@pytest.fixture
+def analysed(store) -> Game:
+    """Game 1 of November, stored with an analysis, a variant and an opening."""
+    [original] = collected(archive_game(1))
+    store.add([original])
+    store.change(original, found_out)
+    return original
+
+
+def reported(**fields) -> list[Game]:
+    """Game 1 as the archive reports it again, with `fields` of its entry changed."""
+    return collected(archive_game(1) | fields)
+
+
+def month_path(tmp_path: Path, name: str = NOVEMBER_FILE) -> Path:
+    return tmp_path / "games" / name
+
+
+def test_another_ranking_replaces_the_game_and_keeps_what_was_found_out_about_it(
+    store, analysed
+):
+    entry = archive_game(1)
+    entry["white"]["rating"] = 1234
+
+    result = store.add(collected(entry))
+
+    assert result.added == []
+    [game] = store.games()
+    assert result.replaced == [game]
+    assert game.white.rating == 1234
+    assert (game.opening_id, game.variant_key, game.variant_split_move) == (
+        "english",
+        "Partia angielska 1...e5",
+        6,
+    )
+    assert game.summary().analysis_state == "ready"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"time_control": "999"},
+        {"rated": False},
+        {"time_class": "rapid"},
+        {"url": "https://www.chess.com/game/live/9"},
+    ],
+    ids=["time control", "rated", "time class", "url"],
+)
+def test_a_change_of_any_other_field_replaces_the_game_too(store, analysed, fields):
+    result = store.add(reported(**fields))
+
+    assert len(result.replaced) == 1
+    [game] = store.games()
+    assert game.analysis.state == "ready"
+    assert {name: getattr(game, name) for name in fields} == fields
+
+
+def test_another_result_replaces_the_game(store, analysed):
+    entry = archive_game(1)
+    entry["black"]["result"] = "timeout"
+
+    store.add(collected(entry))
+
+    [game] = store.games()
+    assert game.black.result == "timeout"
+    assert game.analysis.state == "ready"
+
+
+def test_the_clocks_that_the_archive_adds_to_the_record_keep_the_analysis(store, analysed):
+    clocks = "1. e4 {[%clk 0:09:58.1]} e5 {[%clk 0:09:57.9]} *"
+
+    result = store.add(reported(pgn=clocks))
+
+    [game] = store.games()
+    assert result.replaced == [game]
+    assert game.pgn == clocks
+    assert game.analysis.state == "ready"
+
+
+def test_other_moves_remove_the_analysis_and_the_variant_and_queue_the_game(store, analysed):
+    # What the preparation of the application gives a game of these moves.
+    arriving = reported(pgn=OTHER_MOVES)[0].model_copy(update={"opening_id": "queens-pawn"})
+
+    result = store.add([arriving])
+
+    [game] = store.games()
+    assert result.replaced == [game]
+    assert game.pgn == OTHER_MOVES
+    assert (game.opening_id, game.variant_key, game.variant_split_move) == (
+        "queens-pawn",
+        None,
+        None,
+    )
+    assert game.analysis is None
+    assert game.summary().analysis_state == "queued"
+
+
+def test_the_same_data_leave_the_file_unwritten(store, analysed, tmp_path, monkeypatch):
+    before = month_path(tmp_path).read_bytes()
+    modified = month_path(tmp_path).stat().st_mtime_ns
+    monkeypatch.setattr(
+        "chess_analysis.game_collection.storage._save",
+        lambda *_: pytest.fail("a file without a change was written"),
+    )
+
+    # What the archive brings again, with the opening that the preparation gives it.
+    result = store.add([analysed.model_copy(update={"opening_id": "queens-pawn"})])
+
+    assert (result.added, result.replaced) == ([], [])
+    assert month_path(tmp_path).read_bytes() == before
+    assert month_path(tmp_path).stat().st_mtime_ns == modified
+
+
+def test_a_game_that_ended_in_another_month_moves_to_its_file_with_what_was_found_out(
+    store, analysed, tmp_path
+):
+    other = archive_game(2)
+    store.add(collected(other))
+
+    result = store.add(reported(end_time=int(OCTOBER_END.timestamp())))
+
+    assert result.added == []
+    assert numbered(result.replaced) == [1]
+    assert numbered(store.games()) == [2, 1]
+    october = json.loads(month_path(tmp_path, "2026-10.json").read_text(encoding="utf-8"))
+    november = json.loads(month_path(tmp_path).read_text(encoding="utf-8"))
+    assert [game["uuid"] for game in october["games"]] == [archive_game(1)["uuid"]]
+    assert [game["uuid"] for game in november["games"]] == [other["uuid"]]
+    assert october["games"][0]["end_time"] == int(OCTOBER_END.timestamp())
+    assert october["games"][0]["analysis"]["state"] == "ready"
+    assert numbered(GameStore(tmp_path).games()) == [2, 1]
+
+
+def test_a_game_that_moves_with_other_moves_loses_its_analysis(store, analysed, tmp_path):
+    store.add(reported(end_time=int(OCTOBER_END.timestamp()), pgn=OTHER_MOVES))
+
+    [game] = store.games()
+    assert game.analysis is None
+    assert json.loads(month_path(tmp_path).read_text(encoding="utf-8"))["games"] == []
+    assert numbered(GameStore(tmp_path).games()) == [1]
+
+
+def test_games_of_several_months_are_replaced_in_one_addition(store, tmp_path):
+    first = archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC))
+    second = archive_game(2)
+    store.add(collected(first, second))
+    first["white"]["rating"] = 1111
+    second["white"]["rating"] = 2222
+
+    result = store.add(collected(first, second))
+
+    assert sorted(numbered(result.replaced)) == [1, 2]
+    assert sorted(game.white.rating for game in store.games()) == [1111, 2222]
+
+
+def test_a_file_that_cannot_be_read_is_not_written_over_by_a_replacement(
+    store, analysed, tmp_path
+):
+    path = month_path(tmp_path)
+    damaged = path.read_bytes().replace(b'"rating": 1000', b'"rating": "x"', 1)
+    assert damaged != path.read_bytes()
+    path.write_bytes(damaged)
+    entry = archive_game(1)
+    entry["white"]["rating"] = 1234
+
+    with pytest.raises(DataFileError, match=NOVEMBER_FILE):
+        store.add(collected(entry))
+
+    assert path.read_bytes() == damaged
+
+
+def test_a_game_is_not_moved_into_a_file_that_cannot_be_read(store, analysed, tmp_path):
+    before = month_path(tmp_path).read_bytes()
+    october = month_path(tmp_path, "2026-10.json")
+    october.write_text('{"schema_version": 2, "games": [{"uuid": "x"', encoding="utf-8")
+
+    with pytest.raises(DataFileError, match="2026-10.json"):
+        store.add(reported(end_time=int(OCTOBER_END.timestamp())))
+
+    assert october.read_text(encoding="utf-8").endswith('{"uuid": "x"')
+    assert month_path(tmp_path).read_bytes() == before
+    assert numbered(store.games()) == [1]
+
+
+def test_a_file_that_cannot_be_read_does_not_stop_the_replacement_in_another(
+    store, analysed, tmp_path
+):
+    month_path(tmp_path, "2026-09.json").write_text('{"schema_version": 2', encoding="utf-8")
+    entry = archive_game(1)
+    entry["white"]["rating"] = 1234
+
+    store.add(collected(entry))
+
+    assert [game.white.rating for game in store.games()] == [1234]

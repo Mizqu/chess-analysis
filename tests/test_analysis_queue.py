@@ -1096,3 +1096,24 @@ def test_a_recalculation_that_ends_after_a_new_request_stores_nothing(
     time.sleep(QUIET_SECONDS)
     assert application.game(1).analysis.depth != EARLIER_DEPTH
     assert application.ready() == [1]
+
+
+def test_an_analysis_of_moves_that_the_archive_replaced_meanwhile_stores_nothing(application):
+    application.add(collected(1, moves="1. a3 a6 *"))
+    application.queue.start()
+    first = application.processes.next_search()
+    # The archive reports other moves for the game in analysis.
+    entry = archive_game(1, ended=datetime(2026, 11, 1, tzinfo=UTC))
+    entry["pgn"] = "1. b3 b6 *"
+    [archived] = select_games([entry], USERNAME).games
+    stored = application.store.add([application.queue.prepared(archived)])
+    application.queue.wake()
+    assert len(stored.replaced) == 1
+
+    answer(first)
+    application.answer(POSITIONS - 1)
+    # The game is analysed again, by its new moves; the initial position is known.
+    application.answer(NEW_POSITIONS)
+
+    wait_for(lambda: application.state(1) == "ready")
+    assert [move.uci for move in application.game(1).analysis.moves] == ["b2b3", "b7b6"]
