@@ -836,6 +836,43 @@ def test_a_piece_left_where_it_is_counts_only_when_newly_to_be_won(case, expecte
     assert category(case) == expected
 
 
+# 1...d5 forks the knights on c4 and e4. 2.Nc5 saves one; no move saves both, so the
+# other one is lost by force and not sacrificed.
+FORK = Case(
+    fen="7k/8/3p4/8/2N1N3/8/8/6K1 b - - 0 1",
+    last="d6d5",
+    move="e4c5",
+    best="c4e5 h8g8",
+    before=Cp(0),
+    after=Cp(0),
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        pytest.param(FORK, Category.EXCELLENT, id="a fork: every move loses a knight"),
+        pytest.param(
+            replace(FORK, move="c4e5", best="e4c5 h8g8"),
+            Category.EXCELLENT,
+            id="the same fork, the other knight saved",
+        ),
+        # The knight on g5 has been attacked by the pawn on h6 for long, so it is not
+        # newly to be won, and moving the knight on e5 would leave nothing to win.
+        pytest.param(
+            replace(
+                LEFT_TO_BE_TAKEN,
+                fen="4k3/3p4/7p/4N1N1/8/8/8/4K3 b - - 0 1",
+            ),
+            Category.BRILLIANT,
+            id="an older threat does not make the new one forced",
+        ),
+    ],
+)
+def test_a_loss_that_every_move_has_is_no_sacrifice(case, expected, category):
+    assert category(case) == expected
+
+
 def test_what_the_move_takes_is_taken_off_what_it_leaves(category):
     # Bxg4 wins a pawn while the knight stays to be taken: 3 - 1.
     case = replace(

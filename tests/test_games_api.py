@@ -76,7 +76,7 @@ def filled(store) -> None:
     # Every record has two moves.
     analysed = {
         "state": "ready",
-        "categories_version": 2,
+        "categories_version": 3,
         "depth": 16,
         "moves": [{"uci": "e2e4", "category": "good", "loss": 0, "clock": None}] * 2,
         "positions": [{"cp": 0, "mate": None, "best": None}] * 3,

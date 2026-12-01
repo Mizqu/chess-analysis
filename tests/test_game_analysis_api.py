@@ -233,7 +233,7 @@ def test_the_list_counts_the_user_s_errors(store, start, engine):
     categories = ["miss", "blunder", "blunder", "miss", "mistake", "blunder", "mistake"]
     analysis = {
         "state": "ready",
-        "categories_version": 2,
+        "categories_version": 3,
         "depth": 16,
         "moves": [
             {"uci": "e2e4", "category": category, "loss": 0.3, "clock": None}

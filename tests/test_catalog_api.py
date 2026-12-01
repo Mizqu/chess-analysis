@@ -108,7 +108,7 @@ def collect(data_dir, config_data):
         # file alone, which this store, apart from the application's, may write to.
         analysis = None
         if key is not None:
-            analysis = GameAnalysis(state="ready", depth=16, categories_version=2)
+            analysis = GameAnalysis(state="ready", depth=16, categories_version=3)
         if split_move is None:
             split_move = config_data["repertoire"]["split_move"]
         facts = {
