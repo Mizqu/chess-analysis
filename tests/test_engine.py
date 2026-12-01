@@ -37,7 +37,7 @@ def settings(path: Path, **change) -> EngineConfig:
     values = {
         "path": str(path),
         "live": {"threads": 1, "hash_mb": 16},
-        "background": {"threads": 1, "hash_mb": 16},
+        "background": {"threads": 1, "hash_mb": 16, "processes": 1},
         "build_depth": DEPTH,
         "analysis_depth": DEPTH,
         "analysis_lines": 3,
@@ -260,7 +260,7 @@ def test_an_impossible_position_is_refused_before_the_engine_sees_it(unusable_en
 
 @pytest.mark.engine
 def test_depth_lines_and_settings_reach_the_engine(make_engine, stockfish_path, caplog):
-    engine = make_engine(stockfish_path, background={"threads": 2, "hash_mb": 32})
+    engine = make_engine(stockfish_path, background={"threads": 2, "hash_mb": 32, "processes": 1})
 
     with caplog.at_level(logging.DEBUG, logger="chess.engine"):
         engine.analyse(chess.Board(), 11, 4)
@@ -379,7 +379,7 @@ def test_a_program_that_is_not_an_engine_is_reported_with_its_path(unusable_engi
 def test_a_setting_the_engine_rejects_leaves_no_process(
     make_engine, stockfish_path, engine_processes
 ):
-    engine = make_engine(stockfish_path, background={"threads": 1, "hash_mb": 10**9})
+    engine = make_engine(stockfish_path, background={"threads": 1, "hash_mb": 10**9, "processes": 1})
 
     with pytest.raises(EngineError, match="Hash"):
         engine.analyse(chess.Board(), DEPTH, 1)
@@ -591,16 +591,16 @@ def test_abandoning_a_finished_analysis_keeps_its_stored_result(
 class Request:
     """An analysis asked for in another thread."""
 
-    def __init__(self, engine: Engine, fen: str, **options) -> None:
+    def __init__(self, engine: Engine, fen: str, lines: int = 1, **options) -> None:
         self.outcome = None
         self.thread = threading.Thread(
-            target=self._run, args=(engine, fen, options), daemon=True
+            target=self._run, args=(engine, fen, lines, options), daemon=True
         )
         self.thread.start()
 
-    def _run(self, engine: Engine, fen: str, options: dict) -> None:
+    def _run(self, engine: Engine, fen: str, lines: int, options: dict) -> None:
         try:
-            self.outcome = engine.analyse(chess.Board(fen), DEPTH, 1, **options)
+            self.outcome = engine.analyse(chess.Board(fen), DEPTH, lines, **options)
         except Exception as error:
             self.outcome = error
 
@@ -629,7 +629,7 @@ def substituted(make_engine, unusable_path, processes) -> Engine:
 
 
 def test_the_background_settings_configure_the_process(make_engine, unusable_path, processes):
-    engine = make_engine(unusable_path, background={"threads": 3, "hash_mb": 48})
+    engine = make_engine(unusable_path, background={"threads": 3, "hash_mb": 48, "processes": 1})
 
     request = Request(engine, START)
     finish(processes.next_search())
@@ -729,3 +729,214 @@ def test_closing_ends_the_wait_of_a_held_back_analysis(substituted, processes):
 
         assert isinstance(deferrable.result(), EngineError)
     assert processes.processes == []
+
+
+# Several background processes.
+
+
+@pytest.fixture
+def pool(make_engine, unusable_path, processes) -> Engine:
+    """An engine of two processes over substitutes."""
+    return make_engine(
+        unusable_path, background={"threads": 1, "hash_mb": 16, "processes": 2}
+    )
+
+
+def test_the_number_of_processes_comes_from_the_settings(pool):
+    assert pool.processes == 2
+
+
+def test_searches_run_on_both_processes_but_never_on_more(pool, processes):
+    requests = [Request(pool, fen) for fen in (START, AFTER_E4, CASTLING)]
+    first, second = processes.next_search(), processes.next_search()
+
+    assert first.process is not second.process
+    assert requests[2].waits()
+    assert processes.searches.empty()
+
+    finish(first)
+    third = processes.next_search()
+    # The third one takes the process that has become free.
+    assert third.process is first.process
+    finish(second)
+    finish(third)
+    assert all(len(request.result().lines) == 1 for request in requests)
+    assert len(processes.processes) == 2
+
+
+def test_a_process_starts_only_when_a_search_needs_it(pool, processes):
+    request = Request(pool, START)
+    finish(processes.next_search())
+    request.result()
+    Request(pool, AFTER_E4)
+    finish(processes.next_search())
+
+    assert len(processes.processes) == 1
+
+
+def test_the_same_analysis_asked_at_the_same_time_is_made_once(pool, processes):
+    requests = [Request(pool, START) for _ in range(3)]
+    search = processes.next_search()
+    assert all(request.waits() for request in requests)
+
+    finish(search)
+
+    results = [request.result() for request in requests]
+    assert results[0] == results[1] == results[2]
+    assert len(results[0].lines) == 1
+    assert processes.searches.empty()
+    assert len(processes.processes) == 1
+
+
+def test_the_same_position_with_another_number_of_lines_is_another_analysis(pool, processes):
+    one = Request(pool, START)
+    two = Request(pool, START, lines=2)
+
+    searches = {search.count: search for search in (processes.next_search(), processes.next_search())}
+
+    assert sorted(searches) == [1, 2]
+    searches[1].report(DEPTH, ("e2e4", 0))
+    searches[1].end()
+    searches[2].report(DEPTH, ("e2e4", 0), ("d2d4", 0))
+    searches[2].end()
+    assert len(one.result().lines) == 1
+    assert len(two.result().lines) == 2
+
+
+def test_when_the_search_of_a_shared_analysis_fails_the_other_asker_makes_it(pool, processes):
+    first = Request(pool, START)
+    failing = processes.next_search()
+    second = Request(pool, START)
+    assert second.waits()
+
+    failing.fail()
+
+    assert isinstance(first.result(), EngineError)
+    retry = processes.next_search()
+    assert retry is not failing
+    finish(retry)
+    assert len(second.result().lines) == 1
+
+
+def test_a_non_deferrable_asker_hurries_the_deferrable_search_of_its_analysis(pool, processes):
+    busy = [Request(pool, START), Request(pool, AFTER_E4)]
+    searches = [processes.next_search(), processes.next_search()]
+    queued = Request(pool, CASTLING, deferrable=True)
+    assert queued.waits()
+    wanted = Request(pool, WHITE_MATES_IN_ONE, deferrable=True)
+    assert wanted.waits()
+    urgent = Request(pool, WHITE_MATES_IN_ONE)
+    assert urgent.waits()
+
+    finish(searches[0])
+
+    following = processes.next_search()
+    assert following.board.fen() == WHITE_MATES_IN_ONE
+    finish(following)
+    finish(searches[1])
+    last = processes.next_search()
+    assert last.board.fen() == CASTLING
+    finish(last)
+    assert all(
+        len(request.result().lines) == 1 for request in (*busy, queued, wanted, urgent)
+    )
+
+
+def test_a_waiting_analysis_goes_before_a_deferrable_one_on_the_process_that_frees(
+    pool, processes
+):
+    busy = [Request(pool, START), Request(pool, AFTER_E4)]
+    searches = [processes.next_search(), processes.next_search()]
+    deferrable = Request(pool, CASTLING, deferrable=True)
+    assert deferrable.waits()
+    urgent = Request(pool, WHITE_MATES_IN_ONE)
+    assert urgent.waits()
+
+    finish(searches[1])
+
+    following = processes.next_search()
+    assert following.board.fen() == WHITE_MATES_IN_ONE
+    assert following.process is searches[1].process
+    finish(following)
+    finish(searches[0])
+    finish(processes.next_search())
+    assert all(len(request.result().lines) == 1 for request in (*busy, deferrable, urgent))
+
+
+def test_no_deferrable_search_starts_on_a_free_process_while_it_is_held_back(pool, processes):
+    with pool.holding_back_deferrable():
+        deferrable = Request(pool, START, deferrable=True)
+        assert deferrable.waits()
+        assert processes.searches.empty()
+
+    finish(processes.next_search())
+    assert len(deferrable.result().lines) == 1
+
+
+def test_abandoning_stops_the_searches_on_every_process(pool, processes):
+    abandonment = Abandonment()
+    requests = [Request(pool, fen, abandonment=abandonment) for fen in (START, AFTER_E4)]
+    searches = [processes.next_search(), processes.next_search()]
+    bystander = Request(pool, CASTLING, abandonment=Abandonment())
+    assert bystander.waits()
+
+    abandonment.abandon()
+
+    assert all(search.stopped.wait(WAIT_SECONDS) for search in searches)
+    assert all(isinstance(request.result(), AnalysisAbandoned) for request in requests)
+    # The one that waited is not part of the abandonment: it takes a process that is free.
+    finish(processes.next_search())
+    assert len(bystander.result().lines) == 1
+
+
+def test_an_abandonment_abandons_the_ones_derived_from_it_and_not_the_other_way_round(
+    pool, processes
+):
+    abandonment = Abandonment()
+    derived = abandonment.derive()
+    request = Request(pool, START, abandonment=derived)
+    search = processes.next_search()
+
+    abandonment.abandon()
+
+    assert search.stopped.wait(WAIT_SECONDS)
+    assert isinstance(request.result(), AnalysisAbandoned)
+    with pytest.raises(AnalysisAbandoned):
+        abandonment.derive().check()
+    parent = Abandonment()
+    parent.derive().abandon()
+    parent.check()
+
+
+def test_a_crash_of_one_process_leaves_the_other_searching_and_the_next_use_restarts_it(
+    pool, processes
+):
+    doomed, surviving = Request(pool, START), Request(pool, AFTER_E4)
+    searches = [processes.next_search(), processes.next_search()]
+    by_position = {search.board.fen(): search for search in searches}
+
+    by_position[START].process.die()
+
+    assert isinstance(doomed.result(), EngineError)
+    assert surviving.waits()
+    assert not by_position[AFTER_E4].process.returncode.done()
+    replacement = Request(pool, CASTLING)
+    restarted = processes.next_search()
+    assert restarted.process not in (by_position[START].process, by_position[AFTER_E4].process)
+    assert len(processes.processes) == 3
+    finish(restarted)
+    finish(by_position[AFTER_E4])
+    assert len(surviving.result().lines) == 1
+    assert len(replacement.result().lines) == 1
+
+
+def test_closing_ends_every_process_and_every_wait(pool, processes):
+    requests = [Request(pool, fen) for fen in (START, AFTER_E4, CASTLING)]
+    processes.next_search(), processes.next_search()
+    assert requests[2].waits()
+
+    pool.close()
+
+    assert all(isinstance(request.result(), EngineError) for request in requests)
+    assert all(process.returncode.done() for process in processes.processes)
+    assert len(processes.processes) == 2

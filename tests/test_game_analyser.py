@@ -1,5 +1,8 @@
 """What the analysis of one game finds (games specification 4.9)."""
 
+import threading
+import time
+
 import chess
 import pytest
 from analysis_fakes import BothDatabases, GameEngine
@@ -8,7 +11,7 @@ from chess_com_substitute import USERNAME, archive_game
 from repertoire_fakes import board_after
 
 from chess_analysis.config import load_config
-from chess_analysis.engine import Abandonment, AnalysisAbandoned
+from chess_analysis.engine import Abandonment, AnalysisAbandoned, Engine, EngineError
 from chess_analysis.game_analysis.analyser import GameAnalyser
 from chess_analysis.game_analysis.game_moves import UnreadableGame
 from chess_analysis.game_collection.games import select_games
@@ -287,3 +290,201 @@ def test_an_abandoned_analysis_ends(analyser):
 
     with pytest.raises(AnalysisAbandoned):
         analyser.analyse(game(), abandonment, lambda done, total: None)
+
+
+class ParallelEngine(GameEngine):
+    """The engine with `processes` processes: each analysis takes its time, and the
+    positions of the game end in another order than they start.
+    """
+
+    def __init__(self, processes: int) -> None:
+        super().__init__()
+        self.processes = processes
+        self._lock = threading.Lock()
+        self.running = 0
+        self.most_at_once = 0
+        # Positions whose analysis fails, and positions whose analysis never ends by itself.
+        self.failing: set[str] = set()
+        self.hanging: set[str] = set()
+        self.hung = threading.Semaphore(0)
+        self.ended_abandoned = 0
+
+    def analyse(self, board, depth, lines, abandonment=None, *, deferrable=False):
+        with self._lock:
+            self.running += 1
+            self.most_at_once = max(self.most_at_once, self.running)
+        try:
+            if board.epd() in self.failing:
+                # Fails while the hanging search runs on the other process.
+                assert self.hung.acquire(timeout=10)
+                raise EngineError("Silnik przerwał analizę.")
+            if board.epd() in self.hanging:
+                self.hung.release()
+                while True:
+                    time.sleep(0.01)
+                    abandonment.check()
+            time.sleep((len(board.move_stack) % 3) * 0.02)
+            return super().analyse(board, depth, lines, abandonment, deferrable=deferrable)
+        except AnalysisAbandoned:
+            with self._lock:
+                self.ended_abandoned += 1
+            raise
+        finally:
+            with self._lock:
+                self.running -= 1
+
+
+def parallel_analyser(config_data, write_config, explorer, processes) -> tuple:
+    engine = ParallelEngine(processes)
+    engine.rate("e4 e5 Qh5", Nc6=10)
+    engine.rate(BEFORE_THE_BLUNDER, g6=0, Nf6=Mate(-1))
+    engine.rate(f"{BEFORE_THE_BLUNDER} Nf6", Qxf7=Mate(1))
+    config = load_config(write_config(config_data))
+    return engine, GameAnalyser(
+        engine,
+        explorer,
+        config.openings,
+        config.classification,
+        config.repertoire,
+        depth=config.games.analysis_depth,
+    )
+
+
+def test_two_processes_analyse_the_game_on_both_with_the_result_of_one(
+    config_data, write_config, explorer
+):
+    results = {}
+    for processes in (1, 2, 3):
+        engine, analyser = parallel_analyser(config_data, write_config, explorer, processes)
+        reported = []
+
+        results[processes] = analyse(
+            analyser, game(), lambda done, total: reported.append((done, total))
+        )
+
+        assert reported == [(done, PLIES + 1) for done in range(1, PLIES + 2)]
+        assert engine.most_at_once == processes
+    assert results[2] == results[1]
+    assert results[3] == results[1]
+    assert results[1].analysis.moves[5].category is Category.BLUNDER
+
+
+def test_one_process_asks_for_the_positions_in_the_order_of_the_game(
+    config_data, write_config, explorer
+):
+    engine, analyser = parallel_analyser(config_data, write_config, explorer, 1)
+
+    analyse(analyser, game())
+
+    positions = positions_of("e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#")
+    # Where a second line is asked for, it comes right after the position that decides it.
+    expected = [(position, 16, 1) for position in positions[:-1]] + [(positions[-1], 16, 0)]
+    expected.insert(5, (positions[3], 16, 2))
+    expected.append((positions[6], 16, 2))
+    assert engine.analyses == expected
+
+
+def test_never_more_positions_than_processes_are_asked_at_once_and_all_are_deferrable(
+    config_data, write_config, explorer
+):
+    engine, analyser = parallel_analyser(config_data, write_config, explorer, 2)
+
+    analyse(analyser, game())
+
+    assert engine.most_at_once == 2
+    assert engine.deferrable == [True] * len(engine.analyses)
+
+
+def test_a_failing_position_ends_the_analysis_and_the_searches_that_still_run(
+    config_data, write_config, explorer
+):
+    engine, analyser = parallel_analyser(config_data, write_config, explorer, 2)
+    positions = positions_of("e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#")
+    engine.hanging.add(positions[3])
+    engine.failing.add(positions[2])
+
+    with pytest.raises(EngineError):
+        analyse(analyser, game())
+
+    # Nothing keeps running after the analysis has returned.
+    assert engine.running == 0
+    assert engine.ended_abandoned == 1
+
+
+def test_abandoning_ends_the_searches_of_every_process(config_data, write_config, explorer):
+    engine, analyser = parallel_analyser(config_data, write_config, explorer, 2)
+    positions = positions_of("e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#")
+    engine.hanging.update(positions[:2])
+    abandonment = Abandonment()
+    outcome = []
+
+    def run() -> None:
+        try:
+            analyser.analyse(game(), abandonment, lambda done, total: None)
+        except Exception as error:
+            outcome.append(error)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    assert engine.hung.acquire(timeout=10)
+    assert engine.hung.acquire(timeout=10)
+
+    abandonment.abandon()
+
+    thread.join(10)
+    assert not thread.is_alive()
+    assert isinstance(outcome[0], AnalysisAbandoned)
+    assert engine.running == 0
+
+# How far the same search may end apart on another process (see the test).
+MOST_CENTIPAWNS_APART = 40
+MOST_LOSS_APART = 0.03
+
+
+@pytest.mark.engine
+def test_two_real_processes_find_what_one_finds(
+    config_data, write_config, explorer, stockfish_path, tmp_path, engine_processes
+):
+    config = load_config(write_config(config_data))
+    results = {}
+    for processes in (1, 2):
+        settings = config.engine.model_copy(
+            update={
+                "path": stockfish_path,
+                "background": config.engine.background.model_copy(
+                    update={"threads": 1, "hash_mb": 16, "processes": processes}
+                ),
+            }
+        )
+        engine = Engine(settings, tmp_path / f"data-{processes}")
+        before = len(engine_processes)
+        try:
+            analyser = GameAnalyser(
+                engine,
+                explorer,
+                config.openings,
+                config.classification,
+                config.repertoire,
+                depth=8,
+            )
+            results[processes] = analyse(analyser, game())
+        finally:
+            engine.close()
+        # Both processes did work: the game gave each of them a search.
+        assert len(engine_processes) - before == processes
+    one, two = results[1].analysis, results[2].analysis
+    assert (one.state, one.depth, one.book_unknown) == (two.state, two.depth, two.book_unknown)
+    assert [(m.uci, m.category, m.clock) for m in two.moves] == [
+        (m.uci, m.category, m.clock) for m in one.moves
+    ]
+    assert [p.mate for p in two.positions] == [p.mate for p in one.positions]
+    # Stockfish keeps what it found in its hash from one search to the next, so the
+    # evaluation of a position, and its best move where two are nearly level, depend
+    # on which searches ran before it on the same process.
+    for first, second in zip(one.positions, two.positions, strict=True):
+        assert (first.cp is None) == (second.cp is None)
+        if first.cp is not None:
+            assert first.cp == pytest.approx(second.cp, abs=MOST_CENTIPAWNS_APART)
+    for first, second in zip(one.moves, two.moves, strict=True):
+        assert first.loss == pytest.approx(second.loss, abs=MOST_LOSS_APART)
+    assert results[1].analysis.state == "ready"

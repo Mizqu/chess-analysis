@@ -103,7 +103,8 @@ Wszystkie klucze w `config.yaml` są wymagane; kod nie ma wartości domyślnych.
 | `data_dir` | katalog na dane aplikacji |
 | `engine.path` | plik wykonywalny Stockfisha; musi istnieć |
 | `engine.live.threads`, `engine.live.hash_mb` | wątki i pamięć (MB) procesu na żywo, który analizuje wyświetlaną pozycję |
-| `engine.background.threads`, `engine.background.hash_mb` | wątki i pamięć (MB) procesu w tle: budowanie repertuaru, narzędzie analizy Claude'a i analiza partii |
+| `engine.background.processes` | liczba procesów Stockfisha w tle (dodatnia liczba całkowita); analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów |
+| `engine.background.threads`, `engine.background.hash_mb` | wątki i pamięć (MB) każdego procesu w tle: budowanie repertuaru, narzędzie analizy Claude'a i analiza partii |
 | `engine.build_depth` | głębokość analizy przy budowaniu repertuaru |
 | `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | wartości startowe analizy wyświetlanej pozycji |
 | `explorer.url` | adres Lichess Opening Explorer |
@@ -150,7 +151,9 @@ Odpowiedzi explorera są zapisywane w `data_dir/explorer_cache` i nie wygasają.
 
 ## Dwa procesy Stockfisha
 
-Aplikacja uruchamia dwa procesy Stockfisha, każdy z własnymi wątkami i pamięcią. Proces na żywo obsługuje wyłącznie analizę wyświetlanej pozycji. Proces w tle obsługuje budowanie repertuaru, narzędzie `analyze_position` Claude'a i [analizę partii](#analiza-partii), po jednej analizie naraz; analiza partii przepuszcza dwie pozostałe i czeka, dopóki trwa budowanie. Każdy proces startuje przy pierwszym użyciu, a po awarii uruchamia go ponownie następne użycie; awaria jednego nie zatrzymuje drugiego.
+Aplikacja uruchamia Stockfisha w procesie na żywo i w `engine.background.processes` procesach w tle (w `config.yaml` 1), każdy z własnymi wątkami i pamięcią. Proces na żywo obsługuje wyłącznie analizę wyświetlanej pozycji. Procesy w tle obsługują budowanie repertuaru, narzędzie `analyze_position` Claude'a i [analizę partii](#analiza-partii); każdy liczy jedną analizę naraz, a zlecenie idzie na pierwszy wolny proces. Analiza partii przepuszcza dwa pozostałe rodzaje pracy i czeka, dopóki trwa budowanie. Analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów w tle, a wynik składa w kolejności partii; kolejka nadal analizuje jedną partię naraz. Ta sama pozycja z tymi samymi parametrami nie jest liczona jednocześnie na dwóch procesach: cache wyników jest wspólny. Każdy proces startuje przy pierwszym użyciu, a po awarii uruchamia go ponownie następne użycie; awaria jednego nie zatrzymuje pozostałych. Przerwanie analizy partii (zamknięcie aplikacji, porzucenie, **Analizuj ponownie**) przerywa jej wyszukiwania na wszystkich procesach, a zamknięcie aplikacji kończy wszystkie procesy.
+
+**Obciążenie.** Wątki wszystkich procesów w tle (`engine.background.processes` razy `engine.background.threads`) razem z wątkami procesu na żywo (`engine.live.threads`) nie powinny przekraczać liczby wątków procesora. Wyniki jednej pozycji mogą się różnić o kilka setnych piona przy innej liczbie procesów, bo Stockfish zachowuje w pamięci to, co znalazł w poprzednich wyszukiwaniach; kategorie ruchów zwykle zostają te same.
 
 ## Analiza na żywo
 

@@ -99,12 +99,19 @@ class EngineProcessConfig(_Section):
     hash_mb: PositiveInt
 
 
+class BackgroundEngineConfig(EngineProcessConfig):
+    """What each of the Stockfish processes in the background may use."""
+
+    # How many such processes run side by side.
+    processes: PositiveInt
+
+
 class EngineConfig(_Section):
     path: Annotated[LocalPath, AfterValidator(_require_file)]
     # The process that analyses the position on display.
     live: EngineProcessConfig
-    # The process behind every other analysis.
-    background: EngineProcessConfig
+    # The processes behind every other analysis.
+    background: BackgroundEngineConfig
     build_depth: PositiveInt
     analysis_depth: AnalysisDepth
     analysis_lines: AnalysisLineCount

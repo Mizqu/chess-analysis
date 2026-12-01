@@ -15,7 +15,8 @@ AFTER_E4_C6 = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 REQUIRED_KEYS = """
 server server.port data_dir
 engine engine.path engine.live engine.live.threads engine.live.hash_mb
-engine.background engine.background.threads engine.background.hash_mb engine.build_depth
+engine.background engine.background.threads engine.background.hash_mb
+engine.background.processes engine.build_depth
 engine.analysis_depth engine.analysis_lines
 explorer explorer.url explorer.ratings explorer.speeds explorer.request_interval_seconds
 repertoire repertoire.variant_count repertoire.split_move repertoire.min_move
@@ -130,6 +131,8 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("engine.live.hash_mb", 0),
         ("engine.background.threads", 0),
         ("engine.background.hash_mb", "512"),
+        ("engine.background.processes", 0),
+        ("engine.background.processes", "2"),
         ("engine.build_depth", True),
         ("engine.analysis_depth", 31),
         ("engine.analysis_lines", 11),

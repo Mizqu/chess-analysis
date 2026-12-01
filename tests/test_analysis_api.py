@@ -36,7 +36,7 @@ def real_engine(config_data, stockfish_path) -> None:
     config_data["engine"].update(
         path=str(stockfish_path),
         live={"threads": 1, "hash_mb": 16},
-        background={"threads": 1, "hash_mb": 16},
+        background={"threads": 1, "hash_mb": 16, "processes": 1},
     )
 
 
@@ -533,7 +533,7 @@ def test_stopping_the_application_stops_both_processes(
     config_data["engine"].update(
         path=str(stockfish_path),
         live={"threads": 1, "hash_mb": 16},
-        background={"threads": 1, "hash_mb": 16},
+        background={"threads": 1, "hash_mb": 16, "processes": 1},
     )
     app = create_app(load_config(write_config(config_data)))
 

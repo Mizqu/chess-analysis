@@ -517,7 +517,7 @@ def test_a_rebuild_without_changes_needs_no_requests_and_no_new_analyses(
     serve, configured, stockfish_path, engine_processes
 ):
     configured["engine"].update(
-        path=str(stockfish_path), background={"threads": 1, "hash_mb": 16}, build_depth=8
+        path=str(stockfish_path), background={"threads": 1, "hash_mb": 16, "processes": 1}, build_depth=8
     )
     lichess = Lichess()
     first = serve(lichess)
