@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from chess_analysis.move_classification import Category
+from chess_analysis.move_classification import CATEGORIES_VERSION, Category
 
 # Of a game that has no stored result: waiting for the analysis, or in it now.
 PendingState = Literal["queued", "running"]
@@ -56,6 +56,13 @@ class GameAnalysis(_Record):
     book_unknown: bool = False
     # Why the analysis failed, written for the user.
     problem: str | None = None
+
+    @property
+    def of_earlier_rules(self) -> bool:
+        """Whether the rules that gave its categories have changed since. An analysis
+        without categories, which is not ready, is of no rules.
+        """
+        return self.state == "ready" and self.categories_version < CATEGORIES_VERSION
 
 
 class ErrorCounts(_Record):

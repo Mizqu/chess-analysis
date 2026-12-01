@@ -106,7 +106,9 @@ def collect(data_dir, config_data):
         ]
         # A game with a key has been analysed. The running application then leaves its
         # file alone, which this store, apart from the application's, may write to.
-        analysis = None if key is None else GameAnalysis(state="ready", depth=16)
+        analysis = None
+        if key is not None:
+            analysis = GameAnalysis(state="ready", depth=16, categories_version=2)
         if split_move is None:
             split_move = config_data["repertoire"]["split_move"]
         facts = {

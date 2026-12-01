@@ -49,8 +49,9 @@ class Assistant:
     answer. `create_client` replaces the client that talks to Claude Code. With
     `records_descriptions` Claude also gets the tool that saves a catalog description,
     for the questions whose context takes one. With `position_search` it also gets the
-    tool that finds the user's games with the displayed position. Belongs to one event
-    loop. `close` ends the Claude Code process.
+    tool that finds the user's games with the displayed position. Without
+    `offers_game_context` it has no tool that tells of a reviewed game. Belongs to one
+    event loop. `close` ends the Claude Code process.
     """
 
     def __init__(
@@ -63,6 +64,7 @@ class Assistant:
         keep_conversation: bool,
         records_descriptions: bool = False,
         position_search: PositionSearch | None = None,
+        offers_game_context: bool = True,
     ) -> None:
         self._config = config
         self._engine = engine
@@ -71,6 +73,7 @@ class Assistant:
         self._keep_conversation = keep_conversation
         self._records_descriptions = records_descriptions
         self._position_search = position_search
+        self._offers_game_context = offers_game_context
         # Held while a question is answered and while the session is ended.
         self._turn = asyncio.Lock()
         self._session: ClaudeSession | None = None
@@ -155,6 +158,7 @@ class Assistant:
                 ),
                 records_descriptions=self._records_descriptions,
                 position_search=self._position_search,
+                offers_game_context=self._offers_game_context,
             )
             try:
                 await session.connect()

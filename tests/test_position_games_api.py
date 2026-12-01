@@ -1,20 +1,24 @@
 """The search of the collected games for a position (position games specification 4.1, 6.1)."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import chess
 import httpx
 import pytest
 from chess_com_substitute import USERNAME, ChessComSubstitute, archive_game
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from chess_analysis.chess_com import Month
-from chess_analysis.config import load_config
+from chess_analysis.chess_com import ChessCom, Month
+from chess_analysis.config import ChessComConfig, load_config
+from chess_analysis.game_collection.events import GameFeed
 from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.position_search import PositionSearch
 from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
 from chess_analysis.web.app import create_app
+from chess_analysis.web.position_games import position_games_router
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 NOW = datetime.now(UTC)
@@ -94,11 +98,13 @@ def client(config_data, write_config, substitute) -> TestClient:
     return TestClient(app, base_url=OWN_ADDRESS)
 
 
-def months_back(days: int) -> list[str]:
-    """The months that the last `days` days overlap, oldest first. While none of them
-    has been fetched a day after its end, all of them are missing.
+def earlier_months_back(days: int) -> list[str]:
+    """The months before the current one that the last `days` days overlap, oldest
+    first. While none of them has been fetched a day after its end, all of them are
+    missing.
     """
-    return sorted({f"{NOW - timedelta(days=back):%Y-%m}" for back in range(days + 1)})
+    months = {f"{NOW - timedelta(days=back):%Y-%m}" for back in range(days + 1)}
+    return sorted(months - {f"{NOW:%Y-%m}"})
 
 
 def search(client: TestClient, moves: str, color: str = "white", **params) -> dict:
@@ -133,7 +139,7 @@ def test_a_found_game_is_described(client, store):
         "state": "searched",
         "days": 30,
         "max_move": 15,
-        "missing_months": months_back(30),
+        "missing_months": earlier_months_back(30),
         "record": {"wins": 1, "draws": 0, "losses": 0},
         "games": [
             {
@@ -294,7 +300,7 @@ def test_a_position_beyond_the_move_number_is_out_of_range(client, store):
         "state": "out_of_range",
         "days": 30,
         "max_move": 2,
-        "missing_months": months_back(30),
+        "missing_months": earlier_months_back(30),
         "record": NOTHING,
         "games": [],
     }
@@ -321,7 +327,7 @@ def test_the_initial_position_is_not_searched(client, store):
             "state": "initial_position",
             "days": 30,
             "max_move": 15,
-            "missing_months": months_back(30),
+            "missing_months": earlier_months_back(30),
             "record": NOTHING,
             "games": [],
         }
@@ -491,7 +497,7 @@ def test_the_games_of_an_unreadable_month_are_left_out(client, store, tmp_path):
 
 def test_the_months_of_the_range_that_are_not_complete_are_named(client):
     choose(client, days=90)
-    months = months_back(90)
+    months = earlier_months_back(90)
     # It ended more than a day ago.
     past = months[1]
     assert search(client, "c4")["missing_months"] == months
@@ -524,8 +530,98 @@ def test_the_search_names_the_months_of_its_own_range(store, tmp_path):
 
     result = positions.find(chess.Board(fen_after("c4")), "white")
 
-    assert result.missing_months == ("2026-10", "2026-11")
+    # November, the current month, is not named.
+    assert result.missing_months == ("2026-10",)
     assert asked == [(now - timedelta(days=40), now)]
+
+
+@pytest.mark.parametrize(
+    ("now", "days", "fetched", "missing"),
+    [
+        pytest.param(
+            datetime(2026, 11, 15, 12, tzinfo=UTC), 7, [], [], id="the current month alone"
+        ),
+        pytest.param(
+            datetime(2026, 11, 15, 12, tzinfo=UTC),
+            60,
+            [Month(2026, 9), Month(2026, 10)],
+            [],
+            id="every earlier month complete",
+        ),
+        pytest.param(
+            datetime(2026, 11, 15, 12, tzinfo=UTC),
+            60,
+            [Month(2026, 10)],
+            ["2026-09"],
+            id="an earlier month incomplete",
+        ),
+        pytest.param(
+            datetime(2026, 12, 1, tzinfo=UTC),
+            40,
+            [Month(2026, 10), Month(2026, 11)],
+            ["2026-11"],
+            id="the first second of a month",
+        ),
+        pytest.param(
+            datetime(2026, 12, 1, 23, 59, 59, tzinfo=UTC),
+            40,
+            [Month(2026, 10), Month(2026, 11)],
+            ["2026-11"],
+            id="the last second before the previous month can be complete",
+        ),
+        pytest.param(
+            datetime(2026, 12, 2, tzinfo=UTC),
+            40,
+            [Month(2026, 10), Month(2026, 11)],
+            [],
+            id="a day after the end of the previous month",
+        ),
+        pytest.param(
+            datetime(2027, 1, 1, tzinfo=UTC), 7, [], ["2026-12"], id="the first of a year"
+        ),
+        # Still November in UTC, which is how the months are divided.
+        pytest.param(
+            datetime(2026, 12, 1, 1, tzinfo=timezone(timedelta(hours=2))),
+            40,
+            [Month(2026, 10)],
+            [],
+            id="a clock ahead of UTC",
+        ),
+    ],
+)
+def test_the_current_month_is_not_named_among_the_missing_ones(
+    now, days, fetched, missing, config_data, substitute, store, tmp_path
+):
+    chess_com = ChessComConfig(**config_data["chess_com"])
+    synchronization = Synchronization(
+        chess_com,
+        ChessCom(chess_com, transport=httpx.MockTransport(substitute)),
+        store,
+        GameFeed(),
+        range_days=lambda: days,
+        now=lambda: now,
+    )
+    for month in fetched:
+        synchronization.fetch_month(month)
+    settings = SettingsStore(
+        tmp_path / "data",
+        engine=EngineSettings(lines=3, depth=20),
+        position_search=PositionSearchSettings(days=days, max_move=15),
+    )
+    positions = PositionSearch(
+        store,
+        settings,
+        now=lambda: now,
+        incomplete_months=synchronization.incomplete_months,
+    )
+    app = FastAPI()
+    app.include_router(position_games_router(positions))
+
+    result = positions.find(chess.Board(fen_after("c4")), "white")
+    answered = search(TestClient(app), "c4")
+
+    assert result.missing_months == tuple(missing)
+    assert answered["missing_months"] == missing
 
 
 def test_an_unreadable_settings_file_is_reported(client, tmp_path):

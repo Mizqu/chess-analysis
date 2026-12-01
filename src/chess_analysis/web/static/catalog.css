@@ -281,8 +281,11 @@
 
 /* ---------- A catalog position on its board ---------- */
 
-.layout.catalog-board-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 392px);
+/* The chat has its column to itself: it stands at its foot and grows up to the whole
+   of it. */
+.catalog-board-layout .chat {
+    max-height: calc(100% - 24px);
+    margin-top: auto;
 }
 
 .catalog-position,
@@ -292,8 +295,8 @@
 
 /* The moves take the room that they need, with a scroll of their own: as much of the
    window as the position and the analysis above leave, so that the shown move stays
-   on the screen while the card of the games of the position between them is folded,
-   and no more than the line to a catalog position and the legend take. */
+   on the screen, and no more than the line to a catalog position and the legend
+   take. */
 .catalog-board-layout .record-card {
     min-height: 0;
     max-height: clamp(19rem, calc(100vh - 31rem), 29rem);
@@ -312,10 +315,6 @@
 }
 
 @media (max-width: 1360px) {
-    .layout.catalog-board-layout {
-        grid-template-columns: minmax(0, 1fr) 352px;
-    }
-
     .catalog-card {
         --diagram-size: 264px;
     }

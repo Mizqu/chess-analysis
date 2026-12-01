@@ -1,6 +1,6 @@
 // The review of a collected game: its board from the user's side with the live
-// analysis, the other games of the shown position, its moves with the categories of
-// its analysis, where it leaves the repertoire, the lines saved in it and the
+// analysis, its moves with the categories of its analysis, the other games of the
+// shown position, where it leaves the repertoire, the lines saved in it and the
 // conversation with Claude about it. Moves played on the board beside the game are
 // judged live, and "Wróć do partii" goes back to the game.
 
@@ -82,10 +82,12 @@ export function createGameReview(
     let wantedPly = null
     // Why the latest load of the game failed.
     let failure = null
-    // The request for the game that runs, and the latest state of its analysis that
-    // an event has told since that request was made.
+    // The request for the game that runs, the latest state of its analysis that an
+    // event has told since that request was made, and whether one has told since then
+    // that an analysis ended.
     let request = null
     let toldSince = null
+    let endedSince = false
     // The latest event about a running analysis of the game.
     let progress = null
     // Whether the answer to "Analizuj ponownie" is awaited, and why it was refused.
@@ -280,6 +282,7 @@ export function createGameReview(
         const own = new AbortController()
         request = own
         toldSince = null
+        endedSince = false
         try {
             const answer = await requestJson(
                 `/api/games/${encodeURIComponent(uuid)}`, {signal: own.signal})
@@ -296,21 +299,25 @@ export function createGameReview(
         request = null
         render()
         // The answer may be older than what an event has told meanwhile.
-        if (game !== null && toldSince !== null && toldSince !== game.analysis_state) {
+        if (game !== null && toldSince !== null
+            && (endedSince || toldSince !== game.analysis_state)) {
             load()
         }
     }
 
     // An event tells how far an analysis is. What it found comes with the game, which
-    // is loaded again when the state of the analysis changes.
+    // is loaded again when the state of the analysis changes, and when an analysis
+    // ends: a recalculation replaces that of a game that stays ready.
     function showProgress(event) {
         if (event.uuid !== uuid) {
             return
         }
         progress = event.analysis_state === "running" ? event : null
+        const ended = event.analysis_state === "ready"
         if (request !== null) {
             toldSince = event.analysis_state
-        } else if (event.analysis_state !== game?.analysis_state) {
+            endedSince ||= ended
+        } else if (ended || event.analysis_state !== game?.analysis_state) {
             load()
             return
         }

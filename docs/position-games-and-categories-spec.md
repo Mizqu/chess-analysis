@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 5
 ---
 
 # Partie z tą pozycją, czat w katalogu i nowe kategorie ruchów: specyfikacja
@@ -12,7 +12,7 @@ Rozszerza aplikację z [games-and-catalog-spec.md](games-and-catalog-spec.md) (d
 2. Claude jest dostępny także przy szachownicy katalogu, a we wszystkich czatach potrafi sięgnąć po te partie.
 3. Kategorie ruchów zyskują "genialny", "wspaniały" i "bardzo dobry".
 
-Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1).
+Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1, o stronach wyniku w 4.6 i, po zbudowaniu karty, o liście ruchów nad nią w 4.2).
 
 ## 2. Zakres
 
@@ -45,15 +45,17 @@ Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.
 - Kolejność: od najnowszej. Wynik ma bilans wygrane-remisy-porażki zwróconych partii.
 - Pozycja początkowa nie jest przeszukiwana (pasuje do każdej partii).
 - Pozycja, której półruch jest większy niż `2N`, jest poza zakresem i nie jest przeszukiwana.
-- Wynik podaje miesiące zasięgu, które nie są jeszcze kompletne (4.4).
+- Wynik podaje brakujące miesiące zasięgu: te przed bieżącym, które nie są jeszcze kompletne (4.4).
 - Wyszukiwanie czyta tylko zebrane partie; nie pyta sieci ani silnika.
 
 ### 4.2 Karta "Twoje partie z tej pozycji"
 
 - Jest w prawym panelu pod analizą silnika przy szachownicy: repertuaru, treningu, przeglądu partii i widoku szachownicy katalogu. Na liście kart katalogu jej nie ma.
+- Lista ruchów stoi nad kartą: przy szachownicy repertuaru (razem z "Mój ruch"), przeglądu partii i katalogu. W treningu ruchy są w karcie ćwiczenia, nad analizą.
+- Otwarta karta nie spycha pokazanego ruchu poza okno przy 1440x900 i 1280x800.
 - Śledzi wyświetlaną pozycję, także na liniach karzących, liniach Claude'a, zapisanych liniach i po dowolnych ruchach.
 - Kolor szachownicy: w repertuarze, treningu i katalogu kolor debiutu; w przeglądzie partii kolor użytkownika w oglądanej partii. W przeglądzie oglądana partia jest pomijana.
-- Nagłówek: tytuł, liczba partii i bilans. Pod nim pola "Dni wstecz" i "Do ruchu" oraz lista o ograniczonej wysokości z własnym przewijaniem. Kartę można zwinąć i rozwinąć; stan zwinięcia jest wspólny dla szachownic i trwa do przeładowania strony.
+- Nagłówek: tytuł, liczba partii i bilans. Pod nim pola "Dni wstecz" i "Do ruchu" oraz lista o ograniczonej wysokości z własnym przewijaniem. Kartę można zwinąć i rozwinąć; po załadowaniu strony jest rozwinięta, a stan zwinięcia jest wspólny dla szachownic i trwa do przeładowania strony.
 - Pozycja listy: data, przeciwnik z rankingiem, wynik, tempo, numer ruchu, dalszy ruch z oznaczeniem kategorii albo "koniec partii".
 - Komunikaty zamiast listy: wczytywanie; brak partii z tą pozycją w ostatnich `D` dniach; pozycja początkowa nie jest przeszukiwana; pozycja poza zakresem (do `N`-tego ruchu); błąd z powodem. Brakujące miesiące zasięgu są wymienione nad listą.
 - Po zmianie pozycji spóźniona odpowiedź o poprzedniej nigdy nie trafia na kartę.
@@ -77,6 +79,7 @@ Zmienia spec partii 4.8.
 - Partie ze starszych miesięcy trafiają do kolejki analizy jak inne i nie skracają odstępu sprawdzania.
 - Zmniejszenie zasięgu niczego nie usuwa.
 - Sprawdzanie bieżącego miesiąca działa jak dotąd.
+- Bieżący miesiąc, który przed swoim końcem nie może być kompletny, nie jest brakującym miesiącem: wynik wyszukiwania (4.1) i narzędzia (4.6) go nie wymienia, a karta nie zgłasza go jako braku. Poprzedni miesiąc, dopóki nie jest kompletny (także przed upływem 24 h od końca), jest wymieniany.
 
 ### 4.5 Skok do partii i powrót
 
@@ -89,10 +92,11 @@ Zmienia spec partii 4.8.
 
 ### 4.6 Claude: partie z pozycją
 
-- Czaty repertuaru, przeglądu partii i katalogu mają narzędzie `find_position_games` bez wejścia. Działa dla wyświetlanej pozycji, koloru szachownicy (4.2) i zapisanych ustawień zasięgu; w czacie o partii pomija tę partię.
-- Wynik: pozycja, ustawienia, stan (`searched`, `initial_position`, `out_of_range`), brakujące miesiące, bilans oraz dla każdej partii: data (UTC), wynik, tempo, numer ruchu, dalszy ruch, jego kategoria albo brak, oraz czy partia skończyła się na tej pozycji. Bez nazw i rankingów przeciwników, identyfikatorów i adresów partii.
+- Czaty repertuaru, przeglądu partii i katalogu mają narzędzie `find_position_games`. Jedyne wejście to numer strony `page` (liczba całkowita od 1, domyślnie 1). Działa dla wyświetlanej pozycji, koloru szachownicy (4.2) i zapisanych ustawień zasięgu; w czacie o partii pomija tę partię.
+- Partie są dzielone na strony po 50, od najnowszej: strona 1 to 50 najnowszych pasujących partii, każda następna to kolejne 50 starszych. Rozmiar strony jest stałą w kodzie. Przy niezmienionym zbiorze partii kolejne strony dają wszystkie pasujące partie, bez powtórzeń i braków. Strona dalsza niż ostatnia jest pusta; błędny numer strony i inne wejście dają błąd.
+- Wynik: pozycja, ustawienia, stan (`searched`, `initial_position`, `out_of_range`), brakujące miesiące, bilans wszystkich pasujących partii (taki sam na każdej stronie), liczba pasujących partii, numer strony, informacja, czy jest następna strona, oraz dla każdej partii strony: data (UTC), wynik, tempo, numer ruchu, dalszy ruch, jego kategoria albo brak, oraz czy partia skończyła się na tej pozycji. Bez nazw i rankingów przeciwników, identyfikatorów i adresów partii.
 - Bez debiutu i bez partii (brak koloru) narzędzie zwraca błąd.
-- Instrukcje czatów mówią, że partie użytkownika z pozycją Claude bierze wyłącznie z tego narzędzia.
+- Instrukcje czatów mówią, że partie użytkownika z pozycją Claude bierze wyłącznie z tego narzędzia, i jak pobrać następną stronę.
 - Wyjaśnienie planu i opis katalogowy nie dostają tego narzędzia.
 
 Zmienia spec partii 4.12: zestaw narzędzi czatów to `get_study_context`, `get_game_context`, `analyze_position`, `opening_statistics`, `show_line`, `find_position_games`.
@@ -200,7 +204,7 @@ Zdarzenie `classification` i `GET /api/games/{uuid}` mogą nieść nowe wartośc
 
 ### 6.2 Narzędzie Claude'a
 
-`find_position_games`: bez wejścia, wynik jak w 4.6.
+`find_position_games` (opcjonalnie `page`): wynik jak w 4.6, polami `fen`, `settings` {`days`, `max_move`}, `state`, `missing_months`, `record` {`wins`, `draws`, `losses`}, `matching_games`, `page`, `has_next_page`, `games` (`date`, `result`, `time_class`, `move_number`, `next_move`, `next_move_category`, `ended`).
 
 ### 6.3 Pliki danych
 
