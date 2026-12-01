@@ -48,7 +48,7 @@ Logowanie do czatu i wyjaśnień robi się raz, przy działającym kontenerze; p
 docker compose exec app claude auth login
 ```
 
-Logowanie zostaje w wolumenie `chess-analysis_claude-login` i jest niezależne od Claude Code zainstalowanego w Windows. Usuwa je `docker compose down --volumes`.
+Logowanie zostaje w wolumenie `chess-analysis_claude-login` i jest niezależne od Claude Code zainstalowanego w Windows. Usuwa je `docker compose down --volumes`. Komunikat czatu o braku logowania mówi o poleceniu `claude` i `/login`; w Dockerze zrób to poleceniem powyżej.
 
 - **Konfiguracja:** kontener czyta ten sam `config.yaml` i zastępuje w nim tylko `data_dir` (katalog `D:/chess_analysis_data` zapisany w `compose.yaml`) oraz `engine.path` (Stockfish 19 dla Linuksa). Po zmianie `config.yaml`: `docker compose restart`. Po zmianie `data_dir` albo `server.port` zmień je też w `compose.yaml` i uruchom `docker compose up -d`.
 - **Aktualizacja:** po zmianie kodu ponów `docker compose up -d --build`.
