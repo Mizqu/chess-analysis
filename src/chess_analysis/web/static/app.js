@@ -230,8 +230,13 @@ function captureStudy() {
 // with the `repertoire` of then, or null. Resolves to why that cannot be done, or null.
 async function restoreStudy({repertoire, place}) {
     if (repertoire !== null) {
+        const openingId = state.openingId
         // The server may hold another repertoire by now.
         await loadRepertoire()
+        // The user may have chosen another opening meanwhile.
+        if (state.openingId !== openingId) {
+            return null
+        }
         if (state.repertoireFailure !== null) {
             return `Nie udało się wczytać repertuaru: ${state.repertoireFailure}`
         }
