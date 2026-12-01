@@ -419,6 +419,20 @@ main,
     box-shadow: var(--shadow-card);
 }
 
+/* Why a place did not come back after a jump: over the section, which keeps its size. */
+.visit-problem {
+    position: fixed;
+    top: calc(var(--topbar-height) + 10px);
+    left: 50%;
+    z-index: 3;
+    display: flex;
+    width: max-content;
+    max-width: min(640px, 90vw);
+    align-items: center;
+    gap: 14px;
+    transform: translateX(-50%);
+}
+
 /* ---------- Board ---------- */
 
 .board-row {

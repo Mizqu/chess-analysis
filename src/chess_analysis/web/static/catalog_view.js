@@ -166,6 +166,36 @@ export function createCatalogView(
         }
     }
 
+    // Puts the board of a catalog position, `left` as `board.capture` gave it, back as
+    // it was at a jump from it, with the opening as the server holds it now. Resolves
+    // to why that cannot be done, or null.
+    async function restoreBoard(openingId, left) {
+        const id = encodeURIComponent(openingId)
+        try {
+            const [repertoire, answer] = await Promise.all([
+                requestJson(`/api/openings/${id}`), requestJson(`/api/catalog/${id}`),
+            ])
+            // The user may have turned to something else meanwhile.
+            if (!visible || openingId !== selected || !board.isOpen()) {
+                return null
+            }
+            const variant = answer.variants.find((entry) => entry.id === left.variant.id)
+            if (variant === undefined) {
+                throw new Error("Repertuar zmienił się i nie ma już tego wariantu.")
+            }
+            catalog = answer
+            failure = null
+            draw()
+            board.open({opening: selectedOpening(), repertoire, variant, wanted: left.place})
+        } catch (error) {
+            if (board.isOpen()) {
+                closeBoard()
+            }
+            return error.message
+        }
+        return null
+    }
+
     function closeBoard() {
         board.close()
         boardRoot.hidden = true
@@ -353,6 +383,17 @@ export function createCatalogView(
         refresh(openingId) {
             if (openingId === selected && visible) {
                 load()
+            }
+        },
+
+        // The board of the opened position, to put it back after a jump from it:
+        // `{name, restore}`, see visit_history.js.
+        capture() {
+            const openingId = selected
+            const left = board.capture()
+            return {
+                name: `katalog, ${left.variant.name}`,
+                restore: () => restoreBoard(openingId, left),
             }
         },
 

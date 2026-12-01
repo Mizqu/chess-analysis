@@ -26,6 +26,7 @@ import {createSections} from "./sections.js"
 import {createStatisticsTable} from "./statistics_table.js"
 import {createTabs} from "./tabs.js"
 import {createVariantList} from "./variant_list.js"
+import {createVisitHistory} from "./visit_history.js"
 
 // How long to wait before asking again after the connection to a build was lost.
 const RECONNECT_MILLISECONDS = 2000
@@ -54,6 +55,12 @@ const shownPaths = new Map()
 const section = (id) => document.getElementById(id)
 const statusLine = section("status")
 const sections = createSections(document)
+// The places that were left for a game of a position, to come back to.
+const visits = createVisitHistory({
+    button: document.querySelector("[data-visit-return]"),
+    notice: section("visit-problem"),
+    capture: capturePlace,
+})
 // What is listed beside the board: the moves, the mistakes or the statistics.
 const record = createTabs(section("record"))
 const positions = createPositions(render)
@@ -64,12 +71,10 @@ const categories = createCategoryMemory()
 // The range of the games of a position, shared by the card beside every board.
 const searchSettings = createPositionSearchSettings()
 // Puts the card of the games of a position into `section`. A chosen game opens its
-// review at the position.
+// review at the position, from which the user can come back.
 const positionGames = (section) => createPositionGames(section, {
     settings: searchSettings,
-    onSelect: ({uuid, ply}) => {
-        location.hash = `games/${uuid}/${ply}`
-    },
+    onSelect: ({uuid, ply}) => visits.jump(`games/${uuid}/${ply}`),
 })
 const board = createAnalysedBoard({
     row: section("study").querySelector(".board-row"),
@@ -198,6 +203,46 @@ const controls = {
         go: (place) => navigation.returnToVariant(state.repertoire, place),
         endsRecording: () => true,
     },
+}
+
+// The sections besides the repertoire that have a board of their own.
+function boardViews() {
+    return {games, catalog}
+}
+
+// The place that shows, to come back to after a jump from it: `{name, restore}`, see
+// visit_history.js.
+function capturePlace() {
+    const view = boardViews()[sections.shown()]
+    if (view !== undefined) {
+        return view.capture()
+    }
+    // A finished exercise stays as it is while it is off the screen.
+    return practice.active() ? {name: "trening", restore: () => null} : captureStudy()
+}
+
+function captureStudy() {
+    const left = {repertoire: state.repertoire, place: state.place}
+    return {name: "repertuar", restore: () => restoreStudy(left)}
+}
+
+// Puts the board of the study page back in the `place` that it had at a jump from it,
+// with the `repertoire` of then, or null. Resolves to why that cannot be done, or null.
+async function restoreStudy({repertoire, place}) {
+    if (repertoire !== null) {
+        // The server may hold another repertoire by now.
+        await loadRepertoire()
+        if (state.repertoireFailure !== null) {
+            return `Nie udało się wczytać repertuaru: ${state.repertoireFailure}`
+        }
+    }
+    const found = state.repertoire === null
+        ? place : navigation.placeIn(place, state.repertoire)
+    if (found === null) {
+        return "Repertuar zmienił się i nie ma już tej linii."
+    }
+    replaceBoard(found)
+    return null
 }
 
 function opening(openingId = state.openingId) {
@@ -463,9 +508,9 @@ document.addEventListener("keydown", (event) => {
         return
     }
     // The moves belong to the board of the shown section.
-    const views = {games, catalog}
-    if (sections.shown() in views) {
-        if (views[sections.shown()].step(name)) {
+    const view = boardViews()[sections.shown()]
+    if (view !== undefined) {
+        if (view.step(name)) {
             event.preventDefault()
         }
         return

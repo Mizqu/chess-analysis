@@ -225,6 +225,9 @@ export function createGamesView(section, shared) {
             }
         },
 
+        // The shown review, to put it back after a jump from it, see game_review.js.
+        capture: () => review.capture(),
+
         // Moves through the reviewed game as the control `name` does, "back" or
         // "forward". Returns false while no game is on the screen.
         step: (name) => review.step(name),
