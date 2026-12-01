@@ -1072,6 +1072,42 @@ button.variant {
     overflow: auto;
 }
 
+/* The study panel down to the card of the moves is as high as the panel, so that the
+   moves end inside the window; what follows is reached by scrolling the panel. */
+.fitted-cards {
+    display: flex;
+    min-height: 100%;
+    flex: none;
+    flex-direction: column;
+    gap: inherit;
+}
+
+/* The card of the moves takes the room that the cards above leave. Where that is
+   little, its list keeps two rows and the legend gives way, with a scroll of its own;
+   where it is less still, the saved lines give way too and scroll in their card. */
+.fitted-cards .record-card {
+    min-height: 9rem;
+}
+
+/* As high as what it holds while there is room: it takes the free room before the
+   card of the moves does. */
+.fitted-cards .saved-lines {
+    min-height: 6rem;
+    max-height: max-content;
+    flex: 1000 1 0;
+    overflow-y: auto;
+}
+
+.fitted-cards .tab-panel {
+    min-height: 3.5rem;
+}
+
+.fitted-cards .legend {
+    min-height: 0;
+    flex: 0 1 auto;
+    overflow-y: auto;
+}
+
 #moves h2 {
     margin: 4px 0 6px;
     font-size: 13.5px;

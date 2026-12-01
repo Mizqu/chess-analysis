@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 ---
 
 # Partie z tą pozycją, czat w katalogu i nowe kategorie ruchów: specyfikacja
@@ -12,7 +12,7 @@ Rozszerza aplikację z [games-and-catalog-spec.md](games-and-catalog-spec.md) (d
 2. Claude jest dostępny także przy szachownicy katalogu, a we wszystkich czatach potrafi sięgnąć po te partie.
 3. Kategorie ruchów zyskują "genialny", "wspaniały" i "bardzo dobry".
 
-Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1, o stronach wyniku w 4.6 i, po zbudowaniu karty, o liście ruchów nad nią w 4.2) i 2026-12-01 (limit zapytań do modelu w 4.6, pozycja opisu katalogowego w 4.7).
+Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.8.1, o stronach wyniku w 4.6 i, po zbudowaniu karty, o liście ruchów nad nią w 4.2) oraz z 2026-12-01 (o pokazanym ruchu w repertuarze w 4.2, o limicie zapytań do modelu w 4.6 i o pozycji opisu katalogowego w 4.7).
 
 ## 2. Zakres
 
@@ -53,6 +53,7 @@ Ustalenia z rozmowy z użytkownikiem 2026-11-30 (w tym o figurze z promocji w 4.
 - Jest w prawym panelu pod analizą silnika przy szachownicy: repertuaru, treningu, przeglądu partii i widoku szachownicy katalogu. Na liście kart katalogu jej nie ma.
 - Lista ruchów stoi nad kartą: przy szachownicy repertuaru (razem z "Mój ruch"), przeglądu partii i katalogu. W treningu ruchy są w karcie ćwiczenia, nad analizą.
 - Otwarta karta nie spycha pokazanego ruchu poza okno przy 1440x900 i 1280x800.
+- W repertuarze przy tych rozmiarach pokazany ruch jest w każdej pozycji w całości w oknie i nieucięty przez listę, z kartą partii rozwiniętą i zwiniętą: lista ruchów przewija się za pokazanym ruchem, a karta z listą ruchów kończy się w oknie (panel nieprzewinięty), więc karta partii zaczyna się pod dolną krawędzią okna. Przyjęty koszt: przy wysokości 800 px widać ok. 2-3 wiersze listy. Gdy karty nad listą zabierają więcej miejsca, najpierw ustępuje legenda kategorii, a potem zapisane linie, każde z własnym przewijaniem.
 - Śledzi wyświetlaną pozycję, także na liniach karzących, liniach Claude'a, zapisanych liniach i po dowolnych ruchach.
 - Kolor szachownicy: w repertuarze, treningu i katalogu kolor debiutu; w przeglądzie partii kolor użytkownika w oglądanej partii. W przeglądzie oglądana partia jest pomijana.
 - Nagłówek: tytuł, liczba partii i bilans. Pod nim pola "Dni wstecz" i "Do ruchu" oraz lista o ograniczonej wysokości z własnym przewijaniem. Kartę można zwinąć i rozwinąć; po załadowaniu strony jest rozwinięta, a stan zwinięcia jest wspólny dla szachownic i trwa do przeładowania strony.

@@ -10,20 +10,20 @@ import {button, element, whenChanged} from "./rendering.js"
 // `onGoTo(index)` shows a position of the line; `onExplored(count)` goes back to
 // the position after that many tried moves. Each move carries its category once
 // `categories`, a memory of move_categories.js, knows it. The rendered `startFen` is
-// the start position of the opening.
-export function createMoveList(container, {categories, onGoTo, onExplored}) {
+// the start position of the opening. A `scroller`, the box around the moves that
+// scrolls, unless null follows the shown move: it keeps it in sight when the board
+// goes to another position and when the box or the moves change their size.
+export function createMoveList(container, {categories, scroller = null, onGoTo, onExplored}) {
     const mark = createMoveMarks(container, categories)
     const actions = {mark, onGoTo, onExplored}
 
-    return whenChanged((repertoire, place, startFen) => {
+    function lineMoves(repertoire, place, startFen) {
         if (place.outside !== undefined) {
-            container.replaceChildren(...outsideLine(place, startFen, actions))
-            return
+            return outsideLine(place, startFen, actions)
         }
         const variant = findVariant(repertoire, place.variantId)
         if (variant === null) {
-            container.replaceChildren(...triedMoves(place, startFen, actions))
-            return
+            return triedMoves(place, startFen, actions)
         }
         const heading = element("h2", "", `${variant.name} `,
             element("span", "muted", formatShare(variant.share)))
@@ -60,7 +60,35 @@ export function createMoveList(container, {categories, onGoTo, onExplored}) {
         if (atTarget) {
             parts.push(element("p", "target", "Pozycja docelowa wariantu"))
         }
-        container.replaceChildren(...parts)
+        return parts
+    }
+
+    function reveal() {
+        const current = container.querySelector("[aria-current=step]")
+        if (scroller !== null && current !== null) {
+            keepInSight(scroller, current)
+        }
+    }
+
+    if (scroller !== null) {
+        // The cards around the list, a tab that comes back or the window change its room.
+        const sizes = new ResizeObserver(reveal)
+        sizes.observe(scroller)
+        sizes.observe(container)
+    }
+    // The line that the list shows.
+    let shownLine = null
+
+    return whenChanged((repertoire, place, startFen) => {
+        container.replaceChildren(...lineMoves(repertoire, place, startFen))
+        // Another line, or its start, is read from the heading, as far as the shown
+        // move allows.
+        const atStart = place.index === 0 && place.explored.length === 0
+        if (scroller !== null && (atStart || place.line !== shownLine)) {
+            scroller.scrollTop = 0
+        }
+        shownLine = place.line
+        reveal()
     })
 }
 
@@ -116,13 +144,14 @@ export function createGameMoveList(container, {categories, onGoTo, onExplored}) 
 }
 
 // Scrolls `panel`, and nothing around it, as little as shows the whole of `target`.
+// In whole pixels, rounded up: a scroll position may drop a fraction.
 function keepInSight(panel, target) {
     const room = panel.getBoundingClientRect()
     const wanted = target.getBoundingClientRect()
     if (wanted.top < room.top) {
-        panel.scrollTop -= room.top - wanted.top
+        panel.scrollTop -= Math.ceil(room.top - wanted.top)
     } else if (wanted.bottom > room.bottom) {
-        panel.scrollTop += wanted.bottom - room.bottom
+        panel.scrollTop += Math.ceil(wanted.bottom - room.bottom)
     }
 }
 

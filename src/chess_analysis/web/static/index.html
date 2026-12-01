@@ -114,33 +114,35 @@
                     </section>
                 </div>
                 <div class="side-panel wood">
-                    <section id="analysis" class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
-                    <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
-                        <h2 id="saved-lines-title">Zapisane linie</h2>
-                    </section>
-                    <section id="own-move" class="card" aria-labelledby="own-move-title" hidden>
-                        <h2 id="own-move-title">Mój ruch</h2>
-                        <div data-content></div>
-                    </section>
-                    <div id="record" class="card record-card">
-                        <div class="tabs" role="group" aria-label="Widok">
-                            <button type="button" aria-controls="moves-tab" aria-pressed="true">Ruchy</button>
-                            <button type="button" aria-controls="mistakes-tab" aria-pressed="false">Błędy przeciwnika</button>
-                            <button type="button" aria-controls="statistics-tab" aria-pressed="false">Co grają ludzie</button>
-                        </div>
-                        <section id="moves-tab" class="tab-panel" aria-label="Ruchy">
-                            <div id="moves"></div>
+                    <div class="fitted-cards">
+                        <section id="analysis" class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                        <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
+                            <h2 id="saved-lines-title">Zapisane linie</h2>
                         </section>
-                        <div id="mistakes-tab" class="tab-panel" hidden>
-                            <section id="mistakes" aria-label="Błędy przeciwnika" hidden>
-                                <div data-content></div>
+                        <section id="own-move" class="card" aria-labelledby="own-move-title" hidden>
+                            <h2 id="own-move-title">Mój ruch</h2>
+                            <div data-content></div>
+                        </section>
+                        <div id="record" class="card record-card">
+                            <div class="tabs" role="group" aria-label="Widok">
+                                <button type="button" aria-controls="moves-tab" aria-pressed="true">Ruchy</button>
+                                <button type="button" aria-controls="mistakes-tab" aria-pressed="false">Błędy przeciwnika</button>
+                                <button type="button" aria-controls="statistics-tab" aria-pressed="false">Co grają ludzie</button>
+                            </div>
+                            <section id="moves-tab" class="tab-panel" aria-label="Ruchy">
+                                <div id="moves"></div>
                             </section>
-                            <p class="muted without-variant">Błędy przeciwnika są przy wybranym wariancie.</p>
-                        </div>
-                        <div id="statistics-tab" class="tab-panel" hidden>
-                            <section id="statistics" aria-label="Co grają ludzie">
-                                <div data-content></div>
-                            </section>
+                            <div id="mistakes-tab" class="tab-panel" hidden>
+                                <section id="mistakes" aria-label="Błędy przeciwnika" hidden>
+                                    <div data-content></div>
+                                </section>
+                                <p class="muted without-variant">Błędy przeciwnika są przy wybranym wariancie.</p>
+                            </div>
+                            <div id="statistics-tab" class="tab-panel" hidden>
+                                <section id="statistics" aria-label="Co grają ludzie">
+                                    <div data-content></div>
+                                </section>
+                            </div>
                         </div>
                     </div>
                     <section id="position-games-study" class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>

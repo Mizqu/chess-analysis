@@ -138,6 +138,7 @@ const renderChoices = createChoiceList(section("choices"), {
 section("record").append(categoryLegend())
 const renderMoves = createMoveList(section("moves"), {
     categories,
+    scroller: section("moves-tab"),
     onGoTo: (index) => navigate(navigation.goTo(state.place, index)),
     onExplored: (count) => navigate(
         {...state.place, explored: state.place.explored.slice(0, count)}),
