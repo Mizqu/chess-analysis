@@ -108,7 +108,7 @@ Próba w Dockerze wymaga:
 - `CHESS_CONFIG`: kopia `config.yaml` poza repozytorium (ścieżka bezwzględna) z `server.port` innym niż port użytkownika i z `data_dir` równym `CHESS_DATA_DIR`: kontener nie startuje, gdy `data_dir` albo port w kopii różni się od `CHESS_DATA_DIR` albo `CHESS_PORT`;
 - `CHESS_PORT`: ten sam port co w kopii;
 - `CHESS_DATA_DIR`: ścieżka bezwzględna istniejącego katalogu poza prawdziwym katalogiem danych; w kontenerze `data_dir` z kopii jest zastąpiony ścieżką `/data`, pod którą ten katalog jest zamontowany;
-- `LICHESS_TOKEN`: ustawiony w środowisku polecenia (pusty, gdy próba ma działać bez tokenu; bez zmiennej `docker compose` kończy się błędem).
+- `LICHESS_TOKEN`: ustawiony w środowisku polecenia (pusty, gdy próba ma działać bez tokenu; bez zmiennej kontener nie startuje).
 
 Start ze sprawdzeniem warunków, `python` ze środowiska worktree; w pierwszych czterech przypisaniach wpisz własne wartości:
 

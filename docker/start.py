@@ -6,6 +6,7 @@ address only, so a forwarder passes it the connections that Docker delivers to
 the container's network interface.
 """
 
+import ntpath
 import os
 import subprocess
 import sys
@@ -41,7 +42,7 @@ def main() -> None:
         port = load_config(_CONTAINER_CONFIG).server.port
     except ConfigError as error:
         raise SystemExit(str(error)) from None
-    _require_compose_to_agree(host_data_dir, port)
+    _require_compose_settings(host_data_dir, port)
     if port == _FORWARDED_PORT:
         raise SystemExit(f"server.port: w kontenerze port {port} jest zajęty, wybierz inny")
     subprocess.Popen(
@@ -57,21 +58,25 @@ def main() -> None:
     )
 
 
-def _require_compose_to_agree(data_dir: str, port: int) -> None:
-    """Stop unless compose.yaml mounts the data directory of config.yaml and publishes its port.
+def _require_compose_settings(data_dir: str, port: int) -> None:
+    """Stop unless compose.yaml agrees with config.yaml and gave the Lichess token a value.
 
-    The two files name them separately, and a difference would split the data between the
-    application started on the host and the one in the container, or fail every request.
+    compose.yaml mounts the data directory and publishes the port that config.yaml
+    names; a difference would split the data between the application started on the
+    host and the one in the container, or fail every request. The token comes from the
+    window that runs `docker compose up`; without it the application would run on
+    cached explorer data without saying so.
     """
     try:
         mounted = os.environ["HOST_DATA_DIR"]
         published = os.environ["HOST_PORT"]
+        token_given = os.environ["LICHESS_TOKEN_GIVEN"]
     except KeyError as error:
         raise SystemExit(
             f"Brak zmiennej {error.args[0]}: uruchom kontener przez compose.yaml"
         ) from None
     # Both are paths on the host, which is Windows.
-    if PureWindowsPath(data_dir) != PureWindowsPath(mounted):
+    if PureWindowsPath(ntpath.normpath(data_dir)) != PureWindowsPath(ntpath.normpath(mounted)):
         raise SystemExit(
             f"data_dir: config.yaml ma {data_dir}, a compose.yaml montuje {mounted}; "
             "zmień jedno z nich, żeby się zgadzały"
@@ -80,6 +85,11 @@ def _require_compose_to_agree(data_dir: str, port: int) -> None:
         raise SystemExit(
             f"server.port: config.yaml ma {port}, a compose.yaml publikuje {published}; "
             "zmień jedno z nich, żeby się zgadzały"
+        )
+    if token_given != "yes":
+        raise SystemExit(
+            "LICHESS_TOKEN: nie ustawiono w oknie, w którym działa docker compose up; ustaw go "
+            "albo dopisz pustą linię LICHESS_TOKEN= do pliku .env, żeby uruchomić bez tokenu"
         )
 
 

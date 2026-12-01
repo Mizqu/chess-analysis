@@ -16,16 +16,19 @@ services:
     restart: unless-stopped
     ports:
       # Tylko pętla zwrotna komputera: inny adres wpuściłby do aplikacji sieć lokalną.
-      - "127.0.0.1:${CHESS_PORT:-8765}:8000"
+      - host_ip: 127.0.0.1
+        published: *port
+        target: 8000
     environment:
       HOST_DATA_DIR: *data_dir
       HOST_PORT: *port
       # Daty w ćwiczeniach są datami lokalnymi.
       TZ: Europe/Warsaw
-      # Bez zmiennej w oknie, w którym działa `docker compose up`, polecenie kończy się
-      # błędem, zamiast po cichu odtworzyć kontener bez tokenu. Pusta wartość (plik .env
-      # z linią `LICHESS_TOKEN=`) zostawia aplikację bez tokenu celowo.
-      LICHESS_TOKEN: ${LICHESS_TOKEN?Ustaw LICHESS_TOKEN w tym oknie albo dopisz pustą linię LICHESS_TOKEN= do pliku .env}
+      LICHESS_TOKEN: ${LICHESS_TOKEN-}
+      # "yes", gdy zmienna jest ustawiona, także pusta (plik .env z linią `LICHESS_TOKEN=`
+      # to start bez tokenu na własne życzenie). Bez niej kontener nie startuje, zamiast
+      # po cichu działać bez tokenu; polecenia inne niż `up` nie zależą od tej zmiennej.
+      LICHESS_TOKEN_GIVEN: ${LICHESS_TOKEN+yes}
     healthcheck:
       # Strona odpowiada na porcie z config.yaml; `up --wait` czeka na ten stan.
       test:
