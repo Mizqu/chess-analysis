@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import chess
 
-from chess_analysis.catalog.descriptions import DescriptionView, RecordedContent
+from chess_analysis.catalog.descriptions import Description, RecordedContent
 from chess_analysis.config import Opening
 from chess_analysis.game_analysis.review import ReviewedGame
 from chess_analysis.repertoire.model import Variant
@@ -37,6 +37,10 @@ _CATALOG_RULE = """\
 między pytaniami może przejść do innego wariantu albo debiutu. get_study_context podaje też \
 opis katalogowy pokazanego wariantu (catalog_description). Nie możesz zmieniać opisów: \
 użytkownik robi to sam w katalogu.
+- Pola figur opisu katalogowego odnoszą się do pozycji catalog_description.fen, a nie do \
+wyświetlanej. Zanim odniesiesz figurę z opisu do wyświetlanej pozycji, porównaj obie: ta \
+figura mogła się ruszyć albo zniknąć, a na jej polu może stać inna. Przy outdated true opis \
+dotyczy poprzedniej pozycji katalogowej: powiedz o tym, gdy się na nim opierasz.
 """
 
 # Of every conversation that is not about a game.
@@ -120,9 +124,11 @@ przekażesz temu narzędziu, dlatego:
 class CatalogContext:
     """What the catalog holds about the variant that the user looks at in it."""
 
-    # The saved description of the variant, shown with its catalog position; None
-    # when the variant has none.
-    description: DescriptionView | None
+    # The saved description of the variant; None when the variant has none.
+    description: Description | None
+    # The catalog position of the variant. After a rebuild it can differ from the
+    # position that the description is about.
+    position: chess.Board
 
 
 @dataclass(frozen=True)

@@ -15,12 +15,13 @@ from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from chess_analysis.assistant.events import ShownLine
-from chess_analysis.assistant.prompt import StudyContext
+from chess_analysis.assistant.prompt import CatalogContext, StudyContext
 from chess_analysis.catalog.descriptions import (
     DescriptionRejected,
     PieceColor,
     PieceKind,
     RecordedContent,
+    view,
 )
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Engine, EngineError, Line
@@ -195,13 +196,17 @@ def chess_tools(
             "only_move (jest tylko jedna dobra odpowiedź) i punishment (linia karząca). "
             "variant jest null, gdy pytanie nie dotyczy wariantu. Przy pytaniu z katalogu "
             "debiutów jest też catalog_description, opis katalogowy wariantu w chwili "
-            "pytania: motifs (motywy i plany), pieces (silne i słabe figury: square, pole "
-            "figury, kind: strong albo weak, note, komentarz), state (generated: napisany "
-            "przez Claude'a, edited: zmieniony przez użytkownika, approved: zatwierdzony "
-            "przez niego) i outdated. Opis dotyczy pozycji katalogowej, czyli jednej z "
-            "pozycji linii głównej, niekoniecznie wyświetlanej. outdated true: powstał o "
-            "poprzedniej pozycji katalogowej, więc pola figur nie należą do obecnej. "
-            "catalog_description null: wariant nie ma opisu.",
+            "pytania: fen (pozycja, której dotyczy opis: pierwsze cztery pola FEN, bez "
+            "liczników ruchów), motifs (motywy i plany), pieces (silne i słabe figury: "
+            "square, pole figury, kind: strong albo weak, note, komentarz), state "
+            "(generated: napisany przez Claude'a, edited: zmieniony przez użytkownika, "
+            "approved: zatwierdzony przez niego) i outdated. Pola figur (square) czytaj w "
+            "pozycji catalog_description.fen, a nie w wyświetlanej (position.fen): gdy "
+            "te pozycje się różnią, figura z opisu może w wyświetlanej stać gdzie indziej "
+            "albo już nie istnieć. outdated false: catalog_description.fen to obecna "
+            "pozycja katalogowa wariantu, jedna z pozycji linii głównej. outdated true: "
+            "to poprzednia pozycja katalogowa, więc opis i pola figur nie należą do "
+            "obecnej. catalog_description null: wariant nie ma opisu.",
             _NoInput,
             study,
         ),
@@ -427,11 +432,17 @@ def _describe_context(context: StudyContext) -> dict:
         else _describe_variant(opening.position().fen(), variant),
     }
     if context.catalog is not None:
-        saved = context.catalog.description
-        described["catalog_description"] = (
-            None if saved is None else saved.model_dump(mode="json")
-        )
+        described["catalog_description"] = _describe_catalog_description(context.catalog)
     return described
+
+
+def _describe_catalog_description(catalog: CatalogContext) -> dict | None:
+    """The saved description, with the position that the squares of its pieces belong to."""
+    saved = catalog.description
+    if saved is None:
+        return None
+    shown = view(saved, catalog.position)
+    return {"fen": saved.position} | shown.model_dump(mode="json")
 
 
 def _describe_variant(start_fen: str, variant: Variant) -> dict:

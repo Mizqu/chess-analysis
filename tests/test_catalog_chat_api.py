@@ -50,8 +50,11 @@ RECORDED = RecordedContent.model_validate(
     }
 )
 SAVED = DescriptionContent.model_validate({"motifs": MOTIFS, "pieces": [BISHOP, PAWN]})
+# The position of that description: the first four FEN fields of TARGET.
+DESCRIBED = "rn1qkbnr/pp2pppp/2p5/3pPb2/3P4/8/PPP2PPP/RNBQKBNR w KQkq -"
 # What Claude is told of that description while it is about the catalog position.
 GENERATED = {
+    "fen": DESCRIBED,
     "motifs": MOTIFS,
     "pieces": [BISHOP, PAWN],
     "state": "generated",
@@ -391,6 +394,7 @@ def test_a_question_tells_the_description_as_the_user_has_changed_it(
     first, second = told(claude)
     assert first["catalog_description"] == GENERATED
     assert second["catalog_description"] == {
+        "fen": DESCRIBED,
         "motifs": ["Mój motyw."],
         "pieces": [PAWN],
         "state": state,
@@ -410,7 +414,26 @@ def test_a_description_of_an_earlier_catalog_position_is_told_as_outdated(
     ask(client, fen=START)
 
     [context] = told(claude)
+    # The squares still belong to the earlier catalog position, which is named.
     assert context["catalog_description"] == GENERATED | {"outdated": True}
+
+
+@pytest.mark.parametrize("ask_elsewhere", ["repertoire", "game"])
+def test_the_other_chats_are_not_told_of_a_description(
+    start, data_dir, games, ask_elsewhere
+):
+    describe(data_dir)
+    claude = ClaudeSubstitute(context_turn())
+    question = {"message": "?", "fen": TARGET}
+    if ask_elsewhere == "repertoire":
+        question |= {"opening_id": "caro-kann", "variant_id": "advance"}
+    else:
+        question |= {"game_id": archive_game(1)["uuid"]}
+
+    post(start(claude), question)
+
+    [context] = told(claude)
+    assert set(context) == {"position", "opening", "variant"}
 
 
 class ChangingWhileAnswering(ClaudeSubstitute):
