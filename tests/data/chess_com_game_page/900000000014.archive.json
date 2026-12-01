@@ -1,0 +1,21 @@
+{
+ "uuid": "00000000-0000-4000-a000-900000000014",
+ "url": "https://www.chess.com/game/live/900000000014",
+ "end_time": 1793916279,
+ "time_class": "blitz",
+ "time_control": "180",
+ "rated": true,
+ "rules": "chess",
+ "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+ "white": {
+  "username": "OpponentWhite",
+  "rating": 3269,
+  "result": "timeout"
+ },
+ "black": {
+  "username": "OpponentBlack",
+  "rating": 3066,
+  "result": "win"
+ },
+ "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.11.05\"]\n[Round \"-\"]\n[White \"OpponentWhite\"]\n[Black \"OpponentBlack\"]\n[Result \"0-1\"]\n[Tournament \"https://www.chess.com/tournament/live/second-3-0-thursday-november-05-2026-31201865\"]\n[CurrentPosition \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n[Timezone \"UTC\"]\n[ECO \"A00\"]\n[ECOUrl \"https://www.chess.com/openings/Undefined\"]\n[UTCDate \"2026.11.05\"]\n[UTCTime \"22:01:28\"]\n[WhiteElo \"3269\"]\n[BlackElo \"3066\"]\n[TimeControl \"180\"]\n[Termination \"OpponentBlack won on time\"]\n[StartTime \"22:01:28\"]\n[EndDate \"2026.11.05\"]\n[EndTime \"22:04:39\"]\n[Link \"https://www.chess.com/game/live/900000000014\"]\n\n0-1\n"
+}

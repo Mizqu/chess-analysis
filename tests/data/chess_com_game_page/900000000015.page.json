@@ -1,0 +1,33 @@
+{
+ "game": {
+  "id": 900000000015,
+  "uuid": "00000000-0000-4000-a000-900000000015",
+  "isFinished": true,
+  "isRated": true,
+  "type": "chess960",
+  "typeName": "Chess960",
+  "initialSetup": "brnnkbqr/pppppppp/8/8/8/8/PPPPPPPP/BRNNKBQR w KQkq - 0 1",
+  "moveList": "jrXHlB1Lct6Rmu7StK2Ufm92djRCjtZRKv!1pF3Vgp8?ehHzbd4JtDSDuD2TvlWGlCJCmtGyfeCtdtyrir54pw!3td4iwt1Jow94efVNfe32db21kAzsas45rziqeuYIzIqs",
+  "moveTimestamps": "1742,1805,1702,1755,1693,1694,1647,1615,1587,1584,1526,1590,1391,1560,1348,1572,1358,1573,1200,1501,1143,1511,1128,1439,1056,1425,1022,1431,915,1375,789,1239,787,1247,749,1090,701,1094,720,1013,739,1016,731,1004,554,996,433,920,434,892,195,882,205,854,160,845,153,812,165,785,134,731,131,719,79,725,25",
+  "plyCount": 66,
+  "endTime": 1793981229,
+  "timeControl": {
+   "baseMs": 180000,
+   "incrementMs": 2000
+  },
+  "gameEndReason": "resigned",
+  "colorOfWinner": "black",
+  "pgnHeaders": {
+   "Event": "Live Chess - Chess960",
+   "Site": "Chess.com",
+   "Date": "2026.11.06",
+   "White": "OpponentWhite",
+   "Black": "OpponentBlack",
+   "Result": "0-1",
+   "WhiteElo": 2343,
+   "BlackElo": 2736,
+   "TimeControl": "180+2",
+   "Termination": "OpponentBlack won by resignation"
+  }
+ }
+}

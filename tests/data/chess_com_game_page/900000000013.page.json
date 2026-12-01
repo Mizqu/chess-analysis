@@ -1,0 +1,32 @@
+{
+ "game": {
+  "id": 900000000013,
+  "uuid": "00000000-0000-4000-a000-900000000013",
+  "isFinished": true,
+  "isRated": true,
+  "type": "chess",
+  "typeName": "Standard Chess",
+  "initialSetup": "",
+  "moveList": "kA0SbsYQlB1LgvXPow6Ojr3Vfo2MegMEvKVNKU?3mCNFCLFwnw!Tfe92LSZJAJTJsJQJrz5Qdy2Bgh7RcDRzyOBnef32fn2UOXUSX481DM1UafUM4!MV!SV2n12!S8z989",
+  "moveTimestamps": "2994,2958,2955,2930,2884,2864,2829,2842,2820,2815,2753,2772,2739,2756,2694,2726,2616,2694,2411,2657,2216,2622,2168,2597,2148,2552,2042,2516,1861,2466,1804,2411,1625,2327,1402,2299,1232,2239,1206,2179,948,2036,905,1832,775,1739,654,1691,609,1539,509,1515,293,1496,154,1403,125,1384,114,1354,109,1015,88,962,74,962",
+  "plyCount": 65,
+  "endTime": 1795680433,
+  "timeControl": {
+   "baseMs": 300000
+  },
+  "gameEndReason": "checkmated",
+  "colorOfWinner": "white",
+  "pgnHeaders": {
+   "Event": "Live Chess",
+   "Site": "Chess.com",
+   "Date": "2026.11.26",
+   "White": "Test-Player",
+   "Black": "Opponent",
+   "Result": "1-0",
+   "WhiteElo": 785,
+   "BlackElo": 725,
+   "TimeControl": "300",
+   "Termination": "Test-Player won by checkmate"
+  }
+ }
+}

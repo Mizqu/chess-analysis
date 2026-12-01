@@ -1,0 +1,33 @@
+{
+ "game": {
+  "id": 900000000003,
+  "uuid": "00000000-0000-4000-a000-900000000003",
+  "isFinished": true,
+  "isRated": true,
+  "type": "chess",
+  "typeName": "Standard Chess",
+  "initialSetup": "",
+  "moveList": "kAYIbsZRow0Kmu!Tfo5Qgm6LlBKBuBIBmB90BL2ULuWOeg7ZuJ8!JPZLP494sJ48feTJdJQK",
+  "moveTimestamps": "5981,6016,6021,5985,5805,5995,5816,5972,5836,5897,5759,5777,5583,5622,5581,5545,4618,5543,4650,5353,4628,5138,4648,5088,4498,4575,3869,4594,3879,4631,3767,4372,3661,4377,3647,4154,0",
+  "plyCount": 36,
+  "endTime": 1794147342,
+  "timeControl": {
+   "baseMs": 600000,
+   "incrementMs": 5000
+  },
+  "gameEndReason": "timeout",
+  "colorOfWinner": "black",
+  "pgnHeaders": {
+   "Event": "Live Chess",
+   "Site": "Chess.com",
+   "Date": "2026.11.08",
+   "White": "Test-Player",
+   "Black": "Opponent",
+   "Result": "0-1",
+   "WhiteElo": 928,
+   "BlackElo": 921,
+   "TimeControl": "600+5",
+   "Termination": "Opponent won on time"
+  }
+ }
+}

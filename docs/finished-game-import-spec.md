@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 
 # Wysyłanie skończonej partii z chess.com i procesy analizy w tle: specyfikacja
@@ -82,24 +82,29 @@ Regulamin chess.com zabrania w trakcie gry rozszerzeń, wtyczek i automatycznej 
 1. **Adres:** gdy nie pasuje do gramatyki z 5.1, zwraca 422 "To nie jest adres partii na żywo z chess.com" i nie wysyła żadnego zapytania.
 2. **Partia już w zbiorze** (`url` partii z numerem z adresu, w postaci kanonicznej z 5.1): zwraca 200 z `uuid` i `added: false`, bez zapytania do chess.com. Nie zmienia jej miejsca w kolejce analizy.
 3. **Pobranie:** w przeciwnym razie aplikacja wysyła jedno zapytanie o dane strony partii. Używa tego samego klienta chess.com co synchronizacja: zapytania idą po kolei, z tym samym `User-Agent`, z tą samą przerwą po 429 i bez nazwy gracza w logach i komunikatach błędów. Odpowiedź nie jest zapisywana w żadnym cache.
-4. **Partia niezakończona:** gdy `isFinished` nie jest dokładnie `true`, zwraca 409 "Partia jeszcze trwa. Wyślij ją po zakończeniu." Niczego nie zapisuje i nie liczy. Tak samo traktuje odpowiedź bez tego pola.
+4. **Partia niezakończona:** gdy `isFinished` nie jest dokładnie `true`, zwraca 409 "Partia jeszcze trwa. Wyślij ją po zakończeniu." Niczego nie zapisuje i nie liczy. Tak samo traktuje odpowiedź bez tego pola. Zmierzone w T1: zapytanie bez logowania o partię w toku nie daje odpowiedzi z `isFinished` równym `false`, tylko status 404 z ciałem `{"message":"Game is not found."}`, takim samym jak dla numeru, którego nie ma. Ten przypadek idzie do odmowy "odpowiedź z błędem chess.com, w tym 404" niżej.
 5. **Odmowy:**
    - partia, w której żaden gracz nie jest `chess_com.username` (bez rozróżniania wielkości liter): 422 "To nie jest partia konta <username>";
    - partia innych zasad niż standardowe szachy albo rozpoczęta od innej pozycji niż zwykła (te same warunki co przy archiwum, spec partii 4.8): 422 "Zbiór przyjmuje tylko standardowe szachy od zwykłej pozycji";
-   - ruchy, których nie da się odczytać do końca: 502 "Nie udało się odczytać ruchów partii z chess.com";
+   - ruchy, których nie da się odczytać do końca (zapis ruchów z nieznanym znakiem, nielegalnym ruchem albo nieparzystej długości, mniej zegarów niż półruchów, `plyCount` różny od liczby ruchów, nieznany `gameEndReason`): 502 "Nie udało się odczytać ruchów partii z chess.com";
    - odpowiedź w nieoczekiwanym kształcie albo z błędem chess.com, w tym 404: 502 z komunikatem jak przy archiwum;
    - brak sieci: 503;
    - przerwa po 429: 429 z czasem do następnej próby;
    - nieudany zapis: 500.
 
    Każda odmowa zostawia zbiór bez zmian.
-6. **Zapis:** partia trafia do zbioru z tymi samymi polami, które daje archiwum (spec partii 4.8), według odwzorowania ustalonego w T1 (plan):
-   - `uuid` i `rated` wprost z danych strony partii;
-   - `url` w postaci kanonicznej (5.1);
-   - `end_time`, `time_control` i rankingi;
-   - `time_class` według zasady chess.com, ustalonej w T1;
-   - kody wyniku obu graczy;
-   - PGN z nagłówkami, ruchami i komentarzami `[%clk]`. Odczyt ruchów (`game_moves.read_game`) daje z niego te same ruchy i czasy zegara co PGN z archiwum tej samej partii, z dokładnością zegara do 0,1 s.
+6. **Zapis:** partia trafia do zbioru z tymi samymi polami, które daje archiwum (spec partii 4.8), według odwzorowania ustalonego w T1. Dane strony partii to obiekt `game` z odpowiedzi; poniżej `game.<pole>`. Odwzorowanie dało dla 278 partii zbioru użytkownika te same wartości pól, ruchy i zegary co archiwum, a dla 1659 partii z archiwów (z polem `tcn`) te same ruchy; szczegóły i skrypty w notatce T1.
+   - `uuid` = `game.uuid`; `rated` = `game.isRated`;
+   - `url` w postaci kanonicznej (5.1) z `game.id`;
+   - `end_time` = `game.endTime` (sekundy od 1970, UTC);
+   - `time_control`: z `game.timeControl`, czyli `<baseMs/1000>+<incrementMs/1000>`, a bez przyrostu (`incrementMs` równy 0 albo bez klucza) samo `<baseMs/1000>`, np. `600+5`, `300`; to samo co `game.pgnHeaders.TimeControl`. Czas w ułamkach sekundy: 502;
+   - `time_class` według zasady chess.com: czas partii = `baseMs/1000 + 40 * incrementMs/1000` sekund; poniżej 180 `bullet`, poniżej 600 `blitz`, w przeciwnym razie `rapid`. Zgodne z archiwum dla 1659 partii standardowych (60, 60+1, 180, 180+1, 180+2, 300, 300+1, 300+3, 600, 600+5);
+   - gracze: biali z `game.pgnHeaders.White` i `WhiteElo`, czarni z `Black` i `BlackElo` (nazwa i ranking sprzed partii, takie same jak w archiwum);
+   - kody wyniku: przegrany ma `game.gameEndReason`, zwycięzca `win`; zwycięzcą jest strona z `game.colorOfWinner` (`white` albo `black`). Bez `colorOfWinner` (remis) obaj mają `gameEndReason`. Wyjątek: `doubleforfeit` daje `aborted` u obu graczy (tak zapisuje to archiwum). Przyjmowane `gameEndReason`: `resigned`, `checkmated`, `timeout`, `abandoned`, `agreed`, `repetition`, `stalemate`, `insufficient`, `50move`, `timevsinsufficient`, `doubleforfeit`; każda inna wartość: 502. W zbiorze użytkownika występują `win`, `checkmated`, `resigned`, `timeout`, `abandoned`, `agreed`, `repetition`, `stalemate` i `insufficient`; pozostałe sprawdzono na partiach z publicznych archiwów;
+   - zasady i pozycja początkowa: standardowe szachy to `game.type` równe `chess` i `game.typeName` równe `Standard Chess`; inne wartości (np. `chess960` z `Chess960`) to odmowa z pkt 5. Pozycja początkowa: `game.initialSetup` pusty albo FEN o tej samej pozycji co zwykła (porównanie `epd()`, jak przy archiwum); inna to odmowa;
+   - ruchy: `game.moveList` to zapis TCN chess.com, identyczny z polem `tcn` archiwum, dwa znaki na półruch. Alfabet, w którym indeks znaku to jego kod: `abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?{~}(^)[_]@#$`. Pierwszy znak to pole wyjścia (indeks 0-63: kolumna = indeks mod 8, wiersz = indeks div 8, a1 = 0). Drugi znak o indeksie 0-63 to pole docelowe tak samo. Drugi znak o indeksie `k` od 64 w górę to promocja: figura to element `(k - 64) div 3` listy `q`, `n`, `r`, `b`, a pole docelowe ma indeks `w + d + ((k - 64) mod 3) - 1`, gdzie `w` to indeks pola wyjścia, a `d` to -8 dla `w` poniżej 16 (promocja czarnych) i 8 w przeciwnym razie (promocja białych). Roszada jest ruchem króla o dwa pola. Każdy ruch musi być legalny od zwykłej pozycji, a ich liczba równa `game.plyCount`; inaczej 502;
+   - zegary: `game.moveTimestamps` to liczby całkowite oddzielone przecinkami: dziesiąte części sekundy, które zostają na zegarze gracza po jego półruchu, w kolejności półruchów (`6025` to `[%clk 0:10:02.5]`). Liczą się pierwsze `plyCount` wpisów; w każdej odpowiedzi z T1 jest jeden wpis więcej (zegar gracza na ruchu w chwili końca), który się pomija. Mniej wpisów niż półruchów: 502. Partia bez ruchów ma pustą `moveList` i jeden wpis;
+   - PGN z nagłówkami, ruchami i komentarzami `[%clk]`. Nagłówki: `Event`, `Site`, `Date`, `White`, `Black`, `WhiteElo`, `BlackElo`, `TimeControl`, `Termination` z `game.pgnHeaders`, `Round` równe `-`, `Result` z `colorOfWinner` (`1-0`, `0-1`, `1/2-1/2`) i `Link` równy `url`. Bez `ECO`: kod ze strony różni się od kodu w archiwum w 71 z 278 partii, a aplikacja go z PGN nie czyta. Ruchy w SAN od zwykłej pozycji, każdy z komentarzem `{[%clk h:mm:ss.d]}` (dziesiąta część pominięta, gdy równa 0, jak w archiwum). Odczyt ruchów (`game_moves.read_game`) daje z niego te same ruchy i czasy zegara co PGN z archiwum tej samej partii; w T1 różnica zegara wyniosła 0,0 s dla wszystkich 278 partii, a dopuszczalna jest 0,1 s.
 7. **Po zapisie** partia od razu dostaje debiut, co publikuje zdarzenie `game_added`. Trafia do kolejki analizy **przed wszystkimi czekającymi**, tak jak partia z **Analizuj ponownie**. Partia analizowana w tej chwili nie jest przerywana. Synchronizacja wraca do krótkiego odstępu, jak po nowej partii z bieżącego miesiąca. Odpowiedź: 201 z `uuid` i `added: true`.
 8. **Dwa jednoczesne importy** tej samej partii zapisują ją raz. Obydwa dostają `uuid`, a jeden z nich `added: false`.
 
@@ -134,7 +139,15 @@ Zmienia spec partii 4.8 ("partie się nie powtarzają i nie znikają"):
 
 ### 5.1 Adres partii
 
-- Przyjmowane: `https://www.chess.com/game/live/<numer>` oraz inne postacie adresu skończonej partii na żywo, które T1 znajdzie na stronach chess.com (np. z `/analysis/` albo z parametrami i fragmentem). `<numer>` to cyfry, bez wiodącego zera, najwyżej 20 cyfr. Gramatyka jest zamknięta i sprawdzana tak samo w rozszerzeniu i w aplikacji.
+- Przyjmowane są adresy kart, które chess.com pokazuje dla skończonej partii na żywo (T1 sprawdził każdą postać w Chromium; adres karty to adres po przekierowaniach):
+  - `https://www.chess.com/game/live/<numer>` (ekran partii po jej końcu, wiersze archiwum partii na stronie);
+  - `https://www.chess.com/analysis/game/live/<numer>`, także z końcówką `/review` albo `/analysis` (chess.com przekierowuje adres bez niej na `/review`);
+  - `https://www.chess.com/live/game/<numer>` i `https://www.chess.com/game/<numer>` (krótsze postacie; chess.com obsługuje je bez przekierowania i pokazuje tę samą partię na żywo co `/game/live/<numer>`).
+
+  Po adresie może stać `/`, a potem zapytanie (`?...`) i fragment (`#...`) bez białych znaków; aplikacja ich nie czyta. `<numer>` to cyfry, bez wiodącego zera, najwyżej 20 cyfr. Dozwolony jest tylko schemat `https` i host `www.chess.com`: `chess.com` i `http` chess.com przekierowuje, więc karta ich nie pokazuje. Gramatyka jest zamknięta i sprawdzana tak samo w rozszerzeniu i w aplikacji, na całym adresie naraz (w Pythonie `fullmatch`):
+
+  `https://www\.chess\.com/(?:(?:game/live|live/game|game)/(N)|analysis/game/live/(N)(?:/(?:review|analysis))?)/?(?:[?#]\S*)?`, gdzie `N` to `[1-9][0-9]{0,19}`.
+- Nie są przyjmowane (sprawdzone): `/game/daily/<numer>` (partia korespondencyjna; ten sam numer pod `/game/<numer>` i `/game/live/<numer>` to inna, partia na żywo), `/game/live/<numer>/analysis` (404), `/live#g=<numer>` (chess.com przenosi na `/play/online`), `/analysis?gameId=<numer>` (pusta plansza) i każdy inny host.
 - Postać kanoniczna (pole `url` w zbiorze): `https://www.chess.com/game/live/<numer>`, czyli tak, jak zapisuje ją archiwum.
 - Dane strony partii: `https://www.chess.com/callback/live/game/<numer>`.
 
@@ -166,7 +179,7 @@ Identyfikator rozszerzenia nie jest konfiguracją. Wynika z klucza w manifeście
 - Aplikacja w Dockerze: rozszerzenie łączy się z portem opublikowanym na `127.0.0.1`, a kontener pobiera dane strony partii przez swoją sieć.
 - Zmiana nieoficjalnego adresu przez chess.com: import zwraca 502. Partia przychodzi z archiwum jak dotąd.
 - Archiwum przynosi wysłaną partię w innym miesiącu niż ten, w którym import ją zapisał (inne `end_time` na granicy miesiąca): zastąpienie przenosi ją do pliku właściwego miesiąca. W zbiorze nadal jest jedna.
-- Prośba Chrome o dostęp do sieci lokalnej (Local Network Access): jeśli T1 ustali, że Chrome jej wymaga dla rozszerzenia z `host_permissions`, README opisuje jednorazową zgodę.
+- Prośba Chrome o dostęp do sieci lokalnej (Local Network Access): T1 sprawdził w Chromium 159, że `fetch` z okienka rozszerzenia z `host_permissions` do `127.0.0.1` i `localhost` jej nie wywołuje (bez zgody, bez żądania wstępnego `OPTIONS`, bez nagłówków CORS w odpowiedzi), choć ta sama przeglądarka zawiesza `fetch` z publicznej strony do `127.0.0.1` do czasu zgody. README opisuje jednorazową zgodę tylko wtedy, gdy S3 w Chrome użytkownika (158) pokaże prośbę.
 
 ## 8. Wydajność
 
@@ -190,9 +203,9 @@ Identyfikator rozszerzenia nie jest konfiguracją. Wynika z klucza w manifeście
 
 | Nr | Pytanie | Rozstrzyga |
 |---|---|---|
-| O1 | Odwzorowanie danych strony partii na pola archiwum: kody wyniku z `gameEndReason`/`colorOfWinner`, zasada `time_class`, zegary z `moveTimestamps`, dekodowanie `moveList`, rozpoznanie zasad i pozycji początkowej | T1 |
-| O2 | Postacie adresu skończonej partii na stronach chess.com | T1 |
-| O3 | Czy Chrome pyta o dostęp do sieci lokalnej przy `fetch` z rozszerzenia do `127.0.0.1`, jaki `Origin` wysyła i czy `activeTab` daje adres karty w okienku | T1 |
+| O1 | Odwzorowanie danych strony partii na pola archiwum: kody wyniku z `gameEndReason`/`colorOfWinner`, zasada `time_class`, zegary z `moveTimestamps`, dekodowanie `moveList`, rozpoznanie zasad i pozycji początkowej | T1: rozstrzygnięte w 4.2 pkt 6 |
+| O2 | Postacie adresu skończonej partii na stronach chess.com | T1: rozstrzygnięte w 5.1 |
+| O3 | Czy Chrome pyta o dostęp do sieci lokalnej przy `fetch` z rozszerzenia do `127.0.0.1`, jaki `Origin` wysyła i czy `activeTab` daje adres karty w okienku | T1: nie pyta (Chromium 159); `Origin: chrome-extension://<identyfikator>`; adres karty tak, po wywołaniu akcji. Potwierdzenie w Chrome użytkownika w S3 |
 
 ## 11. Źródła
 

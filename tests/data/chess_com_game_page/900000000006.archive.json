@@ -1,0 +1,21 @@
+{
+ "uuid": "00000000-0000-4000-a000-900000000006",
+ "url": "https://www.chess.com/game/live/900000000006",
+ "end_time": 1794575165,
+ "time_class": "rapid",
+ "time_control": "600+5",
+ "rated": true,
+ "rules": "chess",
+ "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+ "white": {
+  "username": "Test-Player",
+  "rating": 964,
+  "result": "checkmated"
+ },
+ "black": {
+  "username": "Opponent",
+  "rating": 1004,
+  "result": "win"
+ },
+ "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.11.13\"]\n[Round \"-\"]\n[White \"Test-Player\"]\n[Black \"Opponent\"]\n[Result \"0-1\"]\n[CurrentPosition \"r2qk2r/ppp1bppp/3p4/3P4/2P1n3/1PNn1bP1/P2BNP1P/R2QKBR1 w Qkq - 1 12\"]\n[Timezone \"UTC\"]\n[ECO \"A54\"]\n[ECOUrl \"https://www.chess.com/openings/Old-Indian-Defense-Ukrainian-Variation-4.e3\"]\n[UTCDate \"2026.11.13\"]\n[UTCTime \"13:03:13\"]\n[WhiteElo \"964\"]\n[BlackElo \"1004\"]\n[TimeControl \"600+5\"]\n[Termination \"Opponent won by checkmate\"]\n[StartTime \"13:03:13\"]\n[EndDate \"2026.11.13\"]\n[EndTime \"13:06:05\"]\n[Link \"https://www.chess.com/game/live/900000000006\"]\n\n1. c4 {[%clk 0:10:04.5]} 1... e5 {[%clk 0:10:04]} 2. Nc3 {[%clk 0:10:08.9]} 2... Nf6 {[%clk 0:09:38.8]} 3. e3 {[%clk 0:10:11.8]} 3... d6 {[%clk 0:09:41.3]} 4. d4 {[%clk 0:10:14.6]} 4... exd4 {[%clk 0:09:28.3]} 5. exd4 {[%clk 0:10:18.4]} 5... Be7 {[%clk 0:09:31.4]} 6. Nge2 {[%clk 0:10:22.3]} 6... Bg4 {[%clk 0:09:31.8]} 7. g3 {[%clk 0:10:25.2]} 7... Bf3 {[%clk 0:09:33.9]} 8. Rg1 {[%clk 0:10:22.2]} 8... Ne4 {[%clk 0:09:17.5]} 9. Bd2 {[%clk 0:10:02.7]} 9... Nc6 {[%clk 0:09:11.1]} 10. d5 {[%clk 0:10:03.4]} 10... Ne5 {[%clk 0:09:06.7]} 11. b3 {[%clk 0:10:04.9]} 11... Nd3# {[%clk 0:09:00.4]} 0-1\n"
+}
