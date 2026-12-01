@@ -20,6 +20,7 @@ from served_app import events_of, serve, wait_for  # noqa: F401  (`serve` is a f
 
 from chess_analysis.game_collection.games import select_games
 from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.move_classification import CATEGORIES_VERSION
 from chess_analysis.repertoire.model import OwnPosition
 from chess_analysis.repertoire.storage import RepertoireStore
 
@@ -233,7 +234,7 @@ def test_the_list_counts_the_user_s_errors(store, start, engine):
     categories = ["miss", "blunder", "blunder", "miss", "mistake", "blunder", "mistake"]
     analysis = {
         "state": "ready",
-        "categories_version": 2,
+        "categories_version": CATEGORIES_VERSION,
         "depth": 16,
         "moves": [
             {"uci": "e2e4", "category": category, "loss": 0.3, "clock": None}

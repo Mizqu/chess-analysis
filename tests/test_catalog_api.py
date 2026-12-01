@@ -21,6 +21,7 @@ from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
 from chess_analysis.game_collection.analyses import GameAnalysis
 from chess_analysis.game_collection.games import select_games
 from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.move_classification import CATEGORIES_VERSION
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.web.app import create_app
 
@@ -108,7 +109,7 @@ def collect(data_dir, config_data):
         # file alone, which this store, apart from the application's, may write to.
         analysis = None
         if key is not None:
-            analysis = GameAnalysis(state="ready", depth=16, categories_version=2)
+            analysis = GameAnalysis(state="ready", depth=16, categories_version=CATEGORIES_VERSION)
         if split_move is None:
             split_move = config_data["repertoire"]["split_move"]
         facts = {

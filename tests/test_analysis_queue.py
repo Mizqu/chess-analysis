@@ -34,7 +34,7 @@ NEW_POSITIONS = POSITIONS - 1
 # The depth of the analyses that the first rules made; not that of the configuration.
 EARLIER_DEPTH = 11
 # The version of the rules of the position games specification.
-CURRENT_VERSION = 2
+CURRENT_VERSION = 3
 
 
 def pgn(number: int) -> str:

@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 ---
 
 # Partie z tą pozycją, czat w katalogu i nowe kategorie ruchów: specyfikacja
@@ -134,7 +134,7 @@ Zmienia spec partii 4.4.3 i usuwa "genialny" i "świetny" z jej listy poza zakre
 - Zysk bicia na polu: największy wynik materialny, jaki strona na ruchu może uzyskać na tym polu legalnymi biciami, gdy obie strony na przemian biją na nim i każda może przestać; wartości figur jak w spec partii rozdz. 3; zero, gdy żadne bicie się nie opłaca.
 - Po ruchu `m` strony `s` ofiarowana jest figura `s` (skoczek, goniec, wieża, hetman), gdy zysk bicia przeciwnika na jej polu, pomniejszony o wartość figury zbitej ruchem `m`, wynosi co najmniej `classification.brilliant_min_sacrifice` (2), oraz:
   - to figura przestawiona ruchem `m`, albo
-  - jest znana pozycja po poprzednim ruchu `s` (przed ostatnim ruchem przeciwnika) i w niej przeciwnik nie miał na tym polu takiego zysku z bicia tej figury. Dzięki temu figura wisząca od poprzedniego ruchu nie liczy się drugi raz.
+  - jest znana pozycja po poprzednim ruchu `s` (przed ostatnim ruchem przeciwnika) i w niej przeciwnik nie miał na tym polu zysku z bicia tej figury wynoszącego co najmniej `classification.brilliant_min_sacrifice` (bez odejmowania figury zbitej ruchem `m`, bo w tamtej pozycji `m` jeszcze nie padł), a ponadto w pozycji przed `m` istnieje legalny ruch niedający szacha, po którym `s` nie ma ofiarowanej figury w rozumieniu tego rozdziału bez tego ostatniego warunku. Szach nie ratuje, bo przeciwnik odpowiada na niego, a figura wisi dalej. Dzięki pierwszemu warunkowi figura wisząca od poprzedniego ruchu nie liczy się drugi raz; dzięki drugiemu strata wymuszona ostatnim ruchem przeciwnika (widełki, podwójny atak: żaden ruch nie ratuje wszystkiego) nie jest poświęceniem.
 - W ruchu promującym figura powstała z promocji nie jest ofiarowana; pozostałe figury ocenia się jak wyżej.
 - `m` jest poświęceniem, gdy po nim ofiarowana jest co najmniej jedna figura.
 
@@ -171,7 +171,7 @@ Genialny "!!", wspaniały "!", bardzo dobry: ikona kciuka w górę. Każda ma w�
 
 ### 4.9 Przeliczenie zapisanych analiz
 
-- Zapisana analiza ma numer wersji reguł kategorii (stała w kodzie; ten dokument: 2; brak pola: 1).
+- Zapisana analiza ma numer wersji reguł kategorii (stała w kodzie; ten dokument: 3; brak pola: 1). Wersja 3 zmieniła 4.8.1: strata wymuszona nie jest poświęceniem.
 - Gotowe analizy starszej wersji aplikacja przelicza sama w tle, na zapisanej głębokości, z cache silnika, bez udziału użytkownika. Kolejka bierze razem partie bez analizy i partie do przeliczenia, od najnowszej; **Analizuj ponownie** nadal idzie przed nimi.
 - Do czasu przeliczenia partia pozostaje gotowa i pokazuje stare kategorie.
 - Gdy przy przeliczaniu baza mistrzów jest niedostępna dla ruchu partii, która wcześniej miała pełne dane o teorii, zostaje stara analiza, a próba powtarza się po następnym uruchomieniu. Inny błąd przeliczenia także zostawia starą analizę, z wpisem w logu.

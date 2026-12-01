@@ -14,6 +14,7 @@ from chess_analysis.__main__ import main
 from chess_analysis.config import load_config
 from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
+from chess_analysis.move_classification import CATEGORIES_VERSION
 from chess_analysis.web.app import create_app
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
@@ -76,7 +77,7 @@ def filled(store) -> None:
     # Every record has two moves.
     analysed = {
         "state": "ready",
-        "categories_version": 2,
+        "categories_version": CATEGORIES_VERSION,
         "depth": 16,
         "moves": [{"uci": "e2e4", "category": "good", "loss": 0, "clock": None}] * 2,
         "positions": [{"cp": 0, "mate": None, "best": None}] * 3,

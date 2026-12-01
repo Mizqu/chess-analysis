@@ -33,7 +33,7 @@ _PIECE_VALUES = {
 _SACRIFICEABLE = (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
 # The version of the rules of this module, which a stored analysis of a game keeps
 # beside the categories that the rules gave.
-CATEGORIES_VERSION = 2
+CATEGORIES_VERSION = 3
 
 
 class Category(StrEnum):
@@ -230,19 +230,37 @@ def _is_sacrifice(board: chess.Board, move: chess.Move, points: int) -> bool:
 
     The opponent has to win at least `points` more on the square of the piece than
     `move` takes. The piece is the one that moves, or one that the opponent could not
-    win that much with before its last move, so that a piece counts only once. A
-    piece that `move` promotes to is not given up by it.
+    win that much with before its last move, so that a piece counts only once. The
+    second kind counts only when some legal move gives no piece up: where every move
+    loses one (a fork), the loss was forced and nothing was sacrificed. A move that
+    gives check does not count as one that gives nothing up, because the opponent
+    answers it and the piece is still there afterwards. A piece that `move` promotes
+    to is not given up by it.
     """
-    side = board.turn
-    taken = _captured_value(board, move)
-    position = board.copy(stack=False)
-    position.push(move)
-    # The position after the previous move of `side`, the opponent to move; unknown
+    # The position after the previous move of the side, the opponent to move; unknown
     # without the opponent's move that led to `board`.
     previous = None
     if board.move_stack:
         previous = board.copy(stack=1)
         previous.pop()
+    given_up = _pieces_given_up(board, move, points, previous)
+    if move.to_square in given_up:
+        return True
+    return bool(given_up) and any(
+        not board.gives_check(other) and not _pieces_given_up(board, other, points, previous)
+        for other in board.legal_moves
+    )
+
+
+def _pieces_given_up(
+    board: chess.Board, move: chess.Move, points: int, previous: chess.Board | None
+) -> set[chess.Square]:
+    """The squares of the pieces that `move` gives up, before the loss is judged forced."""
+    side = board.turn
+    taken = _captured_value(board, move)
+    position = board.copy(stack=False)
+    position.push(move)
+    squares = set()
     for piece in _SACRIFICEABLE:
         for square in position.pieces(piece, side):
             if move.promotion and square == move.to_square:
@@ -252,8 +270,8 @@ def _is_sacrifice(board: chess.Board, move: chess.Move, points: int) -> bool:
             if square == move.to_square or (
                 previous is not None and _exchange_gain(previous, square) < points
             ):
-                return True
-    return False
+                squares.add(square)
+    return squares
 
 
 def _exchange_gain(board: chess.Board, square: chess.Square, enough: float = math.inf) -> int:
