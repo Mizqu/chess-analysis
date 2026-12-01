@@ -852,6 +852,32 @@ FORK = Case(
     ("case", "expected"),
     [
         pytest.param(FORK, Category.EXCELLENT, id="a fork: every move loses a knight"),
+        # Nf6+ and Ra8+ give check, which only delays the capture of the other knight.
+        pytest.param(
+            replace(
+                FORK,
+                fen="6k1/8/3p4/8/2N1N3/8/8/R5K1 b - - 0 1",
+                best="c4e5 g8f8",
+            ),
+            Category.EXCELLENT,
+            id="a fork that checks cannot answer",
+        ),
+        pytest.param(
+            replace(FORK, fen="8/7k/3p4/8/2N1N3/8/8/6K1 b - - 0 1", best="c4e5 h7g8"),
+            Category.EXCELLENT,
+            id="a knight that gives check cannot save both",
+        ),
+        # The knight walks to f6, where the king takes it: that piece is given up by the move.
+        pytest.param(
+            replace(
+                FORK,
+                fen="8/6k1/3p4/8/2N1N3/8/8/6K1 b - - 0 1",
+                move="e4f6",
+                best="c4e5 g7f8",
+            ),
+            Category.BRILLIANT,
+            id="the piece that the move puts en prise counts even in a fork",
+        ),
         pytest.param(
             replace(FORK, move="c4e5", best="e4c5 h8g8"),
             Category.EXCELLENT,

@@ -232,8 +232,10 @@ def _is_sacrifice(board: chess.Board, move: chess.Move, points: int) -> bool:
     `move` takes. The piece is the one that moves, or one that the opponent could not
     win that much with before its last move, so that a piece counts only once. The
     second kind counts only when some legal move gives no piece up: where every move
-    loses one (a fork), the loss was forced and nothing was sacrificed. A piece that
-    `move` promotes to is not given up by it.
+    loses one (a fork), the loss was forced and nothing was sacrificed. A move that
+    gives check does not count as one that gives nothing up, because the opponent
+    answers it and the piece is still there afterwards. A piece that `move` promotes
+    to is not given up by it.
     """
     # The position after the previous move of the side, the opponent to move; unknown
     # without the opponent's move that led to `board`.
@@ -245,7 +247,8 @@ def _is_sacrifice(board: chess.Board, move: chess.Move, points: int) -> bool:
     if move.to_square in given_up:
         return True
     return bool(given_up) and any(
-        not _pieces_given_up(board, other, points, previous) for other in board.legal_moves
+        not board.gives_check(other) and not _pieces_given_up(board, other, points, previous)
+        for other in board.legal_moves
     )
 
 
