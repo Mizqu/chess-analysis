@@ -77,6 +77,11 @@ Speed = Literal["ultraBullet", "bullet", "blitz", "rapid", "classical", "corresp
 # The ranges that a position analysis accepts.
 AnalysisDepth = Annotated[int, Field(ge=8, le=30)]
 AnalysisLineCount = Annotated[int, Field(ge=1, le=10)]
+# The widest range in which the games can be searched for a position.
+MAX_SEARCH_DAYS = 90
+MAX_SEARCH_MOVE = 20
+SearchDays = Annotated[int, Field(ge=1, le=MAX_SEARCH_DAYS)]
+SearchMaxMove = Annotated[int, Field(ge=1, le=MAX_SEARCH_MOVE)]
 
 
 class _Section(BaseModel):
@@ -141,6 +146,16 @@ class CatalogConfig(_Section):
 
 
 class ClassificationConfig(_Section):
+    excellent_max_loss: Share
+    # By how much the expected result of the best move has to exceed that of the
+    # second best one for a great move.
+    great_min_gap: Share
+    # The material, in pawns, that a brilliant move gives up at least.
+    brilliant_min_sacrifice: PositiveInt
+    # The expected result that a brilliant move leaves its side at least.
+    brilliant_min_result: Share
+    # A move is brilliant only where the alternative stays below this expected result.
+    brilliant_max_alternative: Share
     good_max_loss: Share
     inaccuracy_max_loss: Share
     mistake_max_loss: Share
@@ -152,9 +167,15 @@ class ClassificationConfig(_Section):
 
     @model_validator(mode="after")
     def _loss_thresholds_are_ordered(self) -> "ClassificationConfig":
-        if not self.good_max_loss <= self.inaccuracy_max_loss <= self.mistake_max_loss:
+        if not (
+            self.excellent_max_loss
+            <= self.good_max_loss
+            <= self.inaccuracy_max_loss
+            <= self.mistake_max_loss
+        ):
             raise ValueError(
-                "progi muszą spełniać good_max_loss <= inaccuracy_max_loss <= mistake_max_loss"
+                "progi muszą spełniać excellent_max_loss <= good_max_loss <= "
+                "inaccuracy_max_loss <= mistake_max_loss"
             )
         return self
 
@@ -196,6 +217,15 @@ class GamesConfig(_Section):
     analysis_depth: PositiveInt
 
 
+class PositionSearchConfig(_Section):
+    """The range of the search of the games for a position, until the user chooses one."""
+
+    # Games that ended at most so many days back.
+    days: SearchDays
+    # Positions up to Black's move of this number.
+    max_move: SearchMaxMove
+
+
 class Config(_Section):
     server: ServerConfig
     data_dir: LocalPath
@@ -209,6 +239,7 @@ class Config(_Section):
     assistant: AssistantConfig
     chess_com: ChessComConfig
     games: GamesConfig
+    position_search: PositionSearchConfig
 
     @field_validator("catalog")
     @classmethod

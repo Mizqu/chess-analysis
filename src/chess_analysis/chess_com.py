@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
@@ -52,7 +52,7 @@ class ChessComUnexpectedShape(ChessComError):
     """The response does not have the shape that the API documents."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class Month:
     """A calendar month in UTC, as chess.com divides the archives."""
 
@@ -62,6 +62,20 @@ class Month:
     @classmethod
     def of(cls, moment: datetime) -> "Month":
         return cls(moment.year, moment.month)
+
+    @classmethod
+    def overlapping(cls, since: datetime, until: datetime) -> tuple["Month", ...]:
+        """The months that the period from `since` to `until` overlaps, oldest first.
+
+        Both times have their zone.
+        """
+        first = cls.of(since.astimezone(UTC))
+        months = []
+        month = cls.of(until.astimezone(UTC))
+        while month >= first:
+            months.append(month)
+            month = month.previous()
+        return tuple(reversed(months))
 
     def previous(self) -> "Month":
         if self.month == 1:

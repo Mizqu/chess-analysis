@@ -47,7 +47,8 @@ export function formatDate(date) {
     return DATE.format(new Date(date))
 }
 
-// The local date of a time written as "2026-11-28T23:30:00Z".
+// The local date of a time written as "2026-11-28T23:30:00Z", or given in
+// milliseconds since 1970.
 export function formatLocalDate(timestamp) {
     return LOCAL_DATE.format(new Date(timestamp))
 }

@@ -16,6 +16,8 @@ import {createMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
 import {createOpeningList} from "./opening_list.js"
 import {createChoiceList, createOwnMovePanel, ownPositionAt} from "./own_move.js"
+import {createPositionGames} from "./position_games.js"
+import {createPositionSearchSettings} from "./position_search_settings.js"
 import {createPositions} from "./positions.js"
 import {createPracticeView} from "./practice_view.js"
 import {createSavedLineStore} from "./saved_line_store.js"
@@ -24,6 +26,7 @@ import {createSections} from "./sections.js"
 import {createStatisticsTable} from "./statistics_table.js"
 import {createTabs} from "./tabs.js"
 import {createVariantList} from "./variant_list.js"
+import {createVisitHistory} from "./visit_history.js"
 
 // How long to wait before asking again after the connection to a build was lost.
 const RECONNECT_MILLISECONDS = 2000
@@ -52,6 +55,12 @@ const shownPaths = new Map()
 const section = (id) => document.getElementById(id)
 const statusLine = section("status")
 const sections = createSections(document)
+// The places that were left for a game of a position, to come back to.
+const visits = createVisitHistory({
+    button: document.querySelector("[data-visit-return]"),
+    notice: section("visit-problem"),
+    capture: capturePlace,
+})
 // What is listed beside the board: the moves, the mistakes or the statistics.
 const record = createTabs(section("record"))
 const positions = createPositions(render)
@@ -59,6 +68,14 @@ const positions = createPositions(render)
 const engineSettings = createEngineSettings()
 // The categories of the moves, shared by every board and move list.
 const categories = createCategoryMemory()
+// The range of the games of a position, shared by the card beside every board.
+const searchSettings = createPositionSearchSettings()
+// Puts the card of the games of a position into `section`. A chosen game opens its
+// review at the position, from which the user can come back.
+const positionGames = (section) => createPositionGames(section, {
+    settings: searchSettings,
+    onSelect: ({uuid, ply}) => visits.jump(`games/${uuid}/${ply}`),
+})
 const board = createAnalysedBoard({
     row: section("study").querySelector(".board-row"),
     panel: section("analysis"),
@@ -67,6 +84,7 @@ const board = createAnalysedBoard({
     legalMoves: () => positions.get(shownFen()).legalMoves,
     onMove: playMove,
 })
+const studyGames = positionGames(section("position-games-study"))
 const renderOpenings = createOpeningList(section("openings"), {
     onSelect: selectOpening,
     onBuild: startBuild,
@@ -83,12 +101,13 @@ const lineStore = createSavedLineStore()
 const savedLines = createSavedLines(section("saved-lines"),
     {store: lineStore, onOpen: showSavedLine, keeping: ["Początek", "Wróć do wariantu"]})
 const games = createGamesView(document.querySelector('[data-section="games"]'),
-    {settings: engineSettings, categories, lineStore})
+    {settings: engineSettings, categories, lineStore, positionGames})
 sections.follow((name, detail) => games.show(name === "games", detail))
 const catalog = createCatalogView(document.querySelector('[data-section="catalog"]'), {
     settings: engineSettings,
     categories,
     lineStore,
+    positionGames,
     onBuild: (openingId) => startBuild(openingId, false),
 })
 sections.follow((name) => catalog.show(name === "catalog"))
@@ -97,6 +116,7 @@ const practice = createPracticeView(section("practice"), {
     study: section("study"),
     settings: engineSettings,
     categories,
+    positionGames,
     savedLines: createSavedLines(section("practice").querySelector("[data-saved-lines]"), {
         store: lineStore,
         // The line is stepped through on the board of the study page.
@@ -118,6 +138,7 @@ const renderChoices = createChoiceList(section("choices"), {
 section("record").append(categoryLegend())
 const renderMoves = createMoveList(section("moves"), {
     categories,
+    scroller: section("moves-tab"),
     onGoTo: (index) => navigate(navigation.goTo(state.place, index)),
     onExplored: (count) => navigate(
         {...state.place, explored: state.place.explored.slice(0, count)}),
@@ -185,6 +206,51 @@ const controls = {
     },
 }
 
+// The sections besides the repertoire that have a board of their own.
+function boardViews() {
+    return {games, catalog}
+}
+
+// The place that shows, to come back to after a jump from it: `{name, restore}`, see
+// visit_history.js.
+function capturePlace() {
+    const view = boardViews()[sections.shown()]
+    if (view !== undefined) {
+        return view.capture()
+    }
+    // A finished exercise stays as it is while it is off the screen.
+    return practice.active() ? {name: "trening", restore: () => null} : captureStudy()
+}
+
+function captureStudy() {
+    const left = {repertoire: state.repertoire, place: state.place}
+    return {name: "repertuar", restore: () => restoreStudy(left)}
+}
+
+// Puts the board of the study page back in the `place` that it had at a jump from it,
+// with the `repertoire` of then, or null. Resolves to why that cannot be done, or null.
+async function restoreStudy({repertoire, place}) {
+    if (repertoire !== null) {
+        const openingId = state.openingId
+        // The server may hold another repertoire by now.
+        await loadRepertoire()
+        // The user may have chosen another opening meanwhile.
+        if (state.openingId !== openingId) {
+            return null
+        }
+        if (state.repertoireFailure !== null) {
+            return `Nie udało się wczytać repertuaru: ${state.repertoireFailure}`
+        }
+    }
+    const found = state.repertoire === null
+        ? place : navigation.placeIn(place, state.repertoire)
+    if (found === null) {
+        return "Repertuar zmienił się i nie ma już tej linii."
+    }
+    replaceBoard(found)
+    return null
+}
+
 function opening(openingId = state.openingId) {
     return state.openings.find((entry) => entry.id === openingId)
 }
@@ -211,6 +277,7 @@ function render() {
     const own = ownPositionAt(repertoire, variant, fen)
 
     board.show(opening().color, fen, navigation.pathOf(place))
+    studyGames.show({fen, color: opening().color})
     positions.show(fen)
     const {legalMoves, statistics, failure} = positions.get(fen)
 
@@ -447,9 +514,9 @@ document.addEventListener("keydown", (event) => {
         return
     }
     // The moves belong to the board of the shown section.
-    const views = {games, catalog}
-    if (sections.shown() in views) {
-        if (views[sections.shown()].step(name)) {
+    const view = boardViews()[sections.shown()]
+    if (view !== undefined) {
+        if (view.step(name)) {
             event.preventDefault()
         }
         return
@@ -476,6 +543,7 @@ document.addEventListener("keydown", (event) => {
 
 async function start() {
     engineSettings.load()
+    searchSettings.load()
     await loadOpenings()
     statusLine.hidden = true
     selectOpening(state.openings[0].id)

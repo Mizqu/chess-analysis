@@ -63,7 +63,11 @@ def test_openings_are_listed_in_configuration_order(client):
         ("/static/move_categories.css", "text/css"),
         ("/static/catalog.css", "text/css"),
         ("/static/catalog_view.js", "text/javascript"),
+        ("/static/position_games.js", "text/javascript"),
+        ("/static/position_search_settings.js", "text/javascript"),
+        ("/static/position_games.css", "text/css"),
         ("/static/icons/crossed-eye.svg", "image/svg+xml"),
+        ("/static/icons/thumbs-up.svg", "image/svg+xml"),
         ("/static/vendor/cm-chessboard/src/Chessboard.js", "text/javascript"),
         ("/static/vendor/cm-chessboard/assets/chessboard.css", "text/css"),
         ("/static/vendor/cm-chessboard/assets/pieces/standard.svg", "image/svg+xml"),
@@ -107,6 +111,30 @@ def test_every_file_of_the_page_is_served_by_the_application(client):
         assert client.get(address).status_code == 200, address
 
 
+def test_every_module_that_the_page_imports_is_served_by_the_application(client):
+    waiting = [address for address in _addresses_of_page(client) if address.endswith(".js")]
+    loaded = set()
+    while waiting:
+        address = waiting.pop()
+        if address in loaded:
+            continue
+        loaded.add(address)
+        response = client.get(address)
+        assert response.status_code == 200, address
+        assert response.headers["content-type"].startswith("text/javascript"), address
+        # The static imports and re-exports of an ES module, as far as they are relative.
+        for imported in re.findall(
+            r"""^(?:import|export)\b[^"']*?\bfrom\s+["'](\.[^"']+)["']""",
+            response.text,
+            re.MULTILINE,
+        ):
+            waiting.append(normpath(join(address.rpartition("/")[0], imported)))
+
+    assert "/static/position_games.js" in loaded
+    assert "/static/position_search_settings.js" in loaded
+    assert "/static/visit_history.js" in loaded
+
+
 def test_every_file_of_the_style_sheets_is_served_by_the_application(client):
     sheets = [address for address in _addresses_of_page(client) if address.endswith(".css")]
     loaded = []
@@ -121,6 +149,51 @@ def test_every_file_of_the_style_sheets_is_served_by_the_application(client):
             loaded.append(resolved)
 
     assert "/static/icons/book.svg" in loaded
+
+
+class _Legend(HTMLParser):
+    """The entries of the legend of the move categories: badge class and name."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entries: list[tuple[str, str]] = []
+        self._inside = False
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "template":
+            self._inside = attributes.get("id") == "category-legend"
+        elif self._inside and tag == "span":
+            self.entries.append((attributes["class"].removeprefix("move-category "), ""))
+
+    def handle_endtag(self, tag):
+        if tag == "template":
+            self._inside = False
+
+    def handle_data(self, data):
+        if self._inside and data.strip():
+            badge, name = self.entries[-1]
+            self.entries[-1] = (badge, name + data.strip())
+
+
+def test_the_legend_names_every_move_category_beside_its_badge(client):
+    legend = _Legend()
+    legend.feed(client.get("/").text)
+
+    # Position games specification 4.8, and the mark of a move judged without theory.
+    assert legend.entries == [
+        ("book", "książkowy"),
+        ("brilliant", "genialny"),
+        ("great", "wspaniały"),
+        ("best", "najlepszy"),
+        ("excellent", "bardzo dobry"),
+        ("good", "dobry"),
+        ("inaccuracy", "niedokładność"),
+        ("mistake", "błąd"),
+        ("blunder", "poważny błąd"),
+        ("miss", "przeoczenie"),
+        ("without-theory", "bez danych o teorii"),
+    ]
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])

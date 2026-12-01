@@ -1,13 +1,15 @@
 // The review of a collected game: its board from the user's side with the live
-// analysis, its moves with the categories of its analysis, where it leaves the
-// repertoire, the lines saved in it and the conversation with Claude about it. Moves
-// played on the board beside the game are judged live, and "Wróć do partii" goes
-// back to the game.
+// analysis, its moves with the categories of its analysis, the other games of the
+// shown position, where it leaves the repertoire, the lines saved in it and the
+// conversation with Claude about it. Moves played on the board beside the game are
+// judged live, and "Wróć do partii" goes back to the game.
 
 import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
 import {createChatPanel} from "./chat_panel.js"
-import {INITIAL_FEN, formatLine, numberedMove, positionKey} from "./formatting.js"
+import {
+    INITIAL_FEN, formatLine, formatLocalDate, numberedMove, positionKey,
+} from "./formatting.js"
 import {followGames} from "./game_events.js"
 import {RESULTS, formatEnd, formatTempo} from "./game_list.js"
 import {categoryLegend, createGameCategories} from "./move_categories.js"
@@ -53,8 +55,10 @@ const CONTROLS = {
 
 // Fills `root`, the part of the page for a review. `settings` are those of
 // engine_settings.js, `categories` is a memory of move_categories.js, `lineStore` a
-// store of saved_line_store.js, and `openingName(id)` names a configured opening.
-export function createGameReview(root, {settings, categories, lineStore, openingName}) {
+// store of saved_line_store.js, `positionGames(section)` makes a card of
+// position_games.js, and `openingName(id)` names a configured opening.
+export function createGameReview(
+    root, {settings, categories, lineStore, positionGames, openingName}) {
     const part = (name) => root.querySelector(`[data-${name}]`)
     const note = part("review-note")
     const row = root.querySelector(".board-row")
@@ -73,12 +77,17 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     // both null until it is loaded.
     let game = null
     let place = null
+    // After how many moves of the game its board is to show it once it is loaded;
+    // null to leave the board where it is.
+    let wantedPly = null
     // Why the latest load of the game failed.
     let failure = null
-    // The request for the game that runs, and the latest state of its analysis that
-    // an event has told since that request was made.
+    // The request for the game that runs, the latest state of its analysis that an
+    // event has told since that request was made, and whether one has told since then
+    // that an analysis ended.
     let request = null
     let toldSince = null
+    let endedSince = false
     // The latest event about a running analysis of the game.
     let progress = null
     // Whether the answer to "Analizuj ponownie" is awaited, and why it was refused.
@@ -94,6 +103,7 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     const shownPaths = new Map()
 
     const gameCategories = createGameCategories(categories)
+    const otherGames = positionGames(part("position-games"))
     const positions = createPositions(render, {askExplorer: false})
     const savedLines = createSavedLines(part("saved-lines"), {
         store: lineStore,
@@ -108,7 +118,7 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     })
     part("record").append(categoryLegend())
     const chat = createChatPanel(part("chat"), {
-        context: () => (place === null ? null : {fen: shownFen(), game_id: game.uuid}),
+        context: () => (game === null ? null : {fen: shownFen(), game_id: game.uuid}),
         // An answer may end after another game has taken the place of its own.
         onLine: ({game_id: asked}, line) => showClaudeLine(asked, line),
         onShowLine: ({game_id: asked}, line) => showClaudeLine(asked, line),
@@ -178,6 +188,7 @@ export function createGameReview(root, {settings, categories, lineStore, opening
         })
         const fen = shownFen()
         board.show(game.color, fen, navigation.pathOf(place))
+        otherGames.show({fen, color: game.color, exclude: game.uuid})
         positions.show(fen)
         const {legalMoves, failure: noMoves} = positions.get(fen)
         for (const control of root.querySelectorAll("[data-step]")) {
@@ -217,6 +228,17 @@ export function createGameReview(root, {settings, categories, lineStore, opening
         show(control.go(place))
     }
 
+    // Puts the position after `wantedPly` moves of the game, `moves` as the server
+    // gives them, on the board.
+    function showWantedPly(moves) {
+        if (wantedPly === null) {
+            return
+        }
+        const start = navigation.gamePlace(moves)
+        place = navigation.goTo(start, Math.min(wantedPly, start.line.length - 1))
+        wantedPly = null
+    }
+
     // Puts a line of Claude's about the game `asked` on its board.
     function showClaudeLine(asked, line) {
         if (asked === uuid && place !== null) {
@@ -242,7 +264,9 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     function take(answer) {
         game = answer
         failure = null
-        // The moves of a game never change, so the board stays where it is.
+        // The moves of a game never change, so the board stays where it is, unless
+        // a position of it was asked for.
+        showWantedPly(answer.moves)
         place ??= navigation.gamePlace(answer.moves)
         gameCategories.fix(
             answer.moves.map((move) => move.uci),
@@ -258,6 +282,7 @@ export function createGameReview(root, {settings, categories, lineStore, opening
         const own = new AbortController()
         request = own
         toldSince = null
+        endedSince = false
         try {
             const answer = await requestJson(
                 `/api/games/${encodeURIComponent(uuid)}`, {signal: own.signal})
@@ -274,21 +299,25 @@ export function createGameReview(root, {settings, categories, lineStore, opening
         request = null
         render()
         // The answer may be older than what an event has told meanwhile.
-        if (game !== null && toldSince !== null && toldSince !== game.analysis_state) {
+        if (game !== null && toldSince !== null
+            && (endedSince || toldSince !== game.analysis_state)) {
             load()
         }
     }
 
     // An event tells how far an analysis is. What it found comes with the game, which
-    // is loaded again when the state of the analysis changes.
+    // is loaded again when the state of the analysis changes, and when an analysis
+    // ends: a recalculation replaces that of a game that stays ready.
     function showProgress(event) {
         if (event.uuid !== uuid) {
             return
         }
         progress = event.analysis_state === "running" ? event : null
+        const ended = event.analysis_state === "ready"
         if (request !== null) {
             toldSince = event.analysis_state
-        } else if (event.analysis_state !== game?.analysis_state) {
+            endedSince ||= ended
+        } else if (ended || event.analysis_state !== game?.analysis_state) {
             load()
             return
         }
@@ -351,8 +380,9 @@ export function createGameReview(root, {settings, categories, lineStore, opening
     }
 
     return {
-        // Shows the game `wanted`, where its board was if it was the last one shown.
-        open(wanted) {
+        // Shows the game `wanted`: after `ply` of its moves, White's and Black's, or,
+        // for null, where its board was if it was the last one shown.
+        open(wanted, ply) {
             const another = wanted !== uuid
             if (another) {
                 savedLines.end()
@@ -367,6 +397,13 @@ export function createGameReview(root, {settings, categories, lineStore, opening
                 shownPaths.clear()
                 chat.show(wanted)
                 board?.conceal()
+                otherGames.conceal()
+            }
+            wantedPly = ply
+            if (game !== null && ply !== null) {
+                // The board turns elsewhere: a recording ends and keeps its moves.
+                savedLines.end()
+                showWantedPly(game.moves)
             }
             root.hidden = false
             if (stopFollowing === null) {
@@ -391,6 +428,23 @@ export function createGameReview(root, {settings, categories, lineStore, opening
         },
 
         render,
+
+        // The board of the shown game, to put it back after a jump to another game:
+        // `{name, restore}`, see visit_history.js.
+        capture() {
+            const left = place
+            return {
+                name: `partia z ${formatLocalDate(game.end_time * 1000)}`,
+                // The address has opened the game again by now. The review itself says
+                // why a game cannot be loaded.
+                restore() {
+                    wantedPly = null
+                    place = left
+                    render()
+                    return null
+                },
+            }
+        },
 
         // Moves through the game as the control `name` does, "back" or "forward".
         // Returns false while no game is on the screen.

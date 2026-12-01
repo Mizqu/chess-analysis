@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/static/move_categories.css">
     <link rel="stylesheet" href="/static/saved_lines.css">
     <link rel="stylesheet" href="/static/catalog.css">
+    <link rel="stylesheet" href="/static/position_games.css">
 </head>
 <body>
     <!-- Shared drawings: the grain of the squares and the icons. Not hidden with
@@ -47,6 +48,10 @@
             <a href="#catalog">Katalog</a>
         </nav>
     </header>
+    <div id="visit-problem" class="card visit-problem" hidden>
+        <p class="error" data-reason role="alert"></p>
+        <button type="button">Zamknij</button>
+    </div>
     <main>
         <div data-section="repertoire">
             <div id="study" class="layout">
@@ -109,35 +114,38 @@
                     </section>
                 </div>
                 <div class="side-panel wood">
-                    <section id="analysis" class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
-                    <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
-                        <h2 id="saved-lines-title">Zapisane linie</h2>
-                    </section>
-                    <section id="own-move" class="card" aria-labelledby="own-move-title" hidden>
-                        <h2 id="own-move-title">Mój ruch</h2>
-                        <div data-content></div>
-                    </section>
-                    <div id="record" class="card record-card">
-                        <div class="tabs" role="group" aria-label="Widok">
-                            <button type="button" aria-controls="moves-tab" aria-pressed="true">Ruchy</button>
-                            <button type="button" aria-controls="mistakes-tab" aria-pressed="false">Błędy przeciwnika</button>
-                            <button type="button" aria-controls="statistics-tab" aria-pressed="false">Co grają ludzie</button>
-                        </div>
-                        <section id="moves-tab" class="tab-panel" aria-label="Ruchy">
-                            <div id="moves"></div>
+                    <div class="fitted-cards">
+                        <section id="analysis" class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                        <section id="saved-lines" class="card saved-lines" aria-labelledby="saved-lines-title">
+                            <h2 id="saved-lines-title">Zapisane linie</h2>
                         </section>
-                        <div id="mistakes-tab" class="tab-panel" hidden>
-                            <section id="mistakes" aria-label="Błędy przeciwnika" hidden>
-                                <div data-content></div>
+                        <section id="own-move" class="card" aria-labelledby="own-move-title" hidden>
+                            <h2 id="own-move-title">Mój ruch</h2>
+                            <div data-content></div>
+                        </section>
+                        <div id="record" class="card record-card">
+                            <div class="tabs" role="group" aria-label="Widok">
+                                <button type="button" aria-controls="moves-tab" aria-pressed="true">Ruchy</button>
+                                <button type="button" aria-controls="mistakes-tab" aria-pressed="false">Błędy przeciwnika</button>
+                                <button type="button" aria-controls="statistics-tab" aria-pressed="false">Co grają ludzie</button>
+                            </div>
+                            <section id="moves-tab" class="tab-panel" aria-label="Ruchy">
+                                <div id="moves"></div>
                             </section>
-                            <p class="muted without-variant">Błędy przeciwnika są przy wybranym wariancie.</p>
-                        </div>
-                        <div id="statistics-tab" class="tab-panel" hidden>
-                            <section id="statistics" aria-label="Co grają ludzie">
-                                <div data-content></div>
-                            </section>
+                            <div id="mistakes-tab" class="tab-panel" hidden>
+                                <section id="mistakes" aria-label="Błędy przeciwnika" hidden>
+                                    <div data-content></div>
+                                </section>
+                                <p class="muted without-variant">Błędy przeciwnika są przy wybranym wariancie.</p>
+                            </div>
+                            <div id="statistics-tab" class="tab-panel" hidden>
+                                <section id="statistics" aria-label="Co grają ludzie">
+                                    <div data-content></div>
+                                </section>
+                            </div>
                         </div>
                     </div>
+                    <section id="position-games-study" class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                 </div>
             </div>
             <div id="practice" class="layout practice-layout" hidden>
@@ -179,6 +187,7 @@
                         </div>
                     </section>
                     <section data-analysis class="card analysis-panel" aria-label="Analiza silnika" hidden></section>
+                    <section data-position-games class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                     <section data-saved-lines class="card saved-lines" aria-labelledby="practice-lines-title">
                         <h2 id="practice-lines-title">Zapisane linie</h2>
                     </section>
@@ -276,6 +285,7 @@
             <div data-game-review class="layout" hidden>
                 <div class="sidebar wood">
                     <div class="sidebar-lists">
+                        <button type="button" class="primary" data-visit-return hidden></button>
                         <p><a class="back-to-games" href="#games">← Lista partii</a></p>
                         <p data-review-note role="status" hidden></p>
                         <section class="card review-card" data-game aria-labelledby="review-title" hidden>
@@ -343,6 +353,7 @@
                             <div data-moves></div>
                         </div>
                     </section>
+                    <section data-position-games class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                 </div>
             </div>
         </div>
@@ -365,6 +376,21 @@
                 <ol data-cards class="catalog-cards" aria-label="Warianty debiutu"></ol>
             </div>
             <div data-board-view class="layout catalog-board-layout" hidden>
+                <div class="sidebar wood">
+                    <section data-chat class="chat wood-dark" aria-labelledby="catalog-chat-title">
+                        <h2 id="catalog-chat-title">Czat z Claude'em</h2>
+                        <ol data-messages></ol>
+                        <form>
+                            <textarea name="message" rows="2" aria-label="Wiadomość do Claude'a w katalogu"
+                                placeholder="Zapytaj o ten wariant"></textarea>
+                            <div class="actions">
+                                <button type="submit" class="primary">Wyślij</button>
+                                <button type="button" data-stop hidden>Przerwij</button>
+                                <button type="button" data-new>Nowa rozmowa</button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
                 <div class="stage felt">
                     <section class="board-row" aria-label="Szachownica katalogu">
                         <div class="evaluation-slot"></div>
@@ -400,6 +426,7 @@
                     <section data-record class="card record-card" aria-label="Ruchy">
                         <div data-moves class="tab-panel catalog-moves-list"></div>
                     </section>
+                    <section data-position-games class="card position-games" aria-label="Twoje partie z tej pozycji" hidden></section>
                     <section data-saved-lines class="card saved-lines" aria-labelledby="catalog-lines-title">
                         <h2 id="catalog-lines-title">Zapisane linie</h2>
                     </section>
@@ -429,11 +456,31 @@
         </p>
         <ol class="analysis-lines" data-analysis-lines title="Oceny z punktu widzenia białych"></ol>
     </template>
+    <!-- The content of every card of the games of a position, see position_games.js. -->
+    <template id="position-games">
+        <h2><button type="button" data-toggle>Twoje partie z tej pozycji</button></h2>
+        <p class="position-games-summary muted" data-summary title="Bilans: wygrane-remisy-porażki"></p>
+        <div data-body>
+            <div class="position-games-settings">
+                <label>Dni wstecz <input type="number" name="days" min="1" max="90" disabled></label>
+                <label>Do ruchu <input type="number" name="max_move" min="1" max="20" disabled></label>
+            </div>
+            <p class="error" data-settings-problem role="alert" hidden></p>
+            <div class="position-games-results">
+                <p class="notice" data-missing hidden></p>
+                <p class="muted" data-message role="status"></p>
+                <ol data-list aria-label="Partie od najnowszej" hidden></ol>
+            </div>
+        </div>
+    </template>
     <!-- The legend of the move categories, see move_categories.js. -->
     <template id="category-legend">
         <ul class="legend" aria-label="Kategorie ruchów">
             <li><span class="move-category book" aria-hidden="true"></span>książkowy</li>
+            <li><span class="move-category brilliant" aria-hidden="true"></span>genialny</li>
+            <li><span class="move-category great" aria-hidden="true"></span>wspaniały</li>
             <li><span class="move-category best" aria-hidden="true"></span>najlepszy</li>
+            <li><span class="move-category excellent" aria-hidden="true"></span>bardzo dobry</li>
             <li><span class="move-category good" aria-hidden="true"></span>dobry</li>
             <li><span class="move-category inaccuracy" aria-hidden="true"></span>niedokładność</li>
             <li><span class="move-category mistake" aria-hidden="true"></span>błąd</li>

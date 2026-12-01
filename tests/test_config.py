@@ -28,11 +28,15 @@ classification classification.good_max_loss classification.inaccuracy_max_loss
 classification.mistake_max_loss classification.material_loss_points
 classification.miss_material_gain classification.material_horizon_plies
 classification.min_depth classification.book_min_games
+classification.excellent_max_loss classification.great_min_gap
+classification.brilliant_min_sacrifice classification.brilliant_min_result
+classification.brilliant_max_alternative
 openings openings.0.id openings.0.name openings.0.moves openings.0.color
 assistant assistant.model
 chess_com chess_com.username chess_com.user_agent chess_com.poll_seconds
 chess_com.idle_poll_seconds chess_com.idle_after_minutes
 games games.analysis_depth
+position_search position_search.days position_search.max_move
 """.split()
 
 
@@ -75,6 +79,11 @@ def test_repository_configuration_is_valid(config_data, write_config):
     assert config.server.port == 8765
     # The starting values of the specification, chapter 7.
     assert config.classification.model_dump() == {
+        "excellent_max_loss": 0.02,
+        "great_min_gap": 0.10,
+        "brilliant_min_sacrifice": 2,
+        "brilliant_min_result": 0.50,
+        "brilliant_max_alternative": 0.90,
         "good_max_loss": 0.05,
         "inaccuracy_max_loss": 0.10,
         "mistake_max_loss": 0.20,
@@ -92,6 +101,7 @@ def test_repository_configuration_is_valid(config_data, write_config):
         config.chess_com.idle_after_minutes,
     ) == (20, 60, 30)
     assert config.games.analysis_depth == 16
+    assert config.position_search.model_dump() == {"days": 30, "max_move": 15}
     assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
         ("Partia angielska", "white", AFTER_C4),
         ("Obrona Caro-Kann", "black", AFTER_E4_C6),
@@ -149,6 +159,14 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("classification.material_horizon_plies", 0),
         ("classification.min_depth", 0),
         ("classification.book_min_games", 0),
+        ("classification.excellent_max_loss", -0.01),
+        ("classification.excellent_max_loss", "0.02"),
+        ("classification.great_min_gap", 1.5),
+        ("classification.great_min_gap", None),
+        ("classification.brilliant_min_sacrifice", 0),
+        ("classification.brilliant_min_sacrifice", 2.5),
+        ("classification.brilliant_min_result", 1.01),
+        ("classification.brilliant_max_alternative", -0.9),
         ("openings", []),
         ("openings.0.id", "Partia angielska"),
         ("openings.0.name", ""),
@@ -169,6 +187,12 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("games.analysis_depth", 0),
         ("games.analysis_depth", 16.0),
         ("games.analysis_depth", "16"),
+        ("position_search.days", 0),
+        ("position_search.days", 91),
+        ("position_search.days", "30"),
+        ("position_search.max_move", 0),
+        ("position_search.max_move", 21),
+        ("position_search.max_move", 15.0),
     ],
 )
 def test_wrong_value_names_the_key(key, value, config_data, write_config):
@@ -249,9 +273,18 @@ def test_a_catalog_position_outside_the_main_lines_is_rejected(
     assert "position_move" in message
 
 
+@pytest.mark.parametrize(("days", "max_move"), [(1, 1), (90, 20)])
+def test_the_search_range_may_be_at_either_bound(days, max_move, config_data, write_config):
+    config_data["position_search"] = {"days": days, "max_move": max_move}
+
+    loaded = load_config(write_config(config_data)).position_search
+
+    assert (loaded.days, loaded.max_move) == (days, max_move)
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("good_max_loss", 0.11), ("mistake_max_loss", 0.09)],
+    [("excellent_max_loss", 0.06), ("good_max_loss", 0.11), ("mistake_max_loss", 0.09)],
 )
 def test_loss_thresholds_out_of_order_are_rejected(key, value, config_data, write_config):
     config_data["classification"][key] = value
@@ -260,6 +293,14 @@ def test_loss_thresholds_out_of_order_are_rejected(key, value, config_data, writ
 
     assert "  classification: " in message
     assert key in message
+
+
+def test_an_excellent_move_may_lose_as_much_as_a_good_one(config_data, write_config):
+    config_data["classification"]["excellent_max_loss"] = 0.05
+
+    loaded = load_config(write_config(config_data))
+
+    assert loaded.classification.excellent_max_loss == 0.05
 
 
 def test_missing_engine_file_is_reported_with_its_path(tmp_path, config_data, write_config):

@@ -23,8 +23,13 @@ from chess_analysis.repertoire.storage import DataFileError
 _DIRECTORY = "games"
 _MONTH_FILES = "[0-9][0-9][0-9][0-9]-[0-9][0-9].json"
 _SYNC_FILE = "sync.json"
-_GAMES_SCHEMA_VERSION = 1
-_SYNC_SCHEMA_VERSION = 1
+# Of a month file. Version 2 added the categories brilliant, great and excellent, and
+# the version of the rules that gave the categories of an analysis.
+_GAMES_SCHEMA_VERSION = 2
+_EARLIER_GAMES_SCHEMA_VERSION = 1
+# Of the state of the synchronisation. Version 2 added which months are complete.
+_SYNC_SCHEMA_VERSION = 2
+_EARLIER_SYNC_SCHEMA_VERSION = 1
 
 Outcome = Literal["new_games", "unchanged", "error"]
 
@@ -41,6 +46,9 @@ class MonthRecord(BaseModel):
     checked_at: datetime
     # What was left out of that content, written for the user.
     problem: str | None
+    # The month was fetched late enough after its end to lack no game. Absent from
+    # a file of version 1, so none of its months is complete.
+    completed: bool = False
 
 
 class LastCheck(BaseModel):
@@ -63,12 +71,12 @@ class SyncState(BaseModel):
 
 
 class _MonthFile(BaseModel):
-    schema_version: Literal[_GAMES_SCHEMA_VERSION]
+    schema_version: Literal[_EARLIER_GAMES_SCHEMA_VERSION, _GAMES_SCHEMA_VERSION]
     games: list[Game]
 
 
 class _SyncFile(SyncState):
-    schema_version: Literal[_SYNC_SCHEMA_VERSION]
+    schema_version: Literal[_EARLIER_SYNC_SCHEMA_VERSION, _SYNC_SCHEMA_VERSION]
 
 
 class GameStore:
@@ -84,19 +92,32 @@ class GameStore:
         self._months: dict[Path, DataDocument[_MonthFile]] = {}
         self._month_documents = threading.Lock()
         self._sync = DataDocument(
-            self._directory / _SYNC_FILE, _SyncFile, version=_SYNC_SCHEMA_VERSION
+            self._directory / _SYNC_FILE,
+            _SyncFile,
+            version=_SYNC_SCHEMA_VERSION,
+            earlier_versions=(_EARLIER_SYNC_SCHEMA_VERSION,),
         )
         for path in self._month_files():
             self._month(path)
 
-    def games(self) -> list[Game]:
-        """Every game, newest first; the games of an unreadable file are left out."""
+    def games(self, *, since: datetime | None = None) -> list[Game]:
+        """Every game, newest first; the games of an unreadable file are left out.
+
+        With `since`, a time with its zone, only the games that ended then or later,
+        and no file of an earlier month is read.
+        """
+        paths = self._month_files()
+        if since is not None:
+            first = str(Month.of(since.astimezone(UTC)))
+            paths = [path for path in paths if path.stem >= first]
         found = []
-        for path in self._month_files():
+        for path in paths:
             try:
                 found.extend(_games(self._month(path)))
             except DataFileError as error:
                 _log.warning("%s", error)
+        if since is not None:
+            found = [game for game in found if game.end_time >= since.timestamp()]
         return sorted(found, key=lambda game: game.end_time, reverse=True)
 
     def game(self, uuid: str) -> Game | None:
@@ -192,7 +213,12 @@ class GameStore:
         with self._month_documents:
             document = self._months.get(path)
             if document is None:
-                document = DataDocument(path, _MonthFile, version=_GAMES_SCHEMA_VERSION)
+                document = DataDocument(
+                    path,
+                    _MonthFile,
+                    version=_GAMES_SCHEMA_VERSION,
+                    earlier_versions=(_EARLIER_GAMES_SCHEMA_VERSION,),
+                )
                 self._months[path] = document
         return document
 

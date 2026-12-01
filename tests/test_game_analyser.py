@@ -80,17 +80,20 @@ def test_every_move_of_both_sides_gets_its_category_and_loss(analyser):
         Category.BOOK,
         # Out of the book, and level with every other move: the first in the alphabet is
         # the engine's best, and this one loses nothing.
-        Category.GOOD,
+        Category.EXCELLENT,
         Category.BEST,
-        Category.GOOD,
+        Category.EXCELLENT,
         Category.BLUNDER,
-        Category.BEST,
+        # The only mate: every other move leaves a level position.
+        Category.GREAT,
     ]
     blunder = analysis.moves[5]
     # From a level position to a lost one.
     assert blunder.loss == pytest.approx(0.5)
     assert [move.loss for move in analysis.moves[:2]] == [0, 0]
     assert analysis.book_unknown is False
+    # Of the rules that gave the categories (position games specification 4.9).
+    assert analysis.categories_version == 2
 
 
 def test_a_chance_that_the_opponent_s_mistake_gave_and_the_move_missed(analyser, engine):
@@ -132,6 +135,16 @@ def test_every_position_is_evaluated_from_white_s_point_of_view(analyser):
     assert (positions[7].cp, positions[7].mate, positions[7].best) == (None, None, None)
 
 
+def positions_of(line: str) -> list[str]:
+    """Every position of the game `line`, from the initial one."""
+    board = chess.Board()
+    positions = [board.epd()]
+    for move in board_after(line).move_stack:
+        board.push(move)
+        positions.append(board.epd())
+    return positions
+
+
 def test_each_position_is_analysed_once_with_one_line_and_yields_to_other_work(
     analyser, engine
 ):
@@ -139,18 +152,65 @@ def test_each_position_is_analysed_once_with_one_line_and_yields_to_other_work(
 
     analysis = analyse(analyser, game(), lambda done, total: reported.append((done, total)))
 
-    board = chess.Board()
-    positions = [board.epd()]
-    for move in board_after("e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#").move_stack:
-        board.push(move)
-        positions.append(board.epd())
+    positions = positions_of("e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#")
     # The mated position has no legal move, and no line.
-    assert engine.analyses == [(position, 16, 1) for position in positions[:-1]] + [
-        (positions[-1], 16, 0)
-    ]
-    assert engine.deferrable == [True] * (PLIES + 1)
+    assert [asked for asked in engine.analyses if asked[2] != 2] == [
+        (position, 16, 1) for position in positions[:-1]
+    ] + [(positions[-1], 16, 0)]
+    assert engine.deferrable == [True] * len(engine.analyses)
     assert analysis.analysis.depth == 16
     assert reported == [(done, PLIES + 1) for done in range(1, PLIES + 2)]
+
+
+def test_a_second_line_is_asked_for_only_where_it_can_change_the_category(analyser, engine):
+    reported = []
+
+    analyse(analyser, game(), lambda done, total: reported.append(len(engine.analyses)))
+
+    positions = positions_of("e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#")
+    # 2... Nc6 and 4. Qxf7# are the engine's moves out of the book. Each gets its
+    # second line, as deep as the first, once the position after it is analysed.
+    expected = [(position, 16, 1) for position in positions[:-1]] + [(positions[-1], 16, 0)]
+    expected.insert(5, (positions[3], 16, 2))
+    expected.append((positions[6], 16, 2))
+    assert engine.analyses == expected
+    # The progress of a position counts it once its move needs nothing more.
+    assert reported == [1, 2, 3, 4, 6, 7, 8, 10]
+
+
+def test_a_book_move_gets_no_second_line_although_it_is_the_engine_s(analyser, engine):
+    engine.rate("", e4=30)
+
+    analysis = analyse(analyser, game("1. e4 e5 *")).analysis
+
+    assert [move.category for move in analysis.moves] == [Category.BOOK, Category.BOOK]
+    assert [lines for _, _, lines in engine.analyses] == [1, 1, 1]
+
+
+# 5. Nxe5 leaves the queen to the bishop on g4.
+LEGAL = "1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 *"
+
+
+@pytest.mark.parametrize(
+    ("scores", "category"),
+    [
+        pytest.param({"Nxe5": 50}, Category.BRILLIANT, id="a level alternative"),
+        # The second best move wins as well, so the sacrifice was not needed.
+        pytest.param({"Nxe5": 900, "h3": 800}, Category.BEST, id="a winning alternative"),
+    ],
+)
+def test_a_sacrifice_of_the_engine_s_move_is_brilliant_by_its_second_line(
+    analyser, engine, scores, category
+):
+    engine.rate("e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6", **scores)
+    # The evaluation after the move, from Black's point of view: that before it.
+    engine.rate("e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5", Bxd1=-scores["Nxe5"])
+
+    analysis = analyse(analyser, game(LEGAL)).analysis
+
+    assert analysis.moves[-1].category is category
+    before = positions_of("e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5")[-2]
+    assert (before, 16, 2) in engine.analyses
 
 
 def test_the_explorer_is_asked_only_between_builds(analyser, engine):

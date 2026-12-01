@@ -121,7 +121,7 @@ def analysis_router(
             lines=lines,
             depth=None if depth == UNLIMITED_DEPTH else depth,
             notify=notify,
-            comparison_depth=classification.comparison_depth,
+            comparison=judged,
         )
         # There may be something to send before the first change.
         changed.set()

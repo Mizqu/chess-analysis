@@ -40,13 +40,17 @@ def archive_game(
 
 
 class ChessComSubstitute:
-    """Answers with queued replies first and then from `months`, with ETags and 304."""
+    """Answers with queued replies first, then a month of `month_replies` with its reply,
+    and the rest from `months`, with ETags and 304.
+    """
 
     def __init__(self) -> None:
         # The entries of each month's archive, by "YYYY-MM"; a month not named has none.
         self.months: dict[str, list] = {}
         self.known_user = True
         self.replies: list[httpx.Response | Exception] = []
+        # What answers a month, by "YYYY-MM", each time it is asked for.
+        self.month_replies: dict[str, httpx.Response | Exception] = {}
         self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -61,6 +65,11 @@ class ChessComSubstitute:
                 return httpx.Response(404, json={"code": 0, "message": "User not found."})
             return httpx.Response(200, json={"archives": []})
         month = "-".join(request.url.path.split("/")[-2:])
+        if month in self.month_replies:
+            reply = self.month_replies[month]
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
         content = json.dumps({"games": self.months.get(month, [])}).encode()
         etag = f'W/"{hashlib.md5(content).hexdigest()}"'
         if request.headers.get("If-None-Match") == etag:

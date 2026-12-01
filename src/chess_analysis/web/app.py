@@ -28,13 +28,14 @@ from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.live_analysis import LiveAnalysis
 from chess_analysis.live_classification import LiveClassification
 from chess_analysis.opening_book import OpeningBook
+from chess_analysis.position_search import PositionSearch
 from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
 from chess_analysis.repertoire.explanations import ExplanationStore
 from chess_analysis.repertoire.storage import RepertoireStore
 from chess_analysis.saved_lines import SavedLineStore
-from chess_analysis.settings import EngineSettings, SettingsStore
+from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
 from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
 from chess_analysis.web.catalog import catalog_router
@@ -44,6 +45,7 @@ from chess_analysis.web.games import games_router
 from chess_analysis.web.local_only import LocalOnlyMiddleware
 from chess_analysis.web.openings import openings_router
 from chess_analysis.web.pgn import pgn_router
+from chess_analysis.web.position_games import position_games_router
 from chess_analysis.web.positions import positions_router
 from chess_analysis.web.practice import practice_router
 from chess_analysis.web.saved_lines import saved_lines_router
@@ -99,13 +101,29 @@ def create_app(
         depth=config.games.analysis_depth,
     )
     game_analyses = AnalysisQueue(games, game_feed, analyser, config.openings)
+    settings = SettingsStore(
+        config.data_dir,
+        engine=EngineSettings(
+            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
+        ),
+        position_search=PositionSearchSettings(
+            days=config.position_search.days, max_move=config.position_search.max_move
+        ),
+    )
     synchronization = Synchronization(
         config.chess_com,
         chess_com,
         games,
         game_feed,
+        range_days=lambda: settings.position_search().days,
         prepare=game_analyses.prepared,
         on_new_games=game_analyses.wake,
+    )
+    position_search = PositionSearch(
+        games,
+        settings,
+        now=lambda: datetime.now(UTC),
+        incomplete_months=synchronization.incomplete_months,
     )
     # The same engine and explorer as the other routes: one analysis and one request at a time.
     builds = BuildJobs(
@@ -120,12 +138,33 @@ def create_app(
         min_own_games=config.catalog.min_own_games,
     )
     explanations = ExplanationStore(config.data_dir)
+    # The chats can search the user's games; the explainer and the describer cannot.
     chat = Assistant(
-        config, engine, explorer, create_client=claude_client, keep_conversation=True
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
     )
     # Apart from the chat, so that nothing of a game gets into the study of the openings.
     game_chat = Assistant(
-        config, engine, explorer, create_client=claude_client, keep_conversation=True
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
+    )
+    # Apart from both, and with no reviewed game to tell of.
+    catalog_chat = Assistant(
+        config,
+        engine,
+        explorer,
+        create_client=claude_client,
+        keep_conversation=True,
+        position_search=position_search,
+        offers_game_context=False,
     )
     # Apart from the chat, so that an explanation depends on its variant alone.
     explainer = Assistant(
@@ -142,12 +181,6 @@ def create_app(
     progress = ProgressStore(config.data_dir)
     practice = PracticeSessions(repertoires, progress, chance=random.Random(), today=date.today)
     saved_lines = SavedLineStore(config.data_dir, now=lambda: datetime.now(UTC))
-    settings = SettingsStore(
-        config.data_dir,
-        EngineSettings(
-            lines=config.engine.analysis_lines, depth=config.engine.analysis_depth
-        ),
-    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -162,6 +195,7 @@ def create_app(
             try:
                 await chat.close()
                 await game_chat.close()
+                await catalog_chat.close()
                 await explainer.close()
                 await describer.close()
             finally:
@@ -185,12 +219,25 @@ def create_app(
     app.include_router(practice_router(config.openings, repertoires, practice))
     app.include_router(positions_router(explorer))
     app.include_router(saved_lines_router(config.openings, repertoires, saved_lines))
-    app.include_router(settings_router(settings))
+    app.include_router(
+        settings_router(settings, on_search_days_change=synchronization.request_range_check)
+    )
+    app.include_router(position_games_router(position_search))
     app.include_router(
         analysis_router(live_analysis, live_classification, config.engine)
     )
     app.include_router(
-        chat_router(chat, game_chat, config.openings, repertoires, games, game_analyses)
+        chat_router(
+            chat,
+            game_chat,
+            catalog_chat,
+            config.openings,
+            repertoires,
+            games,
+            game_analyses,
+            descriptions,
+            config.catalog.position_move,
+        )
     )
     app.include_router(
         explanations_router(config.openings, repertoires, explanations, explainer)

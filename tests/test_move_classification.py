@@ -1,15 +1,25 @@
-"""Move categories as the specification defines them (chapter 4.4).
+"""Move categories as the specification defines them (position games specification
+4.8, with the loss and material rules of the games specification 4.4).
 
 Every case is a position, a move and the analyses around it, described by hand:
-an evaluation from White's point of view and the engine's first line. The
-expected category follows from the rules of 4.4.3. Each case is judged twice,
-as written and with the colours swapped, so that Black is judged like White.
+an evaluation from White's point of view and the engine's first line, and where a
+rule asks for it the lines of the analysis with two lines and the opponent's move
+that led to the position. The expected category follows from the rules. Most cases
+are judged twice, as written and with the colours swapped, so that Black is judged
+like White.
 
 Evaluations next to the loss thresholds, for a position evaluated as even before
 the move (1 / (1 + exp(-0.00368208 * cp)) worked out with decimal arithmetic):
 
     cp after the move    -54      -55      -110     -111     -230     -231
     loss                 0.0495   0.0505   0.0999   0.1008   0.1999   0.2007
+
+    cp after the move    -21      -22
+    loss                 0.0193   0.0202
+
+Further expected results: cp 0 is 0.5 and cp -1 0.4991; cp -596 is 0.1002 and cp
+-600 less than 0.1; cp 596 is 0.8998 and cp 597 0.9001; from cp 100 (0.5910), cp 78
+(0.5713) loses 0.0197 and cp 77 (0.5704) loses 0.0206.
 """
 
 from dataclasses import dataclass, replace
@@ -20,11 +30,20 @@ from chess.engine import Cp, Mate, PovScore, Score
 
 from chess_analysis.config import ClassificationConfig
 from chess_analysis.engine import Analysis, Line
-from chess_analysis.move_classification import Category, classify_move
+from chess_analysis.move_classification import (
+    Category,
+    classify_move,
+    needs_second_line,
+)
 from chess_analysis.opening_book import BookStatus
 
 # The starting values of the specification (chapter 7).
 SETTINGS = {
+    "excellent_max_loss": 0.02,
+    "great_min_gap": 0.10,
+    "brilliant_min_sacrifice": 2,
+    "brilliant_min_result": 0.50,
+    "brilliant_max_alternative": 0.90,
     "good_max_loss": 0.05,
     "inaccuracy_max_loss": 0.10,
     "mistake_max_loss": 0.20,
@@ -52,6 +71,11 @@ class Case:
     # The evaluation of the position before the opponent's move that led here.
     earlier: Score | None = None
     book: BookStatus = BookStatus.OUT_OF_BOOK
+    # The opponent's move that led to the position; `fen` is then the one before it.
+    last: str = ""
+    # The lines of the analysis of the position with two lines, best first, each as
+    # its first move and its evaluation; empty when there is no such analysis.
+    two_lines: tuple[tuple[str, Score], ...] = ()
 
 
 def _analysis(score: Score | None, moves: str, mirrored: bool) -> Analysis:
@@ -69,11 +93,29 @@ def _move(uci: str, mirrored: bool) -> chess.Move:
     return move
 
 
-def judge(case: Case, mirrored: bool = False, **settings):
-    """The classification of the case's move, with `settings` changed."""
+def _position(case: Case, mirrored: bool) -> chess.Board:
+    """The board on which the case's move is made, with the opponent's move on it."""
     board = chess.Board(case.fen)
     if mirrored:
         board = board.mirror()
+    if case.last:
+        move = _move(case.last, mirrored)
+        assert move in board.legal_moves, f"{case.last} is not legal in {board.fen()}"
+        board.push(move)
+    return board
+
+
+def _two_lines(case: Case, mirrored: bool) -> Analysis | None:
+    if not case.two_lines:
+        return None
+    return Analysis(
+        tuple(_analysis(score, uci, mirrored).lines[0] for uci, score in case.two_lines)
+    )
+
+
+def _arguments(case: Case, mirrored: bool) -> tuple:
+    """The position, the move and the analyses before and after it."""
+    board = _position(case, mirrored)
     # The lines of a case must be playable, or its material means nothing.
     for line in (case.best, f"{case.move} {case.reply}"):
         replayed = board.copy()
@@ -81,18 +123,27 @@ def judge(case: Case, mirrored: bool = False, **settings):
             move = _move(uci, mirrored)
             assert move in replayed.legal_moves, f"{uci} is not legal in {replayed.fen()}"
             replayed.push(move)
+    return (
+        board,
+        _move(case.move, mirrored),
+        _analysis(case.before, case.best, mirrored),
+        _analysis(case.after, case.reply, mirrored),
+    )
+
+
+def judge(case: Case, mirrored: bool = False, **settings):
+    """The classification of the case's move, with `settings` changed."""
+    arguments = _arguments(case, mirrored)
     earlier = None
     if case.earlier is not None:
         # Only the evaluation of that position matters, not its line.
         earlier = _analysis(case.earlier, "a1a2", mirrored)
     return classify_move(
-        board,
-        _move(case.move, mirrored),
-        _analysis(case.before, case.best, mirrored),
-        _analysis(case.after, case.reply, mirrored),
+        *arguments,
         ClassificationConfig(**{**SETTINGS, **settings}),
         book=case.book,
         earlier=earlier,
+        two_lines=_two_lines(case, mirrored),
     )
 
 
@@ -159,8 +210,10 @@ EXCHANGE_MISSED = Case(
 @pytest.mark.parametrize(
     ("after", "expected"),
     [
-        (100, Category.GOOD),
-        (0, Category.GOOD),
+        (100, Category.EXCELLENT),
+        (0, Category.EXCELLENT),
+        (-21, Category.EXCELLENT),
+        (-22, Category.GOOD),
         (-54, Category.GOOD),
         (-55, Category.INACCURACY),
         (-110, Category.INACCURACY),
@@ -188,6 +241,7 @@ def test_blunder_starts_above_its_threshold_when_material_is_lost(after, expecte
 @pytest.mark.parametrize(
     ("threshold", "at", "below"),
     [
+        ("excellent_max_loss", Category.EXCELLENT, Category.GOOD),
         ("good_max_loss", Category.GOOD, Category.INACCURACY),
         ("inaccuracy_max_loss", Category.INACCURACY, Category.MISTAKE),
         ("mistake_max_loss", Category.MISTAKE, Category.BLUNDER),
@@ -196,13 +250,15 @@ def test_blunder_starts_above_its_threshold_when_material_is_lost(after, expecte
 def test_loss_equal_to_a_threshold_does_not_exceed_it(threshold, at, below, category):
     # A won position (E = 1) becomes an even one (E = 0.5): the loss is exactly 0.5.
     case = replace(KNIGHT_LOST, before=Mate(5), after=Cp(0))
-    # The tested threshold is 0.5, the others keep the three in order.
-    good, inaccuracy, mistake = {
-        "good_max_loss": (0.5, 0.6, 0.7),
-        "inaccuracy_max_loss": (0.4, 0.5, 0.7),
-        "mistake_max_loss": (0.3, 0.4, 0.5),
+    # The tested threshold is 0.5, the others keep the four in order.
+    excellent, good, inaccuracy, mistake = {
+        "excellent_max_loss": (0.5, 0.6, 0.65, 0.7),
+        "good_max_loss": (0.02, 0.5, 0.6, 0.7),
+        "inaccuracy_max_loss": (0.02, 0.4, 0.5, 0.7),
+        "mistake_max_loss": (0.02, 0.3, 0.4, 0.5),
     }[threshold]
     thresholds = {
+        "excellent_max_loss": excellent,
         "good_max_loss": good,
         "inaccuracy_max_loss": inaccuracy,
         "mistake_max_loss": mistake,
@@ -238,7 +294,7 @@ def test_black_loses_when_the_evaluation_rises():
 
     assert judged.category == Category.MISTAKE
     assert judged.loss == pytest.approx(0.2006847027, abs=1e-9)
-    assert judge(replace(case, after=Cp(-231))).category == Category.GOOD
+    assert judge(replace(case, after=Cp(-231))).category == Category.EXCELLENT
 
 
 # Lost material (rules 3 and 4)
@@ -493,7 +549,7 @@ def test_allowed_mate_is_a_blunder_even_after_the_opponent_s_mistake(category):
 def test_mate_already_against_the_mover_is_not_allowed_again(category):
     case = replace(QUIET, before=Mate(-4), after=Mate(-2))
 
-    assert category(case) == Category.GOOD
+    assert category(case) == Category.EXCELLENT
 
 
 def test_allowed_mate_needs_a_loss_above_the_blunder_threshold(category):
@@ -508,10 +564,10 @@ def test_losing_the_own_mate_is_not_an_allowed_mate(after, category):
 
 
 def test_keeping_a_mate_is_no_loss(category):
-    assert category(replace(QUIET, before=Mate(3), after=Mate(7))) == Category.GOOD
+    assert category(replace(QUIET, before=Mate(3), after=Mate(7))) == Category.EXCELLENT
 
 
-def test_another_move_that_mates_is_good(category):
+def test_another_move_that_mates_is_excellent(category):
     case = Case(
         fen="6k1/5ppp/8/8/8/8/5PPP/RR4K1 w - - 0 1",
         move="b1b8",
@@ -520,7 +576,7 @@ def test_another_move_that_mates_is_good(category):
         after=None,
     )
 
-    assert category(case) == Category.GOOD
+    assert category(case) == Category.EXCELLENT
 
 
 def test_stalemate_in_a_won_position_is_judged_as_a_draw():
@@ -553,7 +609,8 @@ LOWER_RULES = {
     Category.MISS: KNIGHT_MISSED,
     Category.MISTAKE: NOTHING_LOST,
     Category.INACCURACY: replace(QUIET, after=Cp(-55)),
-    Category.GOOD: QUIET,
+    Category.GOOD: replace(QUIET, after=Cp(-22)),
+    Category.EXCELLENT: QUIET,
 }
 
 
@@ -592,13 +649,626 @@ def test_missing_theory_is_marked_and_the_move_judged_without_it(book, unknown):
     assert judged.book_unknown is unknown
 
 
-def test_there_are_seven_categories():
-    assert {category.value for category in Category} == {
+def test_there_are_ten_categories():
+    assert [category.value for category in Category] == [
         "book",
+        "brilliant",
+        "great",
         "best",
+        "excellent",
         "good",
         "inaccuracy",
         "mistake",
         "blunder",
         "miss",
-    }
+    ]
+
+
+def test_an_excellent_move_may_lose_material(category):
+    # The excellent move comes before the rules of the errors.
+    assert category(replace(KNIGHT_LOST, after=Cp(0))) == Category.EXCELLENT
+
+
+# A sacrifice (4.8.1). The move is not the engine's own, loses nothing and leaves an
+# even position, so that it is brilliant exactly when it gives a piece up, and
+# excellent otherwise.
+
+# 1.Ne5 puts the knight where the pawn d6 takes it for nothing.
+SACRIFICE = Case(
+    fen="4k3/8/3p4/8/8/5N2/8/4K3 w - - 0 1",
+    move="f3e5",
+    best="e1e2 e8e7",
+    before=Cp(0),
+    after=Cp(0),
+    reply="d6e5 e1e2",
+)
+
+
+def _offered(fen: str, move: str = "f3e5", best: str = "e1e2") -> Case:
+    return replace(SACRIFICE, fen=fen, move=move, best=best, reply="")
+
+
+@pytest.mark.parametrize(
+    ("case", "points"),
+    [
+        pytest.param(SACRIFICE, 3, id="a knight offered to a pawn"),
+        pytest.param(
+            _offered("6k1/8/3p4/4n3/8/8/8/4R1K1 w - - 0 1", move="e1e5", best="g1f2"),
+            2,
+            id="the exchange: a rook for a knight that a pawn defends",
+        ),
+        pytest.param(
+            _offered("4k3/8/3p4/8/3P4/5N2/8/4K3 w - - 0 1"), 2, id="a knight for a pawn"
+        ),
+        pytest.param(
+            _offered("4k3/8/3p4/8/4K3/5N2/8/8 w - - 0 1", best="e4d3"),
+            2,
+            id="the king takes back",
+        ),
+        pytest.param(
+            _offered("8/8/4k3/8/8/5N2/8/4K3 w - - 0 1"),
+            3,
+            id="the king takes an undefended piece",
+        ),
+        pytest.param(
+            _offered("3rk3/8/2n5/8/3P4/5N2/8/3K4 w - - 0 1", best="d1e2"),
+            3,
+            id="the defender is pinned",
+        ),
+        pytest.param(
+            _offered("4k3/3n4/8/8/8/5N2/B7/4K3 w - - 0 1"),
+            3,
+            id="the attacker is free to take",
+        ),
+        # dxe5 dxe5 Qxe5: a knight and a pawn for a pawn.
+        pytest.param(
+            _offered("4k3/4q3/3p4/8/3P4/5N2/8/3K4 w - - 0 1", best="d1c2"),
+            3,
+            id="the exchange runs over three captures",
+        ),
+    ],
+)
+def test_a_sacrifice_is_what_the_exchange_on_the_square_wins(case, points, category):
+    assert category(case, brilliant_min_sacrifice=points) == Category.BRILLIANT
+    assert category(case, brilliant_min_sacrifice=points + 1) == Category.EXCELLENT
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            _offered("4k3/8/3p4/8/4P3/8/8/4K3 w - - 0 1", move="e4e5"),
+            id="a pawn is no piece",
+        ),
+        pytest.param(
+            _offered("4k3/8/3p4/4n3/8/5N2/8/4K3 w - - 0 1"),
+            id="the move takes a piece of the same value",
+        ),
+        pytest.param(
+            _offered("4k3/8/2n5/8/3P4/5N2/8/2K5 w - - 0 1", best="c1c2"),
+            id="a defended piece attacked by its equal",
+        ),
+        pytest.param(
+            _offered("3rk3/8/2n5/8/3P4/5N2/8/2K5 w - - 0 1", best="c1c2"),
+            id="the defender is not pinned",
+        ),
+        pytest.param(
+            _offered("4k3/3n4/8/1B6/8/5N2/8/4K3 w - - 0 1"), id="the attacker is pinned"
+        ),
+        pytest.param(
+            _offered("8/8/4k3/8/3P4/5N2/8/4K3 w - - 0 1"),
+            id="the king may not take a defended piece",
+        ),
+        # Qxe5 dxe5 would cost Black the queen, so nobody takes.
+        pytest.param(
+            _offered("4k3/4q3/8/8/3P4/5N2/8/3K4 w - - 0 1", best="d1c2"),
+            id="no capture pays",
+        ),
+    ],
+)
+def test_a_piece_that_cannot_be_won_is_no_sacrifice(case, category):
+    assert category(case, brilliant_min_sacrifice=1) == Category.EXCELLENT
+
+
+# A piece that the move leaves where it is counts when it could not be won before the
+# opponent's move: here the knight on e5, to which a pawn comes on d6.
+LEFT_TO_BE_TAKEN = Case(
+    fen="4k3/3p4/8/4N3/8/8/8/4K3 b - - 0 1",
+    last="d7d6",
+    move="e1e2",
+    best="e1d2 e8e7",
+    before=Cp(0),
+    after=Cp(0),
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        pytest.param(LEFT_TO_BE_TAKEN, Category.BRILLIANT, id="newly attacked"),
+        pytest.param(
+            replace(LEFT_TO_BE_TAKEN, fen="4k3/7p/3p4/4N3/8/8/8/4K3 b - - 0 1", last="h7h6"),
+            Category.EXCELLENT,
+            id="to be won since the previous move",
+        ),
+        pytest.param(
+            replace(LEFT_TO_BE_TAKEN, fen="4k3/8/3p4/4N3/8/8/8/4K3 w - - 0 1", last=""),
+            Category.EXCELLENT,
+            id="no previous move: only the moved piece counts",
+        ),
+        # Bxd4 takes the pawn that defended the knight against its equal on c6.
+        pytest.param(
+            replace(
+                LEFT_TO_BE_TAKEN,
+                fen="4k3/8/1bn5/4N3/3P4/8/8/4K3 b - - 0 1",
+                last="b6d4",
+                best="e1f1 e8e7",
+            ),
+            Category.BRILLIANT,
+            id="the defender was taken",
+        ),
+        # The knight leaves a square where it could be taken for another such square.
+        pytest.param(
+            replace(
+                LEFT_TO_BE_TAKEN,
+                fen="4k3/7p/3p4/4N3/8/8/8/4K3 b - - 0 1",
+                last="h7h6",
+                move="e5d7",
+                best="e1e2 e8e7",
+            ),
+            Category.BRILLIANT,
+            id="the moved piece counts however it stood",
+        ),
+        # Bxg4 wins a rook while the knight stays to be taken: 3 - 5.
+        pytest.param(
+            replace(
+                LEFT_TO_BE_TAKEN,
+                fen="4k3/3p4/8/4N3/6r1/8/8/3BK3 b - - 0 1",
+                move="d1g4",
+                best="e1e2 e8e7",
+            ),
+            Category.EXCELLENT,
+            id="the move takes more than it leaves",
+        ),
+    ],
+)
+def test_a_piece_left_where_it_is_counts_only_when_newly_to_be_won(case, expected, category):
+    assert category(case) == expected
+
+
+def test_what_the_move_takes_is_taken_off_what_it_leaves(category):
+    # Bxg4 wins a pawn while the knight stays to be taken: 3 - 1.
+    case = replace(
+        LEFT_TO_BE_TAKEN,
+        fen="4k3/3p4/8/4N3/6p1/8/8/3BK3 b - - 0 1",
+        move="d1g4",
+        best="e1e2 e8e7",
+    )
+
+    assert category(case, brilliant_min_sacrifice=2) == Category.BRILLIANT
+    assert category(case, brilliant_min_sacrifice=3) == Category.EXCELLENT
+
+
+def test_a_move_that_mates_gives_nothing_up(category):
+    # The knight on e5 is attacked anew, but Black has no move left to take it with.
+    case = Case(
+        fen="6k1/3p1ppp/8/4N3/8/8/5PPP/R5K1 b - - 0 1",
+        last="d7d6",
+        move="a1a8",
+        best="g1f1 g8f8",
+        before=Mate(1),
+        after=None,
+    )
+
+    assert category(case, brilliant_max_alternative=1.0) == Category.EXCELLENT
+    # The same position with a quiet move instead leaves the knight to the pawn.
+    quiet = replace(case, move="g1f1", best="h2h3 g8f8", before=Cp(0), after=Cp(0))
+    assert category(quiet) == Category.BRILLIANT
+
+
+# 1.a8=Q puts the new queen where the rook takes it; no other piece of White is left.
+PROMOTION = Case(
+    fen="1r5k/P7/8/8/8/8/8/6K1 w - - 0 1",
+    move="a7a8q",
+    best="a7a8q b8a8",
+    before=Cp(0),
+    after=Cp(0),
+    reply="b8a8 g1f2",
+    two_lines=(("a7a8q", Cp(0)), ("g1f2", Cp(0))),
+)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(PROMOTION, id="a queen that can be taken"),
+        pytest.param(
+            replace(PROMOTION, move="a7a8n", best="a7a8n b8a8"), id="a knight that can be taken"
+        ),
+        # axb8=Q Rxb8: the new queen on the square of the bishop that it takes.
+        pytest.param(
+            replace(
+                PROMOTION,
+                fen="1b5r/P6k/8/8/8/8/8/6K1 w - - 0 1",
+                move="a7b8q",
+                best="a7b8q h8b8",
+                reply="h8b8 g1f2",
+                two_lines=(("a7b8q", Cp(0)), ("g1f2", Cp(0))),
+            ),
+            id="a capture that promotes",
+        ),
+        # With a previous move, before which nothing stood on the square.
+        pytest.param(
+            replace(PROMOTION, fen="1r4k1/P7/8/8/8/8/8/6K1 b - - 0 1", last="g8h8"),
+            id="after a move of the opponent",
+        ),
+    ],
+)
+def test_the_piece_that_a_pawn_promotes_to_is_not_sacrificed_by_that_move(case, category):
+    assert category(case, brilliant_min_sacrifice=1) == Category.BEST
+    arguments = _arguments(case, False)
+    settings = ClassificationConfig(**{**SETTINGS, "brilliant_min_sacrifice": 1})
+    # Too little result to be great, so that only a sacrifice would ask for two lines.
+    strict = settings.model_copy(update={"great_min_gap": 0.99})
+    assert needs_second_line(*arguments, strict, book=case.book) is False
+
+
+# 1.a8=Q leaves the knight, to which a pawn has just come, to be taken.
+PROMOTION_BESIDE_A_PIECE = Case(
+    fen="8/P2p3k/8/4N3/8/8/8/6K1 b - - 0 1",
+    last="d7d6",
+    move="a7a8q",
+    best="a7a8q h7h6",
+    before=Cp(0),
+    after=Cp(0),
+    two_lines=(("a7a8q", Cp(0)), ("g1f2", Cp(0))),
+)
+
+
+def test_another_piece_left_by_a_promoting_move_is_still_sacrificed(category):
+    assert category(PROMOTION_BESIDE_A_PIECE) == Category.BRILLIANT
+    arguments = _arguments(PROMOTION_BESIDE_A_PIECE, False)
+    strict = ClassificationConfig(**{**SETTINGS, "great_min_gap": 0.99})
+    assert needs_second_line(*arguments, strict, book=BookStatus.OUT_OF_BOOK) is True
+
+
+# Brilliant (4.8.2)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "settings", "expected"),
+    [
+        # The position after the move is no worse than even for its side.
+        (0, 0, {}, Category.BRILLIANT),
+        (0, -1, {}, Category.EXCELLENT),
+        (0, -1, {"brilliant_min_result": 0.499}, Category.BRILLIANT),
+        # The move loses at most what an excellent one loses.
+        (100, 78, {}, Category.BRILLIANT),
+        (100, 77, {}, Category.GOOD),
+        # The alternative, the engine's own move, was not winning anyway.
+        (596, 596, {}, Category.BRILLIANT),
+        (597, 597, {}, Category.EXCELLENT),
+        (0, 0, {"brilliant_max_alternative": 0.5}, Category.EXCELLENT),
+        (0, 0, {"brilliant_max_alternative": 0.501}, Category.BRILLIANT),
+    ],
+)
+def test_a_sacrifice_beside_the_engine_s_move_is_brilliant_within_the_thresholds(
+    before, after, settings, expected, category
+):
+    case = replace(SACRIFICE, before=Cp(before), after=Cp(after))
+
+    assert category(case, **settings) == expected
+
+
+def test_a_sacrifice_when_another_move_mates_is_not_brilliant(category):
+    case = replace(SACRIFICE, before=Mate(3), after=Mate(3))
+
+    assert category(case) == Category.EXCELLENT
+
+
+def test_two_lines_do_not_decide_about_a_move_other_than_the_engine_s(category):
+    case = replace(SACRIFICE, two_lines=(("e1e2", Cp(900)), ("e1d2", Cp(900))))
+
+    assert category(case) == Category.BRILLIANT
+
+
+# The same sacrifice as the engine's own move: the alternative comes from the analysis
+# with two lines.
+BEST_SACRIFICE = replace(
+    SACRIFICE, best="f3e5 d6e5", two_lines=(("f3e5", Cp(0)), ("e1e2", Cp(0)))
+)
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        pytest.param({}, Category.BRILLIANT, id="an even alternative"),
+        pytest.param({"two_lines": ()}, Category.BEST, id="no analysis with two lines"),
+        pytest.param({"two_lines": (("f3e5", Cp(0)),)}, Category.BEST, id="no other line"),
+        # The first line of A(P) is winning, but what else there is to play is not.
+        pytest.param(
+            {
+                "before": Cp(800),
+                "after": Cp(800),
+                "two_lines": (("f3e5", Cp(800)), ("e1e2", Cp(0))),
+            },
+            Category.BRILLIANT,
+            id="the alternative is the second line",
+        ),
+        pytest.param(
+            {
+                "before": Cp(600),
+                "after": Cp(600),
+                "two_lines": (("f3e5", Cp(600)), ("e1e2", Cp(596))),
+            },
+            Category.BRILLIANT,
+            id="an alternative just short of winning",
+        ),
+        pytest.param(
+            {
+                "before": Cp(600),
+                "after": Cp(600),
+                "two_lines": (("f3e5", Cp(600)), ("e1e2", Cp(597))),
+            },
+            Category.BEST,
+            id="a winning alternative",
+        ),
+        # The two searches may order the moves differently.
+        pytest.param(
+            {"two_lines": (("e1e2", Cp(0)), ("f3e5", Cp(0)))},
+            Category.BRILLIANT,
+            id="another move is first of two lines",
+        ),
+        pytest.param(
+            {"two_lines": (("e1e2", Cp(600)), ("f3e5", Cp(0)))},
+            Category.BEST,
+            id="a winning move is first of two lines",
+        ),
+        pytest.param(
+            {"before": Cp(-1), "after": Cp(-1)}, Category.BEST, id="worse than even"
+        ),
+        pytest.param(
+            {"two_lines": (("f3e5", Cp(0)), ("e1e2", Cp(-900)))},
+            Category.BRILLIANT,
+            id="brilliant comes before great",
+        ),
+    ],
+)
+def test_the_engine_s_own_sacrifice_needs_an_alternative_that_does_not_win(
+    changes, expected, category
+):
+    assert category(replace(BEST_SACRIFICE, **changes)) == expected
+
+
+# The only legal move blocks the check, and the rook can then be taken.
+ONLY_MOVE_SACRIFICE = Case(
+    fen="7k/8/8/8/2R5/8/6PP/r6K w - - 0 1",
+    move="c4c1",
+    best="c4c1 a1c1",
+    before=Cp(0),
+    after=Cp(0),
+    two_lines=(("c4c1", Cp(0)),),
+)
+
+
+def test_the_only_legal_move_is_not_brilliant(category):
+    assert category(ONLY_MOVE_SACRIFICE) == Category.BEST
+
+
+# Great (4.8.3)
+
+# The engine's move, and the second best one loses a little more than 0.10.
+GREAT = replace(QUIET, best="e1e2 e8e7", two_lines=(("e1e2", Cp(0)), ("a2a3", Cp(-111))))
+
+
+@pytest.mark.parametrize(
+    ("changes", "settings", "expected"),
+    [
+        pytest.param({}, {}, Category.GREAT, id="a gap above the threshold"),
+        pytest.param(
+            {"two_lines": (("e1e2", Cp(0)), ("a2a3", Cp(-110)))},
+            {},
+            Category.BEST,
+            id="a gap below the threshold",
+        ),
+        pytest.param(
+            {"before": Mate(5), "two_lines": (("e1e2", Mate(5)), ("a2a3", Cp(0)))},
+            {"great_min_gap": 0.5},
+            Category.GREAT,
+            id="a gap equal to the threshold",
+        ),
+        pytest.param(
+            {"before": Mate(5), "two_lines": (("e1e2", Mate(5)), ("a2a3", Cp(0)))},
+            {"great_min_gap": 0.501},
+            Category.BEST,
+            id="a gap just under a raised threshold",
+        ),
+        pytest.param(
+            {"before": Mate(3), "two_lines": (("e1e2", Mate(3)), ("a2a3", Mate(5)))},
+            {},
+            Category.BEST,
+            id="both lines mate",
+        ),
+        pytest.param({"two_lines": ()}, {}, Category.BEST, id="no analysis with two lines"),
+        pytest.param(
+            {"two_lines": (("e1e2", Cp(0)),)}, {}, Category.BEST, id="one line only"
+        ),
+        pytest.param(
+            {"two_lines": (("a2a3", Cp(0)), ("e1e2", Cp(-300)))},
+            {},
+            Category.BEST,
+            id="another move is first of two lines",
+        ),
+        pytest.param(
+            {"best": "a2a4 e8e7"},
+            {},
+            Category.EXCELLENT,
+            id="another move is first of one line",
+        ),
+    ],
+)
+def test_the_one_move_that_keeps_the_result_is_great(changes, settings, expected, category):
+    assert category(replace(GREAT, **changes), **settings) == expected
+
+
+# The only legal move, with a second line that no engine would give.
+ONLY_MOVE = Case(
+    fen="k5r1/8/8/8/8/8/8/7K w - - 0 1",
+    move="h1h2",
+    best="h1h2 a8b8",
+    before=Cp(0),
+    after=Cp(0),
+    two_lines=(("h1h2", Cp(0)), ("h1g1", Cp(-900))),
+)
+
+
+def test_the_only_legal_move_is_not_great(category):
+    assert category(ONLY_MOVE) == Category.BEST
+
+
+# Black's pawn takes a knight on d5, and White's pawn takes back.
+RECAPTURE = Case(
+    fen="4k3/8/2p5/3N2p1/4P2P/8/8/4K3 b - - 0 1",
+    last="c6d5",
+    move="e4d5",
+    best="e4d5 e8e7",
+    before=Cp(0),
+    after=Cp(0),
+    two_lines=(("e4d5", Cp(0)), ("e1e2", Cp(-300))),
+)
+
+
+def _best_of_two(case: Case, move: str) -> Case:
+    return replace(
+        case,
+        move=move,
+        best=f"{move} e8e7",
+        two_lines=((move, Cp(0)), ("e1d1", Cp(-300))),
+    )
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        pytest.param(RECAPTURE, Category.BEST, id="takes back"),
+        pytest.param(_best_of_two(RECAPTURE, "h4g5"), Category.GREAT, id="takes elsewhere"),
+        pytest.param(_best_of_two(RECAPTURE, "e1e2"), Category.GREAT, id="does not take"),
+        pytest.param(
+            replace(RECAPTURE, fen="4k3/8/3p4/8/4P3/8/8/4K3 b - - 0 1", last="d6d5"),
+            Category.GREAT,
+            id="takes a piece that came there without taking",
+        ),
+        pytest.param(
+            replace(RECAPTURE, fen="4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", last=""),
+            Category.GREAT,
+            id="no previous move",
+        ),
+    ],
+)
+def test_a_simple_recapture_is_not_great(case, expected, category):
+    assert category(case) == expected
+
+
+@pytest.mark.parametrize(
+    "case",
+    [SACRIFICE, BEST_SACRIFICE, GREAT],
+    ids=["brilliant", "brilliant engine move", "great"],
+)
+def test_book_move_comes_before_brilliant_and_great(case, category):
+    assert category(case) in (Category.BRILLIANT, Category.GREAT)
+    assert category(replace(case, book=BookStatus.BOOK)) == Category.BOOK
+
+
+# When the analysis with two lines is needed (4.8.4)
+
+# Rxe5 takes back on e5 and gives the rook for the knight.
+SACRIFICING_RECAPTURE = Case(
+    fen="6k1/8/2np4/4P3/8/8/8/4R1K1 b - - 0 1",
+    last="c6e5",
+    move="e1e5",
+    best="e1e5 d6e5",
+    before=Cp(0),
+    after=Cp(0),
+)
+
+
+@pytest.mark.parametrize("mirrored", [False, True], ids=["white", "black"])
+@pytest.mark.parametrize(
+    ("case", "needed"),
+    [
+        pytest.param(replace(GREAT, two_lines=()), True, id="may be great"),
+        pytest.param(replace(GREAT, book=BookStatus.BOOK), False, id="a book move"),
+        pytest.param(replace(GREAT, book=BookStatus.UNKNOWN), True, id="theory unknown"),
+        pytest.param(QUIET, False, id="not the engine's move"),
+        pytest.param(SACRIFICE, False, id="a sacrifice beside the engine's move"),
+        pytest.param(ONLY_MOVE, False, id="the only legal move"),
+        pytest.param(ONLY_MOVE_SACRIFICE, False, id="the only legal move, a sacrifice"),
+        pytest.param(
+            replace(GREAT, before=Cp(-596), after=Cp(-596)),
+            True,
+            id="enough result for a gap",
+        ),
+        pytest.param(
+            replace(GREAT, before=Cp(-600), after=Cp(-600)),
+            False,
+            id="too little result for a gap",
+        ),
+        pytest.param(RECAPTURE, False, id="a simple recapture"),
+        pytest.param(
+            replace(RECAPTURE, fen="4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", last=""),
+            True,
+            id="a capture without a previous move",
+        ),
+        pytest.param(BEST_SACRIFICE, True, id="may be brilliant or great"),
+        pytest.param(SACRIFICING_RECAPTURE, True, id="a recapture that may be brilliant"),
+        pytest.param(
+            replace(SACRIFICING_RECAPTURE, after=Cp(-1)),
+            False,
+            id="a recapture that leaves too little to be brilliant",
+        ),
+        pytest.param(
+            replace(BEST_SACRIFICE, before=Cp(-900)),
+            True,
+            id="may be brilliant, not great",
+        ),
+        pytest.param(
+            replace(BEST_SACRIFICE, after=Cp(-1)), True, id="may be great, not brilliant"
+        ),
+        pytest.param(
+            replace(BEST_SACRIFICE, before=Cp(-900), after=Cp(-900)),
+            False,
+            id="a sacrifice in a lost position",
+        ),
+        pytest.param(
+            Case(
+                fen="6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+                move="a1a8",
+                best="a1a8",
+                before=Mate(1),
+                after=None,
+            ),
+            True,
+            id="a mate may be great",
+        ),
+    ],
+)
+def test_two_lines_are_needed_only_where_they_can_change_the_category(
+    case, needed, mirrored
+):
+    asked = needs_second_line(
+        *_arguments(case, mirrored), ClassificationConfig(**SETTINGS), book=case.book
+    )
+
+    assert asked is needed
+
+
+def test_judging_a_move_leaves_the_board_as_it_was():
+    arguments = _arguments(LEFT_TO_BE_TAKEN, False)
+    board = arguments[0]
+    fen, moves = board.fen(), list(board.move_stack)
+    settings = ClassificationConfig(**SETTINGS)
+
+    needs_second_line(*arguments, settings, book=BookStatus.OUT_OF_BOOK)
+    classify_move(*arguments, settings, book=BookStatus.OUT_OF_BOOK)
+
+    assert (board.fen(), board.move_stack) == (fen, moves)

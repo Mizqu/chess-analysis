@@ -235,6 +235,24 @@ export function restorePlace(previous, repertoire) {
     return variantPlace(repertoire, variant, previous.index)
 }
 
+// The place `previous` as `repertoire` holds it now, with the same position and the
+// same way to it, or null when the repertoire no longer has them. A line from outside
+// and a position by itself do not depend on the repertoire.
+export function placeIn(previous, repertoire) {
+    const alone = previous.variantId === null && previous.outside === undefined
+    if (alone) {
+        return previous
+    }
+    const restored = restorePlace(previous, repertoire)
+    if (previous.outside !== undefined) {
+        return restored
+    }
+    const same = restored.variantId === previous.variantId
+        && (restored.mistake === null) === (previous.mistake === null)
+        && JSON.stringify(pathOf(restored)) === JSON.stringify(pathOf(previous))
+    return same ? restored : null
+}
+
 // The way, as `pathOf` gives it, to the position `fen`. From the initial position
 // where that is known: as the board has shown it (`shownPaths`, position key -> UCI
 // moves), through one of the `places`, or along a line of `repertoire`, which may be

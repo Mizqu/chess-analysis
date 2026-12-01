@@ -50,9 +50,9 @@ Adres: `http://127.0.0.1:8765`
 
 To uruchomienie użytkownika, na jego prawdziwych danych. Każde próbne uruchomienie (agenta, skryptu, ręczne sprawdzenie zmiany) idzie według „Próby” niżej.
 
-Po starcie aplikacja pobiera partie konta `chess_com.username` z `api.chess.com` i sprawdza je dalej, dopóki działa (bez sekretu). Bez sieci startuje i działa na partiach z `data_dir/games`, a stan synchronizacji podaje błąd.
+Po starcie aplikacja pobiera partie konta `chess_com.username` z `api.chess.com` i sprawdza je dalej, dopóki działa (bez sekretu). Start pobiera też niekompletne miesiące zasięgu wyszukiwania pozycji (`position_search.days` albo zapisane „Dni wstecz”), czyli przy pustym `data_dir` wszystkie, więc partii do analizy w tle jest więcej niż z samego bieżącego miesiąca. Bez sieci startuje i działa na partiach z `data_dir/games`, a stan synchronizacji podaje błąd.
 
-Zebrane partie bez analizy aplikacja analizuje od startu w tle na Stockfishu (przy dużym zbiorze przez wiele godzin); aby tego uniknąć przy próbach, użyj pustego `data_dir`. Teoria i nazwy wariantów tych partii wymagają sieci i tokenu jak niżej.
+Zebrane partie bez analizy aplikacja analizuje od startu w tle na Stockfishu, a gotowe analizy starszych reguł kategorii przelicza (przy dużym zbiorze przez wiele godzin); aby tego uniknąć przy próbach, użyj pustego `data_dir`. Teoria i nazwy wariantów tych partii wymagają sieci i tokenu jak niżej.
 
 Statystyki pozycji spoza cache explorera wymagają sieci i tokenu w zmiennej środowiskowej `LICHESS_TOKEN`, odczytywanej przy starcie. Bez nich aplikacja startuje i działa na danych z cache.
 

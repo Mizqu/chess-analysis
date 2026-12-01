@@ -14,8 +14,14 @@ from chess_analysis.config import load_config
 from chess_analysis.engine import Engine
 from chess_analysis.game_analysis.analyser import GameAnalyser
 from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
+from chess_analysis.game_analysis.game_moves import read_game
+from chess_analysis.game_collection.analyses import (
+    AnalysedMove,
+    GameAnalysis,
+    PositionEvaluation,
+)
 from chess_analysis.game_collection.events import GameFeed
-from chess_analysis.game_collection.games import select_games
+from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.repertoire.storage import DataFileError
 
@@ -25,6 +31,10 @@ QUIET_SECONDS = 0.3
 POSITIONS = 3
 # Those of them that no earlier game has: every game starts from the initial position.
 NEW_POSITIONS = POSITIONS - 1
+# The depth of the analyses that the first rules made; not that of the configuration.
+EARLIER_DEPTH = 11
+# The version of the rules of the position games specification.
+CURRENT_VERSION = 2
 
 
 def pgn(number: int) -> str:
@@ -54,7 +64,7 @@ class Application:
         # The databases that the explorer was asked about, answered or not.
         self.asked: list[str] = []
         self.explorer = BothDatabases(self.asked)
-        analyser = GameAnalyser(
+        self.analyser = GameAnalyser(
             self.engine,
             self.explorer,
             config.openings,
@@ -62,7 +72,7 @@ class Application:
             config.repertoire,
             depth=config.games.analysis_depth,
         )
-        self.queue = AnalysisQueue(self.store, self.feed, analyser, config.openings)
+        self.queue = AnalysisQueue(self.store, self.feed, self.analyser, config.openings)
         self.published: list[dict] = []
 
     def add(self, *games) -> None:
@@ -99,13 +109,26 @@ class Application:
             if event["analysis_state"] == "running" and event["analysed_positions"] == 0
         ]
 
+    def ready(self) -> list[int]:
+        """The numbers of the games in the order in which they were told to be ready."""
+        return [
+            int(event["uuid"].rsplit("-", 1)[1])
+            for event in self.progress()
+            if event["analysis_state"] == "ready"
+        ]
+
+    def recalculated(self, number: int) -> bool:
+        return self.game(number).analysis.categories_version == CURRENT_VERSION
+
     def close(self) -> None:
         self.queue.close()
         self.engine.close()
 
 
 def answer(search) -> None:
-    move = min(search.board.legal_moves, key=lambda move: move.uci())
+    # A move that no game of these tests plays: a move of the engine would take a
+    # second search of its position.
+    move = max(search.board.legal_moves, key=lambda move: move.uci())
     search.report(search.limit.depth, (move.uci(), 0))
     search.end()
 
@@ -322,7 +345,6 @@ def test_an_unexpected_error_fails_the_game_without_naming_the_players(
     monkeypatch.setattr(application.explorer, "master_statistics", broken)
     application.add(collected(1))
     application.queue.start()
-    application.answer(POSITIONS)
 
     wait_for(lambda: application.state(1) == "failed")
     assert "RuntimeError" in application.game(1).analysis.problem
@@ -687,3 +709,390 @@ def test_a_skipped_game_stays_skipped_when_asked_again(application):
 
 def test_there_is_no_new_analysis_of_an_unknown_game(application):
     assert application.queue.reanalyse("unknown") is None
+
+
+def judged_earlier(
+    number: int, *, moves: str | None = None, book_unknown: bool = False
+) -> Game:
+    """A game whose analysis the first rules made: White's first move was a blunder."""
+    game = collected(number, moves=moves)
+    played = [move.move for move in read_game(game.pgn).moves]
+    analysis = GameAnalysis(
+        state="ready",
+        depth=EARLIER_DEPTH,
+        categories_version=1,
+        moves=tuple(
+            AnalysedMove(
+                uci=move.uci(),
+                category="blunder" if ply == 0 else "good",
+                loss=0.3 if ply == 0 else 0.03,
+                clock=None,
+            )
+            for ply, move in enumerate(played)
+        ),
+        positions=tuple(
+            PositionEvaluation(cp=0, mate=None, best="a2a3") for _ in range(len(played) + 1)
+        ),
+        book_unknown=book_unknown,
+    )
+    return game.model_copy(update={"analysis": analysis})
+
+
+def categories(application: Application, number: int) -> list[str]:
+    return [move.category for move in application.game(number).analysis.moves]
+
+
+def errors(application: Application, number: int) -> dict:
+    return application.queue.listed(application.game(number)).error_counts.model_dump()
+
+
+EARLIER_ERRORS = {"miss": 0, "mistake": 0, "blunder": 1}
+NO_ERRORS = {"miss": 0, "mistake": 0, "blunder": 0}
+
+
+def test_recalculations_and_queued_games_go_together_newest_first(application):
+    application.add(judged_earlier(3), collected(4), judged_earlier(5), collected(2))
+    application.queue.start()
+
+    # The first game of each depth searches the initial position; the next ones find it cached.
+    application.answer(POSITIONS + POSITIONS + NEW_POSITIONS + NEW_POSITIONS)
+
+    wait_for(lambda: len(application.ready()) == 4)
+    assert application.ready() == [5, 4, 3, 2]
+    assert all(application.recalculated(number) for number in (2, 3, 4, 5))
+
+
+def test_a_game_is_recalculated_as_deep_as_it_was(application):
+    application.add(judged_earlier(1))
+    application.queue.start()
+
+    depths = []
+    for _ in range(POSITIONS):
+        search = application.processes.next_search()
+        depths.append(search.limit.depth)
+        answer(search)
+
+    wait_for(lambda: application.recalculated(1))
+    assert depths == [EARLIER_DEPTH] * POSITIONS
+    assert application.game(1).analysis.depth == EARLIER_DEPTH
+    # Neither move lost anything, by the rules as they are now.
+    assert categories(application, 1) == ["excellent", "excellent"]
+
+
+def test_a_recalculation_takes_the_engine_s_results_from_its_cache(application, run):
+    application.add(collected(1, moves="1. c4 e5 *"))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    judged = application.game(1)
+    application.store.change(
+        judged,
+        lambda game: game.model_copy(
+            update={"analysis": game.analysis.model_copy(update={"categories_version": 1})}
+        ),
+    )
+    application.close()
+
+    again = run()
+    again.queue.start()
+
+    wait_for(lambda: again.recalculated(1))
+    assert again.processes.searches.empty()
+    # Also the key of the variant stays.
+    assert again.game(1) == judged
+
+
+def test_a_game_stays_ready_with_its_earlier_categories_while_recalculated(application):
+    application.add(judged_earlier(1))
+    earlier = application.game(1)
+    application.queue.start()
+
+    first = application.processes.next_search()
+    assert application.state(1) == "ready"
+    assert errors(application, 1) == EARLIER_ERRORS
+    answer(first)
+    application.processes.next_search()
+    assert application.game(1) == earlier
+    assert application.progress() == []
+    assert (application.state(1), errors(application, 1)) == ("ready", EARLIER_ERRORS)
+
+
+def test_the_end_of_a_recalculation_is_published_with_the_new_counts(application):
+    application.add(judged_earlier(1))
+    application.queue.start()
+
+    application.answer(POSITIONS)
+
+    wait_for(application.progress)
+    time.sleep(QUIET_SECONDS)
+    assert application.progress() == [
+        {
+            "uuid": application.game(1).uuid,
+            "analysis_state": "ready",
+            "error_counts": NO_ERRORS,
+            "analysed_positions": None,
+            "total_positions": None,
+        }
+    ]
+    assert errors(application, 1) == NO_ERRORS
+
+
+def test_a_recalculated_game_is_not_recalculated_again(application, run, config_data):
+    application.add(judged_earlier(1))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.recalculated(1))
+    application.queue.wake()
+    time.sleep(QUIET_SECONDS)
+    assert application.processes.searches.empty()
+    stored = application.game(1)
+    application.close()
+    # New thresholds do not make a stored analysis an earlier one.
+    config_data["classification"]["excellent_max_loss"] = 0.001
+
+    again = run()
+    again.queue.start()
+    time.sleep(QUIET_SECONDS)
+
+    assert again.processes.searches.empty()
+    assert again.progress() == []
+    assert again.game(1).analysis == stored.analysis
+
+
+def test_a_skipped_game_stored_without_a_version_stays_as_it_is(application):
+    application.add(collected(1, moves="1. c4 *"))
+    stored = application.game(1)
+
+    application.queue.start()
+    time.sleep(QUIET_SECONDS)
+
+    assert application.game(1) == stored
+    assert application.progress() == []
+
+
+def test_without_the_theory_the_earlier_analysis_stays_until_a_restart(
+    application, run, caplog
+):
+    application.explorer.offline = True
+    application.add(judged_earlier(1))
+    earlier = application.game(1)
+    application.queue.start()
+
+    wait_for(lambda: application.asked)
+    time.sleep(QUIET_SECONDS)
+    application.queue.wake()
+    time.sleep(QUIET_SECONDS)
+
+    # Asked once, and nothing for the engine to do.
+    assert application.asked == ["masters"]
+    assert application.processes.searches.empty()
+    assert application.game(1) == earlier
+    assert (application.state(1), errors(application, 1)) == ("ready", EARLIER_ERRORS)
+    assert application.progress() == []
+    assert earlier.uuid in caplog.text
+    application.close()
+
+    again = run()
+    again.queue.start()
+    again.answer(POSITIONS)
+
+    wait_for(lambda: again.recalculated(1))
+
+
+def test_a_game_that_lacked_theory_is_recalculated_without_it(application):
+    application.explorer.offline = True
+    application.add(judged_earlier(1, book_unknown=True))
+    application.queue.start()
+
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.recalculated(1))
+    assert application.game(1).analysis.book_unknown
+
+
+def fail_once(monkeypatch, owner, name: str, error: Exception) -> None:
+    """The next call of `owner.name` raises `error`; later ones work again."""
+    working = getattr(owner, name)
+
+    def failing(*args, **options):
+        monkeypatch.setattr(owner, name, working)
+        raise error
+
+    monkeypatch.setattr(owner, name, failing)
+
+
+@pytest.mark.parametrize(
+    ("owner", "name", "error"),
+    [
+        pytest.param("engine", "analyse", RuntimeError("broken"), id="the program"),
+        pytest.param("engine", "analyse", OSError("disk full"), id="the engine's cache"),
+        pytest.param(
+            "store", "change", DataFileError("Nie można zapisać pliku."), id="the games file"
+        ),
+    ],
+)
+def test_a_failed_recalculation_keeps_the_earlier_analysis_until_a_restart(
+    application, run, monkeypatch, caplog, owner, name, error
+):
+    application.add(judged_earlier(1), judged_earlier(2))
+    earlier = application.game(2)
+    fail_once(monkeypatch, getattr(application, owner), name, error)
+    application.queue.start()
+    if owner == "store":
+        # Game 2 is analysed to the end before its result cannot be stored; of game 1
+        # the initial position is in the cache then.
+        application.answer(POSITIONS)
+        application.answer(NEW_POSITIONS)
+    else:
+        application.answer(POSITIONS)
+
+    wait_for(lambda: application.recalculated(1))
+    application.queue.wake()
+    time.sleep(QUIET_SECONDS)
+
+    assert application.processes.searches.empty()
+    assert application.game(2) == earlier
+    assert (application.state(2), errors(application, 2)) == ("ready", EARLIER_ERRORS)
+    assert application.queue.problem(earlier.uuid) is None
+    assert application.ready() == [1]
+    assert [event["uuid"] for event in application.progress()] == [application.game(1).uuid]
+    assert earlier.uuid in caplog.text
+    application.close()
+
+    again = run()
+    again.queue.start()
+
+    # Its initial position is in the cache.
+    again.answer(NEW_POSITIONS if owner == "engine" else 0)
+    wait_for(lambda: again.recalculated(2))
+
+
+def test_an_engine_that_fails_a_recalculation_leaves_the_earlier_analysis(
+    application, caplog
+):
+    application.add(judged_earlier(1), judged_earlier(2))
+    earlier = application.game(2)
+    application.queue.start()
+
+    application.processes.next_search().fail()
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.recalculated(1))
+    application.queue.wake()
+    time.sleep(QUIET_SECONDS)
+    assert application.processes.searches.empty()
+    assert application.game(2) == earlier
+    assert application.state(2) == "ready"
+    assert application.ready() == [1]
+    assert earlier.uuid in caplog.text
+
+
+def test_a_game_that_cannot_be_read_keeps_its_earlier_analysis(application, caplog):
+    unreadable = judged_earlier(2).model_copy(update={"pgn": "1. e4 e5 2. Ke3 *"})
+    application.add(judged_earlier(1))
+    application.store.add([unreadable])
+    application.queue.start()
+
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.recalculated(1))
+    assert application.game(2) == unreadable
+    assert application.state(2) == "ready"
+    assert unreadable.uuid in caplog.text
+
+
+def test_stopping_during_a_recalculation_leaves_the_earlier_analysis(
+    application, run, caplog
+):
+    application.add(judged_earlier(1))
+    earlier = application.game(1)
+    application.queue.start()
+    search = application.processes.next_search()
+
+    application.queue.close()
+
+    assert search.stopped.is_set()
+    assert not [t for t in threading.enumerate() if t.name == "game-analysis"]
+    assert application.game(1) == earlier
+    assert application.progress() == []
+    assert earlier.uuid not in caplog.text
+    application.engine.close()
+    again = run()
+    again.queue.start()
+    again.answer(POSITIONS)
+    wait_for(lambda: again.recalculated(1))
+
+
+def test_a_build_holds_a_recalculation_back(application):
+    application.add(judged_earlier(1))
+    with application.engine.holding_back_deferrable():
+        application.queue.start()
+        time.sleep(QUIET_SECONDS)
+        assert application.processes.searches.empty()
+        assert application.asked == []
+
+    application.answer(POSITIONS)
+    wait_for(lambda: application.recalculated(1))
+
+
+def test_a_requested_analysis_goes_before_the_recalculations(application):
+    application.add(judged_earlier(1))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.recalculated(1))
+    with application.engine.holding_back_deferrable():
+        application.add(judged_earlier(5), judged_earlier(6))
+        time.sleep(QUIET_SECONDS)
+        application.queue.reanalyse(application.game(1).uuid)
+
+    # Game 6 goes on, then the requested one, then game 5.
+    application.answer(NEW_POSITIONS + POSITIONS + NEW_POSITIONS)
+
+    wait_for(lambda: len(application.ready()) == 4)
+    assert application.ready() == [1, 6, 1, 5]
+    assert application.game(1).analysis.depth != EARLIER_DEPTH
+
+
+def test_asking_again_for_the_game_being_recalculated_analyses_it_anew(application):
+    application.add(judged_earlier(1))
+    application.queue.start()
+    recalculating = application.processes.next_search()
+
+    listed = application.queue.reanalyse(application.game(1).uuid)
+
+    assert listed.analysis_state == "queued"
+    assert recalculating.stopped.is_set()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    time.sleep(QUIET_SECONDS)
+    assert application.processes.searches.empty()
+    assert application.game(1).analysis.depth != EARLIER_DEPTH
+    assert [event["analysis_state"] for event in application.progress()] == [
+        "queued",
+        *["running"] * (POSITIONS + 1),
+        "ready",
+    ]
+
+
+def test_a_recalculation_that_ends_after_a_new_request_stores_nothing(
+    application, monkeypatch
+):
+    recalculate = application.analyser.recalculate
+
+    def asked_meanwhile(game, abandonment):
+        found = recalculate(game, abandonment)
+        application.queue.reanalyse(game.uuid)
+        return found
+
+    monkeypatch.setattr(application.analyser, "recalculate", asked_meanwhile)
+    application.add(judged_earlier(1))
+    application.queue.start()
+
+    application.answer(POSITIONS)
+    # The requested analysis, at the depth of the configuration.
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.state(1) == "ready")
+    time.sleep(QUIET_SECONDS)
+    assert application.game(1).analysis.depth != EARLIER_DEPTH
+    assert application.ready() == [1]

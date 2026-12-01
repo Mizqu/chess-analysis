@@ -7,6 +7,7 @@ with an error result, so that Claude reads the reason and can correct itself.
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Annotated
 
 import chess
@@ -14,12 +15,13 @@ from claude_agent_sdk import SdkMcpTool, ToolAnnotations, tool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from chess_analysis.assistant.events import ShownLine
-from chess_analysis.assistant.prompt import StudyContext
+from chess_analysis.assistant.prompt import CatalogContext, StudyContext
 from chess_analysis.catalog.descriptions import (
     DescriptionRejected,
     PieceColor,
     PieceKind,
     RecordedContent,
+    view,
 )
 from chess_analysis.config import AnalysisDepth, AnalysisLineCount, EngineConfig
 from chess_analysis.engine import Engine, EngineError, Line
@@ -33,14 +35,26 @@ from chess_analysis.notation import (
     read_move,
     read_position,
 )
+from chess_analysis.position_search import Match, PositionSearch, SearchResult
 from chess_analysis.repertoire.model import Variant
 from chess_analysis.repertoire.storage import DataFileError
 
-# Up to this length Claude Code passes the game context to Claude as it is; it is the
-# most that Claude Code accepts, and at under 200 characters a half-move it holds any
-# game. Without it the result of a game of some 100 moves goes into a file instead,
-# which Claude cannot read.
-_GAME_RESULT_CHARS = 500_000
+# Up to this length Claude Code passes the result of a tool that declares it to Claude
+# as it is; it is the most that Claude Code accepts. A longer result goes into a file
+# instead, which Claude cannot read, and without the declaration that happens to a game
+# of some 100 moves. At under 200 characters a half-move, it holds any game.
+_WHOLE_RESULT_CHARS = 500_000
+
+# The most found games that one result holds, so that the games of a common position
+# stay well below the length that Claude Code passes on by default.
+_GAMES_PER_PAGE = 50
+
+# The values of a move's category, as the descriptions of the tools explain them.
+_CATEGORY_NAMES = (
+    "book: książkowy, brilliant: genialny, great: wspaniały, best: najlepszy, "
+    "excellent: bardzo dobry, good: dobry, inaccuracy: niedokładność, mistake: błąd, "
+    "blunder: poważny błąd, miss: przeoczenie"
+)
 
 _Fen = Annotated[str, Field(description="Pozycja w notacji FEN.")]
 
@@ -51,6 +65,13 @@ class _Input(BaseModel):
 
 class _NoInput(_Input):
     pass
+
+
+class _PageInput(_Input):
+    page: Annotated[
+        int,
+        Field(ge=1, description="Strona wyniku: 1 to najnowsze partie, dalej starsze."),
+    ] = 1
 
 
 class _AnalysisInput(_Input):
@@ -110,11 +131,14 @@ def chess_tools(
     defaults: EngineConfig,
     show_line: Callable[[ShownLine], None],
     study_context: Callable[[], StudyContext | None],
+    *,
+    offers_game_context: bool = True,
 ) -> list[SdkMcpTool]:
     """The tools over `engine` and `explorer`.
 
     `show_line` puts a legal line on the board and `study_context` tells what the
-    user was looking at when asking the question that is being answered.
+    user was looking at when asking the question that is being answered. Without
+    `offers_game_context` no tool tells of a reviewed game.
     """
 
     async def study(_: _NoInput) -> str:
@@ -161,7 +185,7 @@ def chess_tools(
         played = [chess.Move.from_uci(move.uci) for move in line.moves]
         return f"Linia pokazana na szachownicy: {chess.Board(line.fen).variation_san(played)}"
 
-    return [
+    tools = [
         _chess_tool(
             "get_study_context",
             "Co użytkownik widział, zadając pytanie: wyświetlana pozycja, debiut i wariant z "
@@ -170,7 +194,19 @@ def chess_tools(
             "to częste błędy przeciwnika: fen (pozycja, w której można zagrać błąd), move, "
             "share (udział ruchu, 0-1), loss (o ile spada oczekiwany wynik grającego, 0-1), "
             "only_move (jest tylko jedna dobra odpowiedź) i punishment (linia karząca). "
-            "variant jest null, gdy pytanie nie dotyczy wariantu.",
+            "variant jest null, gdy pytanie nie dotyczy wariantu. Przy pytaniu z katalogu "
+            "debiutów jest też catalog_description, opis katalogowy wariantu w chwili "
+            "pytania: fen (pozycja, której dotyczy opis: pierwsze cztery pola FEN, bez "
+            "liczników ruchów), motifs (motywy i plany), pieces (silne i słabe figury: "
+            "square, pole figury, kind: strong albo weak, note, komentarz), state "
+            "(generated: napisany przez Claude'a, edited: zmieniony przez użytkownika, "
+            "approved: zatwierdzony przez niego) i outdated. Pola figur (square) czytaj w "
+            "pozycji catalog_description.fen, a nie w wyświetlanej (position.fen): gdy "
+            "te pozycje się różnią, figura z opisu może w wyświetlanej stać gdzie indziej "
+            "albo już nie istnieć. outdated false: catalog_description.fen to obecna "
+            "pozycja katalogowa wariantu, jedna z pozycji linii głównej. outdated true: "
+            "to poprzednia pozycja katalogowa, więc opis i pola figur nie należą do "
+            "obecnej. catalog_description null: wariant nie ma opisu.",
             _NoInput,
             study,
         ),
@@ -186,9 +222,8 @@ def chess_tools(
             "failed albo skipped; category i loss ruchów są tylko przy ready. moves: "
             "wszystkie ruchy od pozycji początkowej, z numerem półruchu ply, tym, kto go "
             "zagrał (by), pozycją przed ruchem (fen_before), sekundami na zegarze po "
-            "ruchu (clock), kategorią (book: książkowy, best: najlepszy, good: dobry, "
-            "inaccuracy: niedokładność, mistake: błąd, blunder: poważny błąd, miss: "
-            "przeoczenie) i loss (o ile spada oczekiwany wynik grającego, 0-1). final_fen "
+            f"ruchu (clock), kategorią ({_CATEGORY_NAMES}) "
+            "i loss (o ile spada oczekiwany wynik grającego, 0-1). final_fen "
             "to pozycja po ostatnim ruchu. current to wyświetlana pozycja: ply i move to "
             "ruch partii, który do niej prowadzi (null w pozycji początkowej), a in_game "
             "false znaczy, że nie jest to pozycja z partii. departure to zejście z "
@@ -201,7 +236,7 @@ def chess_tools(
             "partii.",
             _NoInput,
             game,
-            ToolAnnotations(maxResultSizeChars=_GAME_RESULT_CHARS),
+            ToolAnnotations(maxResultSizeChars=_WHOLE_RESULT_CHARS),
         ),
         _chess_tool(
             "analyze_position",
@@ -228,6 +263,11 @@ def chess_tools(
             _LineInput,
             show,
         ),
+    ]
+    return [
+        chess_tool
+        for chess_tool in tools
+        if offers_game_context or chess_tool.name != "get_game_context"
     ]
 
 
@@ -260,6 +300,68 @@ def description_tool(
         "Ponowne wywołanie zastępuje zapisany opis.",
         _DescriptionInput,
         record,
+    )
+
+
+def position_games_tool(
+    search: PositionSearch,
+    study_context: Callable[[], StudyContext | None],
+) -> SdkMcpTool:
+    """The tool that finds the user's games in which the displayed position occurred.
+
+    `study_context` tells what the user was looking at when asking the question that
+    is being answered.
+    """
+
+    async def find(request: _PageInput) -> str:
+        context = study_context()
+        if context is None:
+            raise _Refused("Nie ma teraz pytania, którego pozycji można szukać w partiach.")
+        # The colour of the board. A reviewed game is not among its own results.
+        if context.game is not None:
+            color, exclude = context.game.entry.color, context.game.entry.uuid
+        elif context.opening is not None:
+            color, exclude = context.opening.color, None
+        else:
+            raise _Refused(
+                "Pytanie nie dotyczy debiutu ani partii, więc nie wiadomo, którym "
+                "kolorem grał użytkownik w szukanych partiach."
+            )
+        try:
+            # In a thread: the games are read from the disk.
+            found = await asyncio.to_thread(
+                search.find, context.board, color, exclude=exclude
+            )
+        except DataFileError as error:
+            raise _Refused(str(error)) from error
+        return _json(_describe_position_games(context.board, found, request.page))
+
+    return _chess_tool(
+        "find_position_games",
+        "Partie użytkownika, w których wystąpiła wyświetlana pozycja (fen), także po "
+        "innej kolejności ruchów. Tylko partie, w których grał on kolorem szachownicy: "
+        "kolorem debiutu, a w rozmowie o partii tym, którym grał w niej; ta partia jest "
+        "wtedy pomijana. settings to zasięg wybrany przez użytkownika: days (ile dni "
+        "wstecz) i max_move (do którego ruchu partii szukać). state: searched "
+        "(przeszukano), initial_position (pozycji początkowej się nie przeszukuje) albo "
+        "out_of_range (pozycja jest dalej niż max_move, więc jej nie przeszukano). "
+        "missing_months: miesiące zasięgu (RRRR-MM) sprzed bieżącego, których partii "
+        "może jeszcze brakować. record: wygrane (wins), remisy (draws) i porażki "
+        "(losses) użytkownika we wszystkich pasujących partiach, a matching_games to ich "
+        "liczba. Partie są "
+        f"dzielone na strony po {_GAMES_PER_PAGE}, od najnowszej: page to numer zwróconej "
+        "strony, a has_next_page mówi, czy są starsze partie; daje je wywołanie z page o "
+        "1 większym. Strona dalsza niż ostatnia jest pusta. "
+        "games, partie tej strony, od najnowszej: date (dzień zakończenia, UTC), "
+        "result (wynik użytkownika: win, draw, loss), time_class (tempo), move_number "
+        "(numer ruchu partii, którym pierwszy raz doszła do tej pozycji), next_move "
+        "(następny ruch tej partii w SAN, zagrany przez stronę na ruchu), "
+        f"next_move_category (jego kategoria z analizy partii: {_CATEGORY_NAMES}; null: "
+        "brak) i ended (partia skończyła się na tej pozycji). next_move null przy ended "
+        "false: dalszego zapisu partii nie da się odczytać. Nazw przeciwników nie ma. "
+        "Błąd, gdy pytanie nie dotyczy debiutu ani partii.",
+        _PageInput,
+        find,
     )
 
 
@@ -317,7 +419,7 @@ def _shown_line(request: _LineInput) -> ShownLine:
 
 def _describe_context(context: StudyContext) -> dict:
     opening, variant = context.opening, context.variant
-    return {
+    described = {
         "position": {
             "fen": context.board.fen(),
             "side_to_move": chess.COLOR_NAMES[context.board.turn],
@@ -329,6 +431,18 @@ def _describe_context(context: StudyContext) -> dict:
         if variant is None
         else _describe_variant(opening.position().fen(), variant),
     }
+    if context.catalog is not None:
+        described["catalog_description"] = _describe_catalog_description(context.catalog)
+    return described
+
+
+def _describe_catalog_description(catalog: CatalogContext) -> dict | None:
+    """The saved description, with the position that the squares of its pieces belong to."""
+    saved = catalog.description
+    if saved is None:
+        return None
+    shown = view(saved, catalog.position)
+    return {"fen": saved.position} | shown.model_dump(mode="json")
 
 
 def _describe_variant(start_fen: str, variant: Variant) -> dict:
@@ -450,6 +564,44 @@ def _describe_departure(
             "moves": [move.san for move in departure.reply],
         }
     return described | {"reply": reply}
+
+
+def _describe_position_games(board: chess.Board, found: SearchResult, page: int) -> dict:
+    """What Claude is told of one page of the found games: position games
+    specification 4.6.
+    """
+    end = page * _GAMES_PER_PAGE
+    shown = found.games[end - _GAMES_PER_PAGE : end]
+    return {
+        "fen": board.fen(),
+        "settings": {"days": found.days, "max_move": found.max_move},
+        "state": found.state,
+        "missing_months": list(found.missing_months),
+        # Of all the matching games, whatever the page.
+        "record": found.record.model_dump(),
+        "matching_games": len(found.games),
+        "page": page,
+        "has_next_page": end < len(found.games),
+        "games": [_describe_match(match) for match in shown],
+    }
+
+
+def _describe_match(match: Match) -> dict:
+    """A found game, with no opponent.
+
+    Every field is chosen one by one: the record of a game, its address and its
+    identifier name the players or lead to their names.
+    """
+    game, played = match.game, match.next_move
+    return {
+        "date": datetime.fromtimestamp(game.end_time, UTC).date().isoformat(),
+        "result": game.result,
+        "time_class": game.time_class,
+        "move_number": match.move_number,
+        "next_move": None if played is None else played.san,
+        "next_move_category": None if played is None else played.category,
+        "ended": match.ended,
+    }
 
 
 def _describe_line(board: chess.Board, line: Line) -> dict:

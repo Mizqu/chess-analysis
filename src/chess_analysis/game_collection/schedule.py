@@ -7,9 +7,9 @@ class PollingSchedule:
     """Checks follow each other after `poll` seconds, and after `idle_poll` seconds
     once `idle_after` seconds have passed without a new game.
 
-    A new game, and a check that is asked for, bring the short interval back. A
-    pause puts off every check, also one asked for. Not safe to share between
-    threads.
+    A new game, and a check that is asked for, bring the short interval back; a check
+    can also be made due at once without that. A pause puts off every check, also
+    one asked for. Not safe to share between threads.
     """
 
     def __init__(
@@ -45,8 +45,12 @@ class PollingSchedule:
 
     def request_check(self) -> None:
         """Make a check due now and bring the short interval back."""
-        self._requested = True
+        self.check_at_once()
         self._latest_new_game = self._clock()
+
+    def check_at_once(self) -> None:
+        """Make a check due now, leaving the interval as it is."""
+        self._requested = True
 
     def pause(self, seconds: float) -> None:
         """No check sooner than `seconds` from now."""
