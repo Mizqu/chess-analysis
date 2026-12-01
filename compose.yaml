@@ -2,6 +2,12 @@
 # Zmienne CHESS_* ustawia się tylko dla próby (TESTING.md); bez nich działają prawdziwe dane.
 name: chess-analysis
 
+# Wartości z config.yaml, które compose musi znać po stronie komputera. Kontener porównuje
+# je z config.yaml przy starcie i nie startuje, gdy się różnią (docker/start.py).
+x-data-dir: &data_dir "${CHESS_DATA_DIR:-D:/chess_analysis_data}"
+# CHESS_PORT musi być równy server.port, bo aplikacja sprawdza nagłówek Host.
+x-port: &port "${CHESS_PORT:-8765}"
+
 services:
   app:
     # Bez nazwy obrazu: każdy projekt Compose buduje własny, więc próba nie podmienia Twojego.
@@ -10,17 +16,35 @@ services:
     restart: unless-stopped
     ports:
       # Tylko pętla zwrotna komputera: inny adres wpuściłby do aplikacji sieć lokalną.
-      # CHESS_PORT musi być równy server.port, bo aplikacja sprawdza nagłówek Host.
-      - "127.0.0.1:${CHESS_PORT:-8765}:8000"
+      - host_ip: 127.0.0.1
+        published: *port
+        target: 8000
     environment:
+      HOST_DATA_DIR: *data_dir
+      HOST_PORT: *port
       # Daty w ćwiczeniach są datami lokalnymi.
       TZ: Europe/Warsaw
-      # Bez wartości: przekazywana ze środowiska, w którym działa `docker compose up`.
-      LICHESS_TOKEN:
+      LICHESS_TOKEN: ${LICHESS_TOKEN-}
+      # "yes", gdy zmienna jest ustawiona, także pusta (plik .env z linią `LICHESS_TOKEN=`
+      # to start bez tokenu na własne życzenie). Bez niej kontener nie startuje, zamiast
+      # po cichu działać bez tokenu; polecenia inne niż `up` nie zależą od tej zmiennej.
+      LICHESS_TOKEN_GIVEN: ${LICHESS_TOKEN+yes}
+    healthcheck:
+      # Strona odpowiada na porcie z config.yaml; `up --wait` czeka na ten stan.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['HOST_PORT'])"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
     volumes:
       # Katalog danych na dysku komputera; zastępuje data_dir z konfiguracji.
       - type: bind
-        source: ${CHESS_DATA_DIR:-D:/chess_analysis_data}
+        source: *data_dir
         target: /data
         bind:
           create_host_path: false

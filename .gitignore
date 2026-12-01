@@ -14,3 +14,6 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
+
+# Docker Compose: wartości zmiennych dla tego komputera
+.env
