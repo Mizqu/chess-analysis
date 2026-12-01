@@ -23,7 +23,9 @@ class SubstituteSearch:
         limit: chess.engine.Limit | None,
         multipv: int,
         ends_when_stopped: bool,
+        process: "SubstituteProcess",
     ) -> None:
+        self.process = process
         self.board = board.copy()
         self.limit = limit
         self.count = multipv
@@ -95,7 +97,9 @@ class SubstituteProcess:
     def analysis(self, board, limit=None, *, multipv=None, root_moves=None) -> SubstituteSearch:
         if self.returncode.done():
             raise chess.engine.EngineTerminatedError("engine process died unexpectedly")
-        search = SubstituteSearch(board, limit, multipv, self._started.end_when_stopped)
+        search = SubstituteSearch(
+            board, limit, multipv, self._started.end_when_stopped, self
+        )
         self.searches.append(search)
         self._started.searches.put(search)
         return search

@@ -133,6 +133,9 @@ class Lichess:
 class Engine:
     """Scores moves as a test says, from the mover's point of view; every other move is level."""
 
+    # How many analyses of one game the engine takes at once.
+    processes = 1
+
     def __init__(self) -> None:
         self._scores: dict[tuple[str, chess.Move], chess.engine.Score] = {}
         # (position, depth, number of lines) of every analysis, in order.

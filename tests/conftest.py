@@ -56,7 +56,7 @@ def config_data(tmp_path: Path) -> dict:
         "engine": {
             "path": str(engine),
             "live": {"threads": 4, "hash_mb": 512},
-            "background": {"threads": 4, "hash_mb": 512},
+            "background": {"threads": 4, "hash_mb": 512, "processes": 1},
             "build_depth": 20,
             "analysis_depth": 20,
             "analysis_lines": 3,

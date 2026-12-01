@@ -8,14 +8,19 @@ those analyses and the opening book, and a game of a configured opening gets the
 key of its variant. While a build holds deferrable analyses back, the explorer is
 not asked either.
 
+The engine searches as many positions of the game at once as it has processes; the
+result does not depend on how many, nor on which search ends first.
+
 An analysis whose categories earlier rules gave is made anew in the same way, as
 deep as it was, but never knows less of the theory than before (position games
 specification 4.9).
 """
 
+import concurrent.futures
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from types import TracebackType
 
 import chess
 
@@ -75,6 +80,49 @@ class _ExplorerBetweenBuilds:
     def master_statistics(self, board: chess.Board) -> PositionStatistics:
         self._engine.wait_while_holding_back(self._abandonment)
         return self._explorer.master_statistics(board)
+
+
+class _Searches:
+    """The analyses of one game, up to `workers` of them at the same time.
+
+    `start` asks for an analysis and returns what gives its result. With one worker
+    nothing runs before its result is asked for, so the engine is asked in that
+    order. Leaving the block with an error abandons what still runs.
+    """
+
+    def __init__(
+        self, engine: Engine, depth: int, abandonment: Abandonment, workers: int
+    ) -> None:
+        self._engine = engine
+        self._depth = depth
+        self._abandonment = abandonment.derive()
+        self._pool = (
+            concurrent.futures.ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+        )
+
+    def start(self, board: chess.Board, lines: int) -> Callable[[], Analysis]:
+        def search() -> Analysis:
+            return self._engine.analyse(
+                board, self._depth, lines, self._abandonment, deferrable=True
+            )
+
+        if self._pool is None:
+            return search
+        return self._pool.submit(search).result
+
+    def __enter__(self) -> "_Searches":
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if error is not None:
+            self._abandonment.abandon()
+        if self._pool is not None:
+            self._pool.shutdown(wait=True, cancel_futures=True)
 
 
 class GameAnalyser:
@@ -172,40 +220,53 @@ class GameAnalyser:
         if require_theory and BookStatus.UNKNOWN in statuses:
             raise TheoryUnavailable("Baza partii mistrzów jest niedostępna.")
         total = len(record.moves) + 1
-        board = chess.Board()
-        analyses = [self._analyse_position(board, depth, _LINES, abandonment)]
-        report(1, total)
-        moves = []
-        for index, (played, status) in enumerate(zip(record.moves, statuses, strict=True)):
-            following = board.copy()
-            following.push(played.move)
-            analyses.append(self._analyse_position(following, depth, _LINES, abandonment))
-            before, after = analyses[index], analyses[index + 1]
-            two_lines = None
-            if needs_second_line(
-                board, played.move, before, after, self._classification, book=status
-            ):
-                two_lines = self._analyse_position(board, depth, _SECOND_LINES, abandonment)
-            judged = classify_move(
-                board,
-                played.move,
-                before,
-                after,
-                self._classification,
-                book=status,
-                earlier=analyses[index - 1] if index else None,
-                two_lines=two_lines,
-            )
-            moves.append(
-                AnalysedMove(
-                    uci=played.move.uci(),
-                    category=judged.category,
-                    loss=judged.loss,
-                    clock=played.clock,
+        # The position before every move, and the one after the last.
+        boards = [chess.Board()]
+        for played in record.moves:
+            boards.append(boards[-1].copy())
+            boards[-1].push(played.move)
+        workers = self._engine.processes
+        with _Searches(self._engine, depth, abandonment, workers) as searches:
+            started: list[Callable[[], Analysis]] = []
+
+            def ahead(index: int) -> None:
+                """Start the analysis of every position up to `index`."""
+                while len(started) <= min(index, total - 1):
+                    started.append(searches.start(boards[len(started)], _LINES))
+
+            ahead(workers - 1)
+            analyses = [started[0]()]
+            report(1, total)
+            moves = []
+            for index, (played, status) in enumerate(zip(record.moves, statuses, strict=True)):
+                board = boards[index]
+                ahead(index + workers)
+                analyses.append(started[index + 1]())
+                before, after = analyses[index], analyses[index + 1]
+                two_lines = None
+                if needs_second_line(
+                    board, played.move, before, after, self._classification, book=status
+                ):
+                    two_lines = searches.start(board, _SECOND_LINES)()
+                judged = classify_move(
+                    board,
+                    played.move,
+                    before,
+                    after,
+                    self._classification,
+                    book=status,
+                    earlier=analyses[index - 1] if index else None,
+                    two_lines=two_lines,
                 )
-            )
-            report(len(analyses), total)
-            board = following
+                moves.append(
+                    AnalysedMove(
+                        uci=played.move.uci(),
+                        category=judged.category,
+                        loss=judged.loss,
+                        clock=played.clock,
+                    )
+                )
+                report(len(analyses), total)
         return GameAnalysis(
             state="ready",
             depth=depth,
@@ -214,11 +275,6 @@ class GameAnalyser:
             positions=tuple(_evaluation(analysis) for analysis in analyses),
             book_unknown=BookStatus.UNKNOWN in statuses,
         )
-
-    def _analyse_position(
-        self, board: chess.Board, depth: int, lines: int, abandonment: Abandonment
-    ) -> Analysis:
-        return self._engine.analyse(board, depth, lines, abandonment, deferrable=True)
 
     def _variant_key(
         self, game: Game, record: GameRecord, explorer: _ExplorerBetweenBuilds
