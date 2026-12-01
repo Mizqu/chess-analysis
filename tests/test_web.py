@@ -132,6 +132,7 @@ def test_every_module_that_the_page_imports_is_served_by_the_application(client)
 
     assert "/static/position_games.js" in loaded
     assert "/static/position_search_settings.js" in loaded
+    assert "/static/visit_history.js" in loaded
 
 
 def test_every_file_of_the_style_sheets_is_served_by_the_application(client):

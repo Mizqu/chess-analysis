@@ -48,6 +48,10 @@
             <a href="#catalog">Katalog</a>
         </nav>
     </header>
+    <div id="visit-problem" class="card visit-problem" hidden>
+        <p class="error" data-reason role="alert"></p>
+        <button type="button">Zamknij</button>
+    </div>
     <main>
         <div data-section="repertoire">
             <div id="study" class="layout">
@@ -279,6 +283,7 @@
             <div data-game-review class="layout" hidden>
                 <div class="sidebar wood">
                     <div class="sidebar-lists">
+                        <button type="button" class="primary" data-visit-return hidden></button>
                         <p><a class="back-to-games" href="#games">← Lista partii</a></p>
                         <p data-review-note role="status" hidden></p>
                         <section class="card review-card" data-game aria-labelledby="review-title" hidden>

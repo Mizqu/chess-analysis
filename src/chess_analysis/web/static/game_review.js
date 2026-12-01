@@ -7,7 +7,9 @@
 import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
 import {createChatPanel} from "./chat_panel.js"
-import {INITIAL_FEN, formatLine, numberedMove, positionKey} from "./formatting.js"
+import {
+    INITIAL_FEN, formatLine, formatLocalDate, numberedMove, positionKey,
+} from "./formatting.js"
 import {followGames} from "./game_events.js"
 import {RESULTS, formatEnd, formatTempo} from "./game_list.js"
 import {categoryLegend, createGameCategories} from "./move_categories.js"
@@ -116,7 +118,7 @@ export function createGameReview(
     })
     part("record").append(categoryLegend())
     const chat = createChatPanel(part("chat"), {
-        context: () => (place === null ? null : {fen: shownFen(), game_id: game.uuid}),
+        context: () => (game === null ? null : {fen: shownFen(), game_id: game.uuid}),
         // An answer may end after another game has taken the place of its own.
         onLine: ({game_id: asked}, line) => showClaudeLine(asked, line),
         onShowLine: ({game_id: asked}, line) => showClaudeLine(asked, line),
@@ -426,6 +428,23 @@ export function createGameReview(
         },
 
         render,
+
+        // The board of the shown game, to put it back after a jump to another game:
+        // `{name, restore}`, see visit_history.js.
+        capture() {
+            const left = place
+            return {
+                name: `partia z ${formatLocalDate(game.end_time * 1000)}`,
+                // The address has opened the game again by now. The review itself says
+                // why a game cannot be loaded.
+                restore() {
+                    wantedPly = null
+                    place = left
+                    render()
+                    return null
+                },
+            }
+        },
 
         // Moves through the game as the control `name` does, "back" or "forward".
         // Returns false while no game is on the screen.

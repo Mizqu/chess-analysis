@@ -149,16 +149,21 @@ export function createCatalogBoard(
     return {
         // Shows the catalog position of `variant`, a variant of the catalog of
         // `opening`, whose repertoire is `repertoire`, in place of what the view
-        // shows. Throws when the repertoire no longer leads to that position, and
-        // then changes nothing. The view must be on the screen.
-        open({opening, repertoire, variant}) {
+        // shows, or the board in the place `wanted`, one that it has been in. Throws
+        // when the repertoire no longer leads to that position or place, and then
+        // changes nothing. The view must be on the screen.
+        open({opening, repertoire, variant, wanted = null}) {
             const built = navigation.findVariant(repertoire, variant.id)
             const catalogIndex = variant.moves.length - repertoire.opening_moves.length
-            const place = built === null
+            const atPosition = built === null
                 ? null : navigation.variantPlace(repertoire, built, catalogIndex)
-            if (place === null
-                || !samePosition(navigation.currentPosition(place).fen, variant.fen)) {
+            if (atPosition === null
+                || !samePosition(navigation.currentPosition(atPosition).fen, variant.fen)) {
                 throw new Error("Repertuar zmienił się od wczytania katalogu.")
+            }
+            const place = wanted === null ? atPosition : navigation.placeIn(wanted, repertoire)
+            if (place === null) {
+                throw new Error("Repertuar zmienił się i nie ma już tej linii.")
             }
             board ??= createAnalysedBoard({
                 row: root.querySelector(".board-row"),
@@ -201,6 +206,10 @@ export function createCatalogBoard(
         },
 
         isOpen: () => shown !== null,
+
+        // `{variant, place}` of the open view: the variant as the catalog gives it
+        // and the place of the board.
+        capture: () => ({variant: shown.variant, place: shown.place}),
 
         // What a question about the board tells Claude besides its message, or null
         // while the view is closed.

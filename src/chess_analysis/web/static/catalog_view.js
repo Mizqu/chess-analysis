@@ -49,8 +49,9 @@ export function createCatalogView(
     const cards = new Map()
     // The variant whose position was opened last, and where the list was scrolled.
     let left = null
-    // Counts the lines of Claude's that were asked for and the closings of the board:
-    // a variant that is awaited for a line opens only if neither came after it.
+    // Counts the lines of Claude's that were asked for, the places that were put back
+    // and the closings of the board: a variant that is awaited for a line or a place
+    // opens only if none of them came after it.
     let turns = 0
 
     const board = createCatalogBoard(boardRoot,
@@ -172,6 +173,43 @@ export function createCatalogView(
         }
     }
 
+    // The opening as the server holds it now: its repertoire and its catalog.
+    const requestOpening = (openingId) => Promise.all([
+        requestRepertoire(openingId),
+        requestJson(`/api/catalog/${encodeURIComponent(openingId)}`),
+    ])
+
+    // Puts the board of a catalog position, `kept` as `board.capture` gave it, back as
+    // it was at a jump from it, with the opening as the server holds it now. Resolves
+    // to why that cannot be done, or null.
+    async function restoreBoard(openingId, kept) {
+        turns += 1
+        const turn = turns
+        // The user may turn to something else while the opening is awaited.
+        const overtaken = () => turn !== turns || !visible
+        try {
+            const [repertoire, answer] = await requestOpening(openingId)
+            if (overtaken()) {
+                return null
+            }
+            const variant = answer.variants.find((entry) => entry.id === kept.variant.id)
+            if (variant === undefined) {
+                throw new Error("Repertuar zmienił się i nie ma już tego wariantu.")
+            }
+            catalog = answer
+            failure = null
+            draw()
+            board.open({opening: selectedOpening(), repertoire, variant, wanted: kept.place})
+        } catch (error) {
+            if (overtaken()) {
+                return null
+            }
+            closeBoard()
+            return error.message
+        }
+        return null
+    }
+
     // Puts a line of an answer about the variant `asked` on its board, opening that
     // variant in place of the shown one first.
     async function showAskedLine(asked, line) {
@@ -182,10 +220,7 @@ export function createCatalogView(
         }
         const turn = turns
         const {opening_id: openingId, variant_id: variantId} = asked
-        const [repertoire, answer] = await Promise.all([
-            requestRepertoire(openingId),
-            requestJson(`/api/catalog/${encodeURIComponent(openingId)}`),
-        ])
+        const [repertoire, answer] = await requestOpening(openingId)
         // The user may have turned to something else meanwhile.
         if (turn !== turns || !visible) {
             return
@@ -408,6 +443,17 @@ export function createCatalogView(
         refresh(openingId) {
             if (openingId === selected && visible) {
                 load()
+            }
+        },
+
+        // The board of the opened position, to put it back after a jump from it:
+        // `{name, restore}`, see visit_history.js.
+        capture() {
+            const openingId = selected
+            const kept = board.capture()
+            return {
+                name: `katalog, ${kept.variant.name}`,
+                restore: () => restoreBoard(openingId, kept),
             }
         },
 
