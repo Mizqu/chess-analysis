@@ -15,6 +15,7 @@ from served_app import wait_for
 
 from chess_analysis.chess_com import ChessCom, ChessComError, ChessComRateLimited, Month
 from chess_analysis.config import ChessComConfig
+from chess_analysis.game_collection.analyses import GameAnalysis
 from chess_analysis.game_collection.events import GameFeed
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
@@ -958,3 +959,95 @@ def test_a_range_that_cannot_be_read_leaves_the_current_month_checked(
     assert substitute.asked_months() == ["2026-11"]
     assert sync.status().outcome == "unchanged"
     assert "settings.json" in caplog.text
+
+
+# A game that the archive reports again with other data (finished game import specification 4.4).
+
+
+def stored_with_analysis(collection):
+    """Game 1 of November, stored with a ready analysis, as an earlier check left it."""
+    analysis = GameAnalysis(state="ready", depth=16)
+    [game] = collection.store.games()
+    collection.store.change(game, lambda stored: stored.model_copy(update={"analysis": analysis}))
+    collection.events.take()
+
+
+def test_a_game_that_the_archive_changes_is_replaced_and_not_counted_as_new(
+    collection, substitute
+):
+    substitute.months["2026-11"] = [game_at(1)]
+    collection.sync.check()
+    stored_with_analysis(collection)
+    changed = game_at(1)
+    changed["white"]["rating"] = 1234
+    substitute.months["2026-11"] = [changed]
+
+    collection.sync.check()
+
+    [game] = collection.store.games()
+    assert (game.white.rating, game.analysis.state) == (1234, "ready")
+    status = collection.sync.status()
+    assert (status.outcome, status.added) == ("unchanged", 0)
+    events = collection.events.take()
+    assert [name for name, _ in events] == ["analysis_progress", "sync_status"]
+    assert events[0][1] == {
+        "uuid": game.uuid,
+        "analysis_state": "ready",
+        "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "analysed_positions": None,
+        "total_positions": None,
+    }
+
+
+def test_a_game_of_other_moves_is_announced_as_queued_and_wakes_the_queue(
+    config_data, substitute, passing, tmp_path
+):
+    store = GameStore(tmp_path)
+    feed = GameFeed()
+    events = feed.subscribe()
+    woken = []
+    settings = ChessComConfig(**config_data["chess_com"])
+    sync = Synchronization(
+        settings,
+        ChessCom(settings, transport=httpx.MockTransport(substitute), clock=passing.clock),
+        store,
+        feed,
+        range_days=lambda: 1,
+        clock=passing.clock,
+        now=passing.now,
+        on_new_games=lambda: woken.append(True),
+    )
+    substitute.months["2026-11"] = [game_at(1)]
+    sync.check()
+    [game] = store.games()
+    ready = GameAnalysis(state="ready")
+    store.change(game, lambda stored: stored.model_copy(update={"analysis": ready}))
+    events.take()
+    woken.clear()
+    other_moves = game_at(1)
+    other_moves["pgn"] = "1. d4 d5 *"
+    substitute.months["2026-11"] = [other_moves]
+
+    sync.check()
+
+    assert store.games()[0].analysis is None
+    [(name, data), _] = events.take()
+    assert (name, data["analysis_state"]) == ("analysis_progress", "queued")
+    assert woken == [True]
+
+
+def test_an_unchanged_archive_writes_no_file_and_announces_nothing(
+    collection, substitute, tmp_path
+):
+    substitute.months["2026-11"] = [game_at(1)]
+    collection.sync.check()
+    collection.events.take()
+    path = tmp_path / "games" / "2026-11.json"
+    modified = path.stat().st_mtime_ns
+    # The same game in another order of the month's list: the content, and its ETag, differ.
+    substitute.months["2026-11"] = [game_at(1), game_at(1)]
+
+    collection.sync.check()
+
+    assert path.stat().st_mtime_ns == modified
+    assert [name for name, _ in collection.events.take()] == ["sync_status"]
