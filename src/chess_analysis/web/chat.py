@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, StrictBool, StringConstraints
 
 from chess_analysis.assistant import Assistant, CatalogContext, StudyContext
-from chess_analysis.catalog.descriptions import DescriptionStore, view
+from chess_analysis.catalog.descriptions import DescriptionStore
 from chess_analysis.catalog.position import catalog_position
 from chess_analysis.config import Opening
 from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
@@ -83,10 +83,10 @@ def chat_router(
             saved = descriptions.description(opening.id, variant.id)
         except DataFileError as error:
             raise HTTPException(500, detail=str(error)) from error
-        described = None
-        if saved is not None:
-            described = view(saved, catalog_position(repertoire, variant, position_move))
-        return StudyContext(board, opening, variant, catalog=CatalogContext(described))
+        position = catalog_position(repertoire, variant, position_move)
+        return StudyContext(
+            board, opening, variant, catalog=CatalogContext(saved, position)
+        )
 
     def game_context(game_id: str, board: chess.Board) -> StudyContext:
         game = games.game(game_id)

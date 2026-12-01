@@ -22,7 +22,7 @@ from chess_analysis.assistant.failures import (
 
 _SERVER = "chess"
 # The most model requests that one question can take, tool calls included.
-_MAX_TURNS = 8
+_MAX_TURNS = 20
 
 
 def remove_claude_environment() -> None:

@@ -170,6 +170,8 @@ def test_each_kind_of_session_has_exactly_its_tools(start, stored, session):
     assert made.options.allowed_tools == tools
     assert made.options.permission_mode == "dontAsk"
     assert served(made.options) == tools
+    # The model requests that one question can take (4.6).
+    assert made.options.max_turns == 20
     # The instructions name the search of the games where, and only where, it exists.
     searches = "mcp__chess__find_position_games" in tools
     assert ("find_position_games" in made.options.system_prompt) == searches
