@@ -187,6 +187,16 @@ class AnalysisQueue:
         self._wake.set()
         return self.listed(changed)
 
+    def analyse_first(self, uuid: str) -> None:
+        """Analyse the stored game before the queued ones, as after `reanalyse`.
+
+        The game in analysis is not interrupted. A game that is not queued stays as it is.
+        """
+        with self._lock:
+            if uuid not in self._requested:
+                self._requested.append(uuid)
+        self._wake.set()
+
     def _work(self) -> None:
         self._guarded(self._restore)
         while not self._stopping.is_set():

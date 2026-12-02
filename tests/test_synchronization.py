@@ -10,13 +10,14 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from chess_com_substitute import ChessComSubstitute, archive_game
+from chess_com_substitute import USERNAME, ChessComSubstitute, archive_game
 from served_app import wait_for
 
 from chess_analysis.chess_com import ChessCom, ChessComError, ChessComRateLimited, Month
 from chess_analysis.config import ChessComConfig
 from chess_analysis.game_collection.analyses import GameAnalysis
 from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.games import select_games
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.repertoire.storage import DataFileError
@@ -1051,3 +1052,104 @@ def test_an_unchanged_archive_writes_no_file_and_announces_nothing(
 
     assert path.stat().st_mtime_ns == modified
     assert [name for name, _ in collection.events.take()] == ["sync_status"]
+
+
+# A game that the user sends from its page (finished game import specification 4.2, point 7).
+
+
+class SendingSynchronization:
+    """A synchronisation that prepares each game with an opening and announces what it did."""
+
+    def __init__(self, config_data, substitute, passing, tmp_path) -> None:
+        self.store = GameStore(tmp_path)
+        self.feed = GameFeed()
+        self.events = self.feed.subscribe()
+        # What `before_announcing` was given, and what had been given when the queue was woken.
+        self.first: list[str] = []
+        self.woken: list[list[str]] = []
+        settings = ChessComConfig(**config_data["chess_com"])
+        self.sync = Synchronization(
+            settings,
+            ChessCom(settings, transport=httpx.MockTransport(substitute), clock=passing.clock),
+            self.store,
+            self.feed,
+            range_days=lambda: 1,
+            clock=passing.clock,
+            now=passing.now,
+            prepare=lambda game: game.model_copy(update={"opening_id": "english"}),
+            on_new_games=lambda: self.woken.append(list(self.first)),
+        )
+
+    def add(self, game: dict) -> bool:
+        [sent] = select_games([game], USERNAME).games
+        return self.sync.add_game(
+            sent, before_announcing=lambda stored: self.first.append(stored.uuid)
+        )
+
+
+@pytest.fixture
+def sending(config_data, substitute, passing, tmp_path) -> SendingSynchronization:
+    return SendingSynchronization(config_data, substitute, passing, tmp_path)
+
+
+def test_a_sent_game_is_stored_prepared_and_announced_before_the_queue_is_woken(sending):
+    assert sending.add(game_at(1)) is True
+
+    [stored] = sending.store.games()
+    assert stored.opening_id == "english"
+    [(name, data)] = sending.events.take()
+    assert (name, data["uuid"], data["opening_id"]) == ("game_added", stored.uuid, "english")
+    assert sending.woken == [[stored.uuid]]
+
+
+def test_a_sent_game_brings_the_short_interval_back(sending, passing):
+    passing.pass_(IDLE_AFTER)
+    sending.sync.check()
+    assert sending.sync.seconds_until_due() == 300
+
+    sending.add(game_at(1))
+    passing.pass_(300)
+    sending.sync.check()
+
+    assert sending.sync.seconds_until_due() == 20
+
+
+def test_a_game_that_is_sent_again_is_no_news(sending, passing):
+    sending.add(game_at(1))
+    sending.events.take()
+    sending.woken.clear()
+    passing.pass_(IDLE_AFTER)
+    sending.sync.check()
+    sending.events.take()
+    sending.woken.clear()
+
+    assert sending.add(game_at(1)) is False
+
+    assert sending.events.take() == []
+    assert sending.woken == []
+    # Not a new game: the interval stays long.
+    assert sending.sync.seconds_until_due() == 300
+
+
+def test_a_sent_game_does_not_count_as_new_in_the_status_of_a_check(sending, substitute):
+    sending.add(game_at(1))
+    substitute.months["2026-11"] = [game_at(1)]
+
+    sending.sync.check()
+
+    # The archive brought the same game: nothing is new, nothing is replaced.
+    assert sending.sync.status().added == 0
+    assert [game.uuid for game in sending.store.games()] == uuids(1)
+
+
+def test_a_failed_store_of_a_sent_game_raises_and_announces_nothing(sending, monkeypatch):
+    def refuse(games):
+        raise DataFileError("not stored")
+
+    monkeypatch.setattr(sending.store, "add", refuse)
+
+    with pytest.raises(DataFileError):
+        sending.add(game_at(1))
+
+    assert sending.events.take() == []
+    assert sending.woken == []

@@ -21,7 +21,7 @@ UserResult = Literal["win", "draw", "loss"]
 NO_OPENING = "none"
 
 # chess.com's name of standard chess, and its result code of the winner.
-_STANDARD_RULES = "chess"
+STANDARD_RULES = "chess"
 _WON = "win"
 
 _log = logging.getLogger(__name__)
@@ -134,11 +134,11 @@ def select_games(entries: Iterable[object], username: str) -> SelectedGames:
     for number, entry in enumerate(entries, start=1):
         # Looked at first: a variant need not have the shape of a standard game.
         rules = entry.get("rules") if isinstance(entry, dict) else None
-        if isinstance(rules, str) and rules != _STANDARD_RULES:
+        if isinstance(rules, str) and rules != STANDARD_RULES:
             continue
         try:
             reported = ArchiveGame.model_validate(entry)
-            if _starts_from_the_initial_position(reported):
+            if starts_from_the_initial_position(reported.initial_setup):
                 games.append(_collected(reported, username))
         except ValueError as error:
             unreadable += 1
@@ -150,11 +150,15 @@ def select_games(entries: Iterable[object], username: str) -> SelectedGames:
     return SelectedGames(games=tuple(games), unreadable=unreadable)
 
 
-def _starts_from_the_initial_position(game: ArchiveGame) -> bool:
-    if not game.initial_setup:
+def starts_from_the_initial_position(setup: str) -> bool:
+    """Whether the FEN `setup`, or none, is the usual position.
+
+    Raises `ValueError` for a FEN that is none.
+    """
+    if not setup:
         return True
     try:
-        start = chess.Board(game.initial_setup)
+        start = chess.Board(setup)
     except ValueError:
         # Without the message, which repeats the value.
         raise ValueError("initial_setup nie jest pozycją FEN") from None

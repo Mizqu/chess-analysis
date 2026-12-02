@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 
 # Wysyłanie skończonej partii z chess.com i procesy analizy w tle: specyfikacja
@@ -82,12 +82,12 @@ Regulamin chess.com zabrania w trakcie gry rozszerzeń, wtyczek i automatycznej 
 1. **Adres:** gdy nie pasuje do gramatyki z 5.1, zwraca 422 "To nie jest adres partii na żywo z chess.com" i nie wysyła żadnego zapytania.
 2. **Partia już w zbiorze** (`url` partii z numerem z adresu, w postaci kanonicznej z 5.1): zwraca 200 z `uuid` i `added: false`, bez zapytania do chess.com. Nie zmienia jej miejsca w kolejce analizy.
 3. **Pobranie:** w przeciwnym razie aplikacja wysyła jedno zapytanie o dane strony partii. Używa tego samego klienta chess.com co synchronizacja: zapytania idą po kolei, z tym samym `User-Agent`, z tą samą przerwą po 429 i bez nazwy gracza w logach i komunikatach błędów. Odpowiedź nie jest zapisywana w żadnym cache.
-4. **Partia niezakończona:** gdy `isFinished` nie jest dokładnie `true`, zwraca 409 "Partia jeszcze trwa. Wyślij ją po zakończeniu." Niczego nie zapisuje i nie liczy. Tak samo traktuje odpowiedź bez tego pola. Zmierzone w T1: zapytanie bez logowania o partię w toku nie daje odpowiedzi z `isFinished` równym `false`, tylko status 404 z ciałem `{"message":"Game is not found."}`, takim samym jak dla numeru, którego nie ma. Ten przypadek idzie do odmowy "odpowiedź z błędem chess.com, w tym 404" niżej.
+4. **Partia niezakończona:** gdy `isFinished` nie jest dokładnie `true`, zwraca 409 "Partia jeszcze trwa. Wyślij ją po zakończeniu." Niczego nie zapisuje i nie liczy. Tak samo traktuje odpowiedź bez tego pola. Zmierzone w T1: zapytanie bez logowania o partię w toku nie daje odpowiedzi z `isFinished` równym `false`, tylko status 404 z ciałem `{"message":"Game is not found."}`, takim samym jak dla numeru, którego nie ma. Decyzja użytkownika (2026-12-02): ta odpowiedź ma własny komunikat, a nie ogólne 502. Odpowiedź 404 z dokładnie takim ciałem to 409 "Partia jeszcze trwa albo chess.com jej nie zna. Wyślij ją po zakończeniu."; każde inne 404 (inne ciało) to 502 jak inny błąd chess.com.
 5. **Odmowy:**
    - partia, w której żaden gracz nie jest `chess_com.username` (bez rozróżniania wielkości liter): 422 "To nie jest partia konta <username>";
    - partia innych zasad niż standardowe szachy albo rozpoczęta od innej pozycji niż zwykła (te same warunki co przy archiwum, spec partii 4.8): 422 "Zbiór przyjmuje tylko standardowe szachy od zwykłej pozycji";
    - ruchy, których nie da się odczytać do końca (zapis ruchów z nieznanym znakiem, nielegalnym ruchem albo nieparzystej długości, mniej zegarów niż półruchów, `plyCount` różny od liczby ruchów, nieznany `gameEndReason`): 502 "Nie udało się odczytać ruchów partii z chess.com";
-   - odpowiedź w nieoczekiwanym kształcie albo z błędem chess.com, w tym 404: 502 z komunikatem jak przy archiwum;
+   - odpowiedź w nieoczekiwanym kształcie albo z błędem chess.com (poza 404 z ciałem z pkt 4): 502 z komunikatem jak przy archiwum;
    - brak sieci: 503;
    - przerwa po 429: 429 z czasem do następnej próby;
    - nieudany zapis: 500.

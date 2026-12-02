@@ -195,6 +195,34 @@ def store(tmp_path) -> GameStore:
     return GameStore(tmp_path)
 
 
+def test_a_game_is_found_by_its_url_in_any_month(store):
+    store.add(
+        collected(
+            archive_game(1, ended=datetime(2026, 10, 3, tzinfo=UTC)),
+            archive_game(2, ended=datetime(2026, 11, 3, tzinfo=UTC)),
+        )
+    )
+
+    assert store.game_at("https://www.chess.com/game/live/1").uuid == archive_game(1)["uuid"]
+    assert store.game_at("https://www.chess.com/game/live/2").uuid == archive_game(2)["uuid"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.chess.com/game/live/3",
+        "https://www.chess.com/game/live/1/",
+        "https://www.chess.com/game/daily/1",
+        "http://www.chess.com/game/live/1",
+        "",
+    ],
+)
+def test_no_game_is_found_by_another_address(store, url):
+    store.add(collected(archive_game(1)))
+
+    assert store.game_at(url) is None
+
+
 def test_games_are_stored_by_the_month_in_utc_in_which_they_ended(store, tmp_path):
     last_of_october = archive_game(1, ended=datetime(2026, 10, 31, 23, 59, 59, tzinfo=UTC))
     first_of_november = archive_game(2, ended=datetime(2026, 11, 1, 0, 0, 0, tzinfo=UTC))

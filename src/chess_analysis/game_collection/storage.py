@@ -141,6 +141,10 @@ class GameStore:
     def game(self, uuid: str) -> Game | None:
         return next((game for game in self.games() if game.uuid == uuid), None)
 
+    def game_at(self, url: str) -> Game | None:
+        """The game with this `url`, as chess.com gives it; None when none is stored."""
+        return next((game for game in self.games() if game.url == url), None)
+
     def add(self, games: Iterable[Game]) -> Stored:
         """Store those of `games` that are not stored yet and replace those whose data differ.
 
