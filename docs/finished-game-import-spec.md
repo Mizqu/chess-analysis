@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 ---
 
 # Wysyłanie skończonej partii z chess.com i procesy analizy w tle: specyfikacja
@@ -129,7 +129,7 @@ Zmienia spec partii 4.8 ("partie się nie powtarzają i nie znikają"):
 
 - Nowy klucz `engine.background.processes` (dodatnia liczba całkowita, w `config.yaml` 1). Każdy proces w tle ma `engine.background.threads` wątków i `engine.background.hash_mb` pamięci.
 - Wszystko, co dziś idzie na proces w tle, rozkłada się na wolne procesy w tle: analiza partii, budowanie repertuaru i narzędzie `analyze_position` Claude'a. Zasady pierwszeństwa się nie zmieniają: analiza partii przepuszcza pozostałe i czeka w trakcie budowania.
-- Analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów w tle. Kolejka nadal analizuje jedną partię naraz. Wynik analizy (kategorie, straty, oceny) nie zależy od liczby procesów.
+- Analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów w tle. Kolejka nadal analizuje jedną partię naraz. Kategorie, ruchy i straty analizy nie zależą od liczby procesów; oceny w centypionach mogą się różnić nieznacznie (Stockfish zachowuje tablicę haszującą między wyszukiwaniami; zmierzone do ok. 17 cp).
 - Cache silnika jest wspólny. Ta sama pozycja z tymi samymi parametrami nie jest liczona jednocześnie na dwóch procesach.
 - Każdy proces startuje przy pierwszym użyciu. Awaria jednego nie zatrzymuje pozostałych, a następne użycie uruchamia go ponownie. Przerwanie analizy (zamknięcie, porzucenie, **Analizuj ponownie**) przerywa jej wyszukiwania na wszystkich procesach.
 - Proces na żywo się nie zmienia.
@@ -196,7 +196,7 @@ Identyfikator rozszerzenia nie jest konfiguracją. Wynika z klucza w manifeście
 | AC3 | Wysłana partia ma te same pola, ruchy i zegary co ta sama partia z archiwum; gdy archiwum ją przyniesie, w zbiorze jest jedna partia z danymi z archiwum i zachowaną analizą (4.2 pkt 6, 4.4) |
 | AC4 | Rozszerzenie ma dokładnie uprawnienia z 4.1 i nie ma skryptów treści; aplikacja przyjmuje jego `Origin` tylko na trasie importu (4.1, 4.3) |
 | AC5 | Ponowne wysłanie partii ze zbioru nie pyta chess.com i otwiera jej przegląd (4.2 pkt 2) |
-| AC6 | `engine.background.processes` 2 dzieli pozycje partii na dwa procesy z tym samym wynikiem analizy co przy 1, w czasie z rozdz. 8; 1 działa jak dotąd (4.5) |
+| AC6 | `engine.background.processes` 2 dzieli pozycje partii na dwa procesy z tymi samymi kategoriami, ruchami i stratami co przy 1 (oceny w centypionach z nieznaczną różnicą, 4.5), w czasie z rozdz. 8; 1 działa jak dotąd (4.5) |
 | AC7 | README opisuje instalację i opcje rozszerzenia, zasadę z 2.1, trasę importu i nowy klucz konfiguracji |
 
 ## 10. Otwarte pytania
