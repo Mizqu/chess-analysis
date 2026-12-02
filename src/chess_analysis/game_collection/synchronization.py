@@ -7,6 +7,9 @@ games are searched, that are not complete (position games specification 4.4). A
 month is complete once it was fetched at least a day after its end. Any month can
 be fetched on request. One check or fetch runs at a time.
 
+A game that the user sends from its page arrives by `add_game`, the way an archive
+game does.
+
 A game that the archive reports with other data than the stored ones replaces it
 (finished game import specification 4.4). That is no new game: the news is an
 `analysis_progress` event, as after a change of its analysis.
@@ -37,6 +40,7 @@ from chess_analysis.game_collection.storage import (
     LastCheck,
     MonthRecord,
     Outcome,
+    Stored,
 )
 from chess_analysis.repertoire.storage import DataFileError
 
@@ -208,6 +212,25 @@ class Synchronization:
         self._announce(imported.added, replaced)
         return imported
 
+    def add_game(
+        self, game: Game, *, before_announcing: Callable[[Game], None] = lambda game: None
+    ) -> bool:
+        """Store a game that the user sent and tell of it; whether it is new.
+
+        The game is prepared and published like one of the archive, and a new one brings
+        back the short interval between checks. `before_announcing` is called with the
+        stored game before the analysis is woken. Raises `DataFileError`.
+        """
+        stored = self._store.add([self._prepare(game)])
+        self._publish_stored(stored)
+        with self._guard:
+            if stored.added:
+                self._schedule.new_games_arrived()
+        for kept in stored.added or stored.replaced:
+            before_announcing(kept)
+        self._announce(len(stored.added), len(stored.replaced))
+        return bool(stored.added)
+
     def _keep_checking(self) -> None:
         while not self._stopping.is_set():
             if (wait := self.seconds_until_due()) > 0:
@@ -299,6 +322,13 @@ class Synchronization:
         # After the games: an ETag is kept, and a month completed, only for games that
         # are stored.
         self._remember(month, archive.etag, problem, fetched_at=asked_at)
+        self._publish_stored(stored)
+        return (
+            MonthImport(month=str(month), added=len(stored.added), problem=problem),
+            len(stored.replaced),
+        )
+
+    def _publish_stored(self, stored: Stored) -> None:
         for game in stored.added:
             self._feed.publish("game_added", game.summary().model_dump(mode="json"))
         for game in stored.replaced:
@@ -307,10 +337,6 @@ class Synchronization:
                 **game.summary().model_dump(include={"uuid", "analysis_state", "error_counts"})
             )
             self._feed.publish("analysis_progress", progress.model_dump(mode="json"))
-        return (
-            MonthImport(month=str(month), added=len(stored.added), problem=problem),
-            len(stored.replaced),
-        )
 
     def _note_failure(self, month: Month, error: Exception) -> str:
         """Account for a month that could not be imported and return the reason."""

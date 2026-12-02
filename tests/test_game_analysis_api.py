@@ -4,7 +4,6 @@ Tests marked `engine` run the real Stockfish.
 """
 
 import json
-import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,7 +12,7 @@ import httpx
 import pytest
 from chess_com_substitute import USERNAME, ChessComSubstitute, archive_game
 from claude_substitute import ClaudeSubstitute
-from engine_substitute import processes  # noqa: F401  (the fixture)
+from engine_substitute import Answering, processes  # noqa: F401  (`processes` is a fixture)
 from repertoire_fakes import CARO_KANN, ENGLISH, Lichess, board_after
 from repertoire_samples import mistake, repertoire, variant
 from served_app import events_of, serve, wait_for  # noqa: F401  (`serve` is a fixture)
@@ -55,35 +54,6 @@ def repertoires(tmp_path) -> RepertoireStore:
 @pytest.fixture
 def substitute() -> ChessComSubstitute:
     return ChessComSubstitute()
-
-
-class Answering:
-    """Answers every search of the substitute engine with the first legal move, level."""
-
-    def __init__(self, processes) -> None:  # noqa: F811
-        self.processes = processes
-        self.positions: list[str] = []
-        self.paused = threading.Event()
-        self._stopping = threading.Event()
-        self._thread = threading.Thread(target=self._run, daemon=True)
-
-    def _run(self) -> None:
-        while not self._stopping.is_set():
-            if self.paused.is_set() or self.processes.searches.empty():
-                self._stopping.wait(0.01)
-                continue
-            search = self.processes.searches.get()
-            self.positions.append(search.board.epd())
-            move = min(search.board.legal_moves, key=chess.Move.uci)
-            search.report(search.limit.depth, (move.uci(), 0))
-            search.end()
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stopping.set()
-        self._thread.join(5)
 
 
 @pytest.fixture

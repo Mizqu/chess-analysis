@@ -1,14 +1,21 @@
-"""Routes of the games: the list, one game and its analysis, and the synchronisation."""
+"""Routes of the games: the list, one game and its analysis, the synchronisation, and the
+import of a finished game."""
 
 import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 
 import chess
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field, StrictInt
 
-from chess_analysis.chess_com import ChessComError, ChessComRateLimited, Month
+from chess_analysis.chess_com import (
+    ChessComError,
+    ChessComGameNotFound,
+    ChessComOffline,
+    ChessComRateLimited,
+    Month,
+)
 from chess_analysis.config import Opening
 from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
 from chess_analysis.game_analysis.departure import Departure
@@ -23,6 +30,7 @@ from chess_analysis.game_collection.games import (
     TimeClass,
     UserResult,
 )
+from chess_analysis.game_collection.game_page_import import GamePageImport, GameRefused
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import (
     MonthImport,
@@ -76,6 +84,17 @@ class MonthRequest(BaseModel):
     month: Annotated[StrictInt, Field(ge=1, le=12)]
 
 
+class ImportRequest(BaseModel):
+    # The address of the page of a finished game on chess.com.
+    url: str
+
+
+class ImportedGame(BaseModel):
+    uuid: str
+    # False when the collection had the game.
+    added: bool
+
+
 def games_router(
     openings: list[Opening],
     store: GameStore,
@@ -83,6 +102,7 @@ def games_router(
     feed: GameFeed,
     analyses: AnalysisQueue,
     repertoires: RepertoireStore,
+    page_import: GamePageImport,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/games")
     configured = {opening.id: opening for opening in openings}
@@ -128,6 +148,27 @@ def games_router(
             raise HTTPException(502, detail=str(error)) from error
         except DataFileError as error:
             raise HTTPException(500, detail=str(error)) from error
+
+    @router.post("/import", status_code=201)
+    def import_game(request: ImportRequest, response: Response) -> ImportedGame:
+        try:
+            imported = page_import.import_game(request.url)
+        except GameRefused as error:
+            raise HTTPException(error.status, detail=str(error)) from error
+        except ChessComGameNotFound as error:
+            # The answer that a game gets while it is on, so it is the same refusal.
+            raise HTTPException(409, detail=str(error)) from error
+        except ChessComRateLimited as error:
+            raise HTTPException(429, detail=str(error)) from error
+        except ChessComOffline as error:
+            raise HTTPException(503, detail=str(error)) from error
+        except ChessComError as error:
+            raise HTTPException(502, detail=str(error)) from error
+        except DataFileError as error:
+            raise HTTPException(500, detail=str(error)) from error
+        if not imported.added:
+            response.status_code = 200
+        return ImportedGame(uuid=imported.uuid, added=imported.added)
 
     @router.get("/{uuid}")
     def show_game(uuid: str) -> GameView:

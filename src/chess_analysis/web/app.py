@@ -23,6 +23,7 @@ from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
 from chess_analysis.game_analysis.analyser import GameAnalyser
 from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
 from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.game_page_import import GamePageImport
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.live_analysis import LiveAnalysis
@@ -118,6 +119,13 @@ def create_app(
         range_days=lambda: settings.position_search().days,
         prepare=game_analyses.prepared,
         on_new_games=game_analyses.wake,
+    )
+    page_import = GamePageImport(
+        config.chess_com.username,
+        chess_com,
+        games,
+        synchronization,
+        analyse_first=game_analyses.analyse_first,
     )
     position_search = PositionSearch(
         games,
@@ -244,7 +252,13 @@ def create_app(
     )
     app.include_router(
         games_router(
-            config.openings, games, synchronization, game_feed, game_analyses, repertoires
+            config.openings,
+            games,
+            synchronization,
+            game_feed,
+            game_analyses,
+            repertoires,
+            page_import,
         )
     )
 
