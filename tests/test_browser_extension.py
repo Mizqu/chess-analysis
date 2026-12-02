@@ -7,11 +7,9 @@ from pathlib import Path
 
 import pytest
 
-_EXTENSION = Path(__file__).parent.parent / "browser_extension"
+from chess_analysis.web.local_only import EXTENSION_ORIGIN
 
-# The identifier T1 measured in Chromium 159 for this key (chrome.runtime.id of the loaded
-# extension). The application's constant must be the same string.
-_EXTENSION_ID = "ehgbdjmpihoglalecefjpjipgpchpdji"
+_EXTENSION = Path(__file__).parent.parent / "browser_extension"
 
 # Every top-level manifest field. A field outside this set is a new capability that needs a
 # decision against the Fair Play rule, so adding one fails the test.
@@ -45,10 +43,10 @@ def test_manifest_has_no_field_outside_the_allowed_set(manifest):
         assert forbidden not in manifest
 
 
-def test_identifier_computed_from_the_key_is_the_application_constant(manifest):
+def test_identifier_computed_from_the_key_is_the_one_in_the_application_origin(manifest):
     digest = hashlib.sha256(base64.b64decode(manifest["key"])).hexdigest()[:32]
     computed = "".join(chr(ord("a") + int(character, 16)) for character in digest)
-    assert computed == _EXTENSION_ID
+    assert EXTENSION_ORIGIN == f"chrome-extension://{computed}"
 
 
 def test_every_file_the_manifest_names_exists(manifest):
