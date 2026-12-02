@@ -1,0 +1,32 @@
+body {
+  max-width: 560px;
+  margin: 32px auto;
+  padding: 0 16px;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.hint {
+  color: #555;
+}
+
+button {
+  font: inherit;
+  padding: 4px 16px;
+}
+
+#status.error {
+  color: #a11;
+}

@@ -154,6 +154,15 @@ subprocess.run(
 
 Po próbie, z tymi samymi zmiennymi `CHESS_*` i `LICHESS_TOKEN`: `docker compose -p <nazwa> down --volumes --rmi local`. Polecenie `docker compose config` wypisuje `LICHESS_TOKEN` jawnie; nie uruchamiaj go tam, gdzie wynik trafia do logu.
 
+### Rozszerzenie Chrome
+
+Rozszerzenie (`browser_extension/`) nie ma testów w `pytest` poza testem manifestu (`tests/test_browser_extension.py`: dokładny zbiór pól i uprawnień, brak `content_scripts` i `background`, identyfikator z klucza). Gałęzie okienka sprawdza się w Chromium z Playwright, w skrypcie poza repozytorium; Playwright nie jest zależnością projektu (używa się go z systemowego Pythona).
+
+- **Bez widocznego okna:** próba rozszerzenia działa bezgłowo. Rozszerzenia działają tylko w nowym trybie bezgłowym, więc `launch_persistent_context(..., headless=False, args=["--headless=new", ...])`, a nie `headless=True` (to stary tryb, bez rozszerzeń).
+- **Ładowanie:** Chromium z Playwright (nie Chrome użytkownika: „branded” Chrome ignoruje `--load-extension` od wersji 137), `ignore_default_args=["--disable-extensions"]`, `--disable-extensions-except=<katalog>` i `--load-extension=<katalog>` z katalogiem `browser_extension/`. Identyfikator to `ehgbdjmpihoglalecefjpjipgpchpdji`, więc strony rozszerzenia mają adres `chrome-extension://ehgbdjmpihoglalecefjpjipgpchpdji/popup.html` i `.../options.html`.
+- **Adres aplikacji próby:** zapisuje się go w opcjach rozszerzenia, jak robi to użytkownik (pole „Adres aplikacji” na stronie opcji), albo ze strony rozszerzenia: `chrome.storage.local.set({appAddress: "http://127.0.0.1:<port próby>"})`. Port jest portem aplikacji z „Prób” wyżej albo zastępczego serwera.
+- **Czego bezgłowa próba nie obejmuje:** przeglądarka bez okna nie ma paska ani skrótów, więc nie da się wywołać akcji ikony i nadać `activeTab`. Okienko otwiera się wtedy jako karta rozszerzenia (`popup.html`), a odpowiedź `chrome.tabs.query({active: true})` podstawia skrypt próby; reszta (storage, `fetch`, `tabs.query` po adresie, `tabs.update`, `tabs.create`) jest prawdziwa. Że prawdziwa akcja daje okienku adres karty, sprawdził T1 w Chromium z oknem i potwierdza S3 w Chrome użytkownika. Karty otwarte przez rozszerzenie nie są w `context.pages` Playwright; ich adresy czyta się z `http://127.0.0.1:<port debugowania>/json` (`--remote-debugging-port`).
+
 ## Known failures
 
 brak
