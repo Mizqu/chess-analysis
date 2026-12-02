@@ -1,0 +1,8 @@
+{
+ "request": "GET https://www.chess.com/callback/live/game/<numer partii w toku>, bez logowania",
+ "status": 404,
+ "content_type": "application/json",
+ "body": {
+  "message": "Game is not found."
+ }
+}
