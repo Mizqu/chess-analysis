@@ -1,0 +1,32 @@
+{
+ "game": {
+  "id": 900000000007,
+  "uuid": "00000000-0000-4000-a000-900000000007",
+  "isFinished": true,
+  "isRated": true,
+  "type": "chess",
+  "typeName": "Standard Chess",
+  "initialSetup": "",
+  "moveList": "kA2Ubs92lB!TmuYQgm7GowTCfoCsms0SegZRiq5ZjzGYcjSKBKRKdm8!fd98sCZTCI6EovEvmvKCvmXPIrPHAHQHmHYkjT2TabWOHI46Ik6krITjIOjqgokjbjqjOIjqdB1LpF85ISqzB757S7!27S2TSDUMFMTMDJzq",
+  "moveTimestamps": "6035,5777,5865,5810,5866,5841,5806,5857,5807,5747,5585,5711,5586,5729,5624,5549,4824,4903,4757,4838,4782,4822,4708,4772,4681,4788,3047,4716,3072,4692,2189,4350,1898,3815,1648,3630,1672,3350,1463,3127,1280,2606,1214,2598,1030,1993,1056,2031,937,2055,823,1687,798,1719,393,1366,405,1401,338,1427,369,1468,296,1290,320,1232,313,1050,282,956,256,985,305,788,311,806,315,658,352,699,382,688,258",
+  "plyCount": 82,
+  "endTime": 1794759119,
+  "timeControl": {
+   "baseMs": 600000,
+   "incrementMs": 5000
+  },
+  "gameEndReason": "agreed",
+  "pgnHeaders": {
+   "Event": "Live Chess",
+   "Site": "Chess.com",
+   "Date": "2026.11.15",
+   "White": "Test-Player",
+   "Black": "Opponent",
+   "Result": "1/2-1/2",
+   "WhiteElo": 998,
+   "BlackElo": 1041,
+   "TimeControl": "600+5",
+   "Termination": "Game drawn by agreement"
+  }
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "game": {
+  "id": 900000000017,
+  "uuid": "00000000-0000-4000-a000-900000000017",
+  "isFinished": true,
+  "isRated": true,
+  "type": "chess",
+  "typeName": "Standard Chess",
+  "initialSetup": "",
+  "moveList": "lB2UkA!Tbs92mC8!nvZRcuYIBIRId797uI5QsJ6SJ0Q0I076acTZjrWGgmGymDyrir4iDS1SfmZI0I6ImtiockoktkIGel29lt9zvDGNpxNFtuzRCKRzkCXPCo!1hd10dazIuv3Va4UM4W09DMVMvwFDovIBvEBKwoDTrzKBAIPIzIBIWO90OQIRQOTDOW0TWODBO4SK48KC8ST1ofRDELBJLECufoJlovlnvCnoCLonEN12",
+  "moveTimestamps": "594,596,591,595,585,594,581,593,579,590,578,589,571,583,570,582,569,581,566,574,557,562,556,561,538,551,526,542,506,541,485,535,481,528,474,519,470,507,463,506,418,487,401,482,393,481,388,478,363,463,357,453,339,445,334,430,327,414,320,401,315,391,296,372,292,362,280,361,265,351,258,340,254,333,234,325,230,314,214,305,213,281,206,273,200,272,195,270,191,255,185,247,173,236,163,232,158,229,146,199,137,189,131,185,128,176,118,166,101,160,88,154,74,136,70,127,61,118,56,113,50",
+  "plyCount": 120,
+  "endTime": 1795892400,
+  "timeControl": {
+   "baseMs": 60000
+  },
+  "gameEndReason": "doubleforfeit",
+  "pgnHeaders": {
+   "Event": "Live Chess",
+   "Site": "Chess.com",
+   "Date": "2026.11.28",
+   "White": "OpponentWhite",
+   "Black": "OpponentBlack",
+   "Result": "1/2-1/2",
+   "WhiteElo": 3027,
+   "BlackElo": 3247,
+   "TimeControl": "60",
+   "Termination": "Double forfeit"
+  }
+ }
+}

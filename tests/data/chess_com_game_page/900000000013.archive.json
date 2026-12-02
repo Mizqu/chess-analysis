@@ -1,0 +1,21 @@
+{
+ "uuid": "00000000-0000-4000-a000-900000000013",
+ "url": "https://www.chess.com/game/live/900000000013",
+ "end_time": 1795680433,
+ "time_class": "blitz",
+ "time_control": "300",
+ "rated": true,
+ "rules": "chess",
+ "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+ "white": {
+  "username": "Test-Player",
+  "rating": 785,
+  "result": "win"
+ },
+ "black": {
+  "username": "Opponent",
+  "rating": 725,
+  "result": "checkmated"
+ },
+ "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.11.26\"]\n[Round \"-\"]\n[White \"Test-Player\"]\n[Black \"Opponent\"]\n[Result \"1-0\"]\n[CurrentPosition \"5Qk1/p4R2/1pn5/3p4/6p1/6P1/P5BP/5R1K b - - 0 33\"]\n[Timezone \"UTC\"]\n[ECO \"A13\"]\n[ECOUrl \"https://www.chess.com/openings/English-Opening-Agincourt-Defense-2.Nc3\"]\n[UTCDate \"2026.11.26\"]\n[UTCTime \"07:58:34\"]\n[WhiteElo \"785\"]\n[BlackElo \"725\"]\n[TimeControl \"300\"]\n[Termination \"Test-Player won by checkmate\"]\n[StartTime \"07:58:34\"]\n[EndDate \"2026.11.26\"]\n[EndTime \"08:07:13\"]\n[Link \"https://www.chess.com/game/live/900000000013\"]\n\n1. c4 {[%clk 0:04:59.4]} 1... e6 {[%clk 0:04:55.8]} 2. Nc3 {[%clk 0:04:55.5]} 2... c6 {[%clk 0:04:53]} 3. d4 {[%clk 0:04:48.4]} 3... f5 {[%clk 0:04:46.4]} 4. Nf3 {[%clk 0:04:42.9]} 4... b6 {[%clk 0:04:44.2]} 5. g3 {[%clk 0:04:42]} 5... Ba6 {[%clk 0:04:41.5]} 6. b3 {[%clk 0:04:35.3]} 6... h6 {[%clk 0:04:37.2]} 7. Bg2 {[%clk 0:04:33.9]} 7... g5 {[%clk 0:04:35.6]} 8. O-O {[%clk 0:04:29.4]} 8... g4 {[%clk 0:04:32.6]} 9. Ne5 {[%clk 0:04:21.6]} 9... h5 {[%clk 0:04:29.4]} 10. Ng6 {[%clk 0:04:01.1]} 10... Rh7 {[%clk 0:04:25.7]} 11. e4 {[%clk 0:03:41.6]} 11... h4 {[%clk 0:04:22.2]} 12. exf5 {[%clk 0:03:36.8]} 12... hxg3 {[%clk 0:04:19.7]} 13. fxg3 {[%clk 0:03:34.8]} 13... Nf6 {[%clk 0:04:15.2]} 14. Re1 {[%clk 0:03:24.2]} 14... Bg7 {[%clk 0:04:11.6]} 15. fxe6 {[%clk 0:03:06.1]} 15... d5 {[%clk 0:04:06.6]} 16. cxd5 {[%clk 0:03:00.4]} 16... Nxd5 {[%clk 0:04:01.1]} 17. Nxd5 {[%clk 0:02:42.5]} 17... cxd5 {[%clk 0:03:52.7]} 18. b4 {[%clk 0:02:20.2]} 18... Nc6 {[%clk 0:03:49.9]} 19. Qa4 {[%clk 0:02:03.2]} 19... Bxd4+ {[%clk 0:03:43.9]} 20. Kh1 {[%clk 0:02:00.6]} 20... Qd6 {[%clk 0:03:37.9]} 21. Bf4 {[%clk 0:01:34.8]} 21... Qxb4 {[%clk 0:03:23.6]} 22. Qxa6 {[%clk 0:01:30.5]} 22... Bf2 {[%clk 0:03:03.2]} 23. Rf1 {[%clk 0:01:17.5]} 23... Rg7 {[%clk 0:02:53.9]} 24. Rxf2 {[%clk 0:01:05.4]} 24... Rxg6 {[%clk 0:02:49.1]} 25. Qb7 {[%clk 0:01:00.9]} 25... Rxe6 {[%clk 0:02:33.9]} 26. Qxa8+ {[%clk 0:00:50.9]} 26... Kf7 {[%clk 0:02:31.5]} 27. Bg5+ {[%clk 0:00:29.3]} 27... Kg6 {[%clk 0:02:29.6]} 28. Raf1 {[%clk 0:00:15.4]} 28... Kxg5 {[%clk 0:02:20.3]} 29. Qg8+ {[%clk 0:00:12.5]} 29... Kh6 {[%clk 0:02:18.4]} 30. Qxe6+ {[%clk 0:00:11.4]} 30... Kg7 {[%clk 0:02:15.4]} 31. Rf7+ {[%clk 0:00:10.9]} 31... Kg8 {[%clk 0:01:41.5]} 32. Qe8+ {[%clk 0:00:08.8]} 32... Qf8 {[%clk 0:01:36.2]} 33. Qxf8# {[%clk 0:00:07.4]} 1-0\n"
+}
