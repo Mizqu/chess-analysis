@@ -153,7 +153,7 @@ def select_games(entries: Iterable[object], username: str) -> SelectedGames:
 def starts_from_the_initial_position(setup: str) -> bool:
     """Whether the FEN `setup`, or none, is the usual position.
 
-    Raises `ValueError` for a FEN that is none.
+    Raises `ValueError` for a text that is no FEN.
     """
     if not setup:
         return True
