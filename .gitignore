@@ -17,3 +17,15 @@ dist/
 
 # Docker Compose: wartości zmiennych dla tego komputera
 .env
+
+# Narzędzia agentów i śledzenie zadań: nie należą do repozytorium
+.beads/
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+
+# Sekrety
+.env.*
+*.pem
+credentials.json
