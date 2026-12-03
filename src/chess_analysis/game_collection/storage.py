@@ -156,7 +156,9 @@ class GameStore:
         differ leaves its file unwritten. Of games with one `uuid`, the first counts.
 
         Raises `DataFileError`; then nothing has been written, except that a game that
-        moved may still be in the file of its earlier month as well.
+        moved may still be in the file of its earlier month as well. The next addition
+        of that game removes such a copy: a game stays in the file of the month in
+        which it ended as given, and its copies in other files go.
         """
         by_file: dict[Path, list[Game]] = {}
         for game in sorted(games, key=lambda game: game.end_time):
@@ -164,7 +166,8 @@ class GameStore:
         elsewhere = self._stored_elsewhere(by_file)
         # The files of the months first: a game that moves is in its new file before it
         # leaves the old one.
-        paths = [*by_file, *sorted({*elsewhere.values()} - by_file.keys())]
+        others = {path for found in elsewhere.values() for path in found}
+        paths = [*by_file, *sorted(others - by_file.keys())]
         result = Stored(added=[], replaced=[])
         with ExitStack() as held:
             documents = {path: self._month(path) for path in paths}
@@ -176,55 +179,59 @@ class GameStore:
             changed: set[Path] = set()
             for path, candidates in by_file.items():
                 for game in candidates:
-                    where = _where(game.uuid, (path, elsewhere.get(game.uuid)), contents)
+                    found = elsewhere.get(game.uuid, [])
+                    where = _where(game.uuid, (path, *found), contents)
                     if where is None:
                         contents[path].append(game)
                         changed.add(path)
                         result.added.append(game)
                         continue
                     source, index = where
-                    replacement = _replacement(contents[source][index], game)
-                    if replacement is None:
-                        continue
+                    # Copies that a move which failed half-way left in other months.
+                    for other in found:
+                        if other != source and _remove(game.uuid, contents[other]):
+                            changed.add(other)
+                    stored = contents[source][index]
+                    replacement = _replacement(stored, game)
                     if source == path:
+                        if replacement is None:
+                            continue
                         contents[path][index] = replacement
                     else:
                         del contents[source][index]
-                        contents[path].append(replacement)
+                        contents[path].append(stored if replacement is None else replacement)
                         changed.add(source)
                     changed.add(path)
-                    result.replaced.append(replacement)
+                    if replacement is not None:
+                        result.replaced.append(replacement)
             for path in paths:
                 if path in changed:
                     _save(documents[path], contents[path])
         return result
 
-    def _stored_elsewhere(self, by_file: dict[Path, list[Game]]) -> dict[str, Path]:
-        """The files that store a game of `by_file` outside the file of its month.
+    def _stored_elsewhere(self, by_file: dict[Path, list[Game]]) -> dict[str, list[Path]]:
+        """The files that store a game of `by_file` outside the file of its month, by `uuid`.
 
-        Only a game that its own file lacks is looked for, so adding the games of a
-        month that are all stored reads that file alone.
+        Every month file is read, also for a game that the file of its month stores: a
+        move that failed half-way leaves the game in its earlier month as well.
         """
-        unknown: set[str] = set()
+        own: dict[str, Path] = {}
         for path, candidates in by_file.items():
-            try:
-                known = {game.uuid for game in _games(self._month(path))}
-            except DataFileError:
-                # Raised, with its path, when the file is read again under its lock.
-                continue
-            unknown |= {game.uuid for game in candidates} - known
-        found: dict[str, Path] = {}
-        if not unknown:
-            return found
+            for game in candidates:
+                own.setdefault(game.uuid, path)
+        found: dict[str, list[Path]] = {}
         for path in self._month_files():
             try:
                 stored = _games(self._month(path))
             except DataFileError as error:
-                _log.warning("%s", error)
+                # A file of `by_file` is raised, with its path, when it is read again
+                # under its lock.
+                if path not in by_file:
+                    _log.warning("%s", error)
                 continue
             for game in stored:
-                if game.uuid in unknown:
-                    found.setdefault(game.uuid, path)
+                if own.get(game.uuid, path) != path:
+                    found.setdefault(game.uuid, []).append(path)
         return found
 
     def change(self, game: Game, change: Callable[[Game], Game]) -> Game | None:
@@ -314,7 +321,7 @@ def _save(document: DataDocument[_MonthFile], games: list[Game]) -> None:
 
 
 def _where(
-    uuid: str, files: Iterable[Path | None], contents: dict[Path, list[Game]]
+    uuid: str, files: Iterable[Path], contents: dict[Path, list[Game]]
 ) -> tuple[Path, int] | None:
     """The first of `files` that stores the game `uuid`, and its place in it."""
     for path in files:
@@ -323,6 +330,14 @@ def _where(
                 if stored.uuid == uuid:
                     return path, index
     return None
+
+
+def _remove(uuid: str, games: list[Game]) -> bool:
+    """Remove the game `uuid` from `games`; whether it was there."""
+    kept = [game for game in games if game.uuid != uuid]
+    removed = len(kept) < len(games)
+    games[:] = kept
+    return removed
 
 
 def _replacement(stored: Game, reported: Game) -> Game | None:
