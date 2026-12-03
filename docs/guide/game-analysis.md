@@ -1,0 +1,32 @@
+# Game analysis
+
+While the app is running, it analyses in the background the collected games without a saved analysis (games specification, section 4.9) and [recomputes](#recomputing-analyses) analyses made with older rules, both together, from the newest game. Each position of a game is analysed once, with one line at depth `games.analysis_depth`, on a background process and with the engine cache on disk, and the position before a move whose [category](move-categories.md) may depend on it is additionally analysed with two lines at the same depth. These analyses give the category and the loss of every move of both sides (`classification` thresholds), and the game record gives the clock time after each move. Book moves and variation names come from the explorer, so without a network and a token the game is analysed without them: it has `book_unknown`, and it has no variation. The app looks for the missing variation of an analysed game once after the next startup, when no game is waiting for analysis or recomputation (after a change of `repertoire.split_move` it works differently, as below). While a repertoire is being built, game analysis waits, including its requests to the explorer.
+
+- **Opening:** a game belongs to the opening of the user's colour whose moves it starts with (with several, to the one with the most moves). It gets the opening immediately after being fetched; after a change of `openings` in the configuration the app assigns games again at startup, and analyses again the games that were assigned to an opening.
+- **Variation:** the variation key as in repertoire building, computed from the game's positions up to move `repertoire.split_move`. After a change of this value, the app at startup removes keys computed with another value and computes them again, ahead of the games in the queue, without a new engine analysis. Until then, and on an explorer error until a successful attempt after one of the following startups, the game does not count in the catalog or in a rebuild, so after the change rebuild the openings once the keys have been computed.
+- **Aborted games** after zero or one ply have the state `skipped`: no analysis and no repertoire departure.
+- **A failed analysis** has the state `failed` with a reason and is repeated after the next startup or via `POST /api/games/{uuid}/analysis`. This request also repeats a successful analysis (e.g. after a change of thresholds, or one made without theory data): positions in the engine cache are not computed again. Games requested this way go ahead of the others.
+
+## Analysis state
+
+In the list, a game has `analysis_state` (`queued`, `running`, `ready`, `failed`, `skipped`) and `error_counts`: the numbers of the user's misses (`miss`), mistakes (`mistake`) and blunders (`blunder`), empty outside the `ready` state. The `analysis_progress` event has `uuid`, `analysis_state`, `error_counts` and, in the `running` state, `analysed_positions` and `total_positions`.
+
+## Game details
+
+`GET /api/games/{uuid}` returns the fields from the list and in addition `pgn`, `variant_key`, `depth`, `book_unknown`, `problem` and:
+
+| Field | Content |
+|---|---|
+| `moves` | moves from the starting position: `uci`, `san`, `fen` after the move, `clock` (seconds, empty without a clock in the record), `category` and `loss` (empty outside the `ready` state) |
+| `positions` | in the `ready` state, the evaluation of every position, from the starting one (one more than there are moves): `score` (`cp` or `mate`, from White's point of view) and `best`, the engine's best move (`uci`, `san`); both empty in a position with checkmate or stalemate |
+| `departure` | the repertoire departure, or empty: for a game without an opening, with an unbuilt opening and for an aborted game |
+
+**Repertoire departure** is computed on every read, from the current repertoire and the saved choices, without a new analysis. The repertoire positions are the positions of the main lines and the positions with a saved choice. `kind`: `own_move` (a user move other than the choice or the recommended move), `opponent_move` (an opponent move leading outside the repertoire positions) or `followed` (the game stayed in the repertoire for as long as the repertoire or the game lasted). The recommended move in the last position of a line does not belong to the line: further play is not a departure, unless that position has a saved choice. `ply` is the number of the game's moves, from the first, that stay in the repertoire, and `move_number` the number of the move that leaves it (with `followed`, of the last move that stays). `played` is the departing move, `repertoire_move` the repertoire move with `own_move`, and `reply` the reply to the opponent's move: the punishing line when the move is in the variation's list of mistakes (`reply_source`: `punishment`), otherwise the best move from the game analysis (`analysis`).
+
+## Recomputing analyses
+
+A saved analysis has in `categories_version` the version number of the [move category](move-categories.md) rules (a constant in the code; currently 3, and an analysis without this field comes from version 1). The app recomputes finished analyses of an older version by itself in the background, at the saved depth and with the engine cache ([position games and categories](../position-games-and-categories-spec.md) specification (in Polish), section 4.9). Until then the game stays ready and shows the old categories, and the recomputation sends no progress; after it, `analysis_progress` arrives with the `ready` state and the new counters, and an open review loads the game again.
+
+- When the masters database is unavailable for a move of a game that had full theory data (without `book_unknown`), the old analysis is kept. It is also kept after another recomputation error (engine, save, unreadable game record), with a log entry. The app tries again only after the next start.
+- `POST /api/games/{uuid}/analysis` removes the old analysis and analyses the game again at `games.analysis_depth`, ahead of the others, also while it is being recomputed.
+- A change of the `classification` thresholds does not trigger a recomputation.
