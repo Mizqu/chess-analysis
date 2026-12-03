@@ -1,13 +1,15 @@
-# Konfiguracja aplikacji. Każdy klucz jest wymagany: kod nie ma wartości domyślnych.
+# Przykładowa konfiguracja aplikacji. Skopiuj ją do config.yaml (ten plik nie trafia do repozytorium)
+# i wpisz własne wartości, co najmniej data_dir, engine.path i chess_com.username.
+# Każdy klucz jest wymagany: kod nie ma wartości domyślnych.
 # Opis kluczy: docs/guide/configuration.md.
 server:
   port: 8765
 
 # Katalog na dane aplikacji, poza repozytorium.
-data_dir: D:/chess_analysis_data
+data_dir: C:/chess-analysis-data
 
 engine:
-  path: D:/chess_engines/stockfish/stockfish/stockfish-windows-x86-64-universal.exe
+  path: C:/stockfish/stockfish-windows-x86-64.exe
   # Proces na żywo analizuje wyświetlaną pozycję, proces w tle robi resztę.
   live:
     threads: 4
@@ -84,7 +86,8 @@ assistant:
   model: claude-sonnet-5-5
 
 chess_com:
-  username: Test-Player
+  # Konto chess.com, którego partie trafiają do zbioru.
+  username: your-chess-com-name
   # Nazwa narzędzia w zapytaniach do chess.com, bez danych osobowych; można dopisać kontakt.
   user_agent: chess-study-client
   poll_seconds: 20

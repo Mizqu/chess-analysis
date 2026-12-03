@@ -32,7 +32,7 @@ py -3.12 -m venv .venv
 python -m pip install -e .
 ```
 
-Set at least `engine.path` (the Stockfish executable) and `data_dir` (a directory outside the repository) in `config.yaml`.
+Copy `config.example.yaml` to `config.yaml` (your local file, which git ignores) and set at least `engine.path` (the Stockfish executable), `data_dir` (a directory outside the repository) and `chess_com.username` (your chess.com account) in it.
 
 All keys are described in [Configuration](docs/guide/configuration.md).
 

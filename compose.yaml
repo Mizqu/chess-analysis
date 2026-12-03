@@ -1,10 +1,12 @@
 # Aplikacja w Dockerze na tym komputerze. Opis: docs/guide/installation-and-running.md, „Running in Docker”.
-# Zmienne CHESS_* ustawia się tylko dla próby (TESTING.md); bez nich działają prawdziwe dane.
+# Katalog danych tego komputera, CHESS_DATA_DIR, jest w pliku .env obok tego pliku (poza
+# repozytorium). Próba (TESTING.md) ustawia zmienne CHESS_* w środowisku polecenia,
+# które ma pierwszeństwo przed .env.
 name: chess-analysis
 
 # Wartości z config.yaml, które compose musi znać po stronie komputera. Kontener porównuje
 # je z config.yaml przy starcie i nie startuje, gdy się różnią (docker/start.py).
-x-data-dir: &data_dir "${CHESS_DATA_DIR:-D:/chess_analysis_data}"
+x-data-dir: &data_dir "${CHESS_DATA_DIR:?wpisz CHESS_DATA_DIR, katalog danych, w pliku .env obok compose.yaml}"
 # CHESS_PORT musi być równy server.port, bo aplikacja sprawdza nagłówek Host.
 x-port: &port "${CHESS_PORT:-8765}"
 

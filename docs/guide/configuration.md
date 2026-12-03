@@ -1,5 +1,7 @@
 # Configuration
 
+The configuration is `config.yaml` in the repository directory, a local file that git ignores: create it by copying `config.example.yaml` and set your own values, at least `data_dir`, `engine.path` and `chess_com.username`. Start the app with `--config config.yaml`.
+
 All keys in `config.yaml` are required; the code has no default values. With a missing, unknown or invalid key the app does not start and names the key.
 
 | Key | Meaning |
