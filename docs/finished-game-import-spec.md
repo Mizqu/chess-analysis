@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 
 # Wysyłanie skończonej partii z chess.com i procesy analizy w tle: specyfikacja
@@ -129,7 +129,7 @@ Zmienia spec partii 4.8 ("partie się nie powtarzają i nie znikają"):
 
 - Nowy klucz `engine.background.processes` (dodatnia liczba całkowita, w `config.yaml` 1). Każdy proces w tle ma `engine.background.threads` wątków i `engine.background.hash_mb` pamięci.
 - Wszystko, co dziś idzie na proces w tle, rozkłada się na wolne procesy w tle: analiza partii, budowanie repertuaru i narzędzie `analyze_position` Claude'a. Zasady pierwszeństwa się nie zmieniają: analiza partii przepuszcza pozostałe i czeka w trakcie budowania.
-- Analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów w tle. Kolejka nadal analizuje jedną partię naraz. Kategorie, ruchy i straty analizy nie zależą od liczby procesów; oceny w centypionach mogą się różnić nieznacznie (Stockfish zachowuje tablicę haszującą między wyszukiwaniami; zmierzone do ok. 17 cp).
+- Analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów w tle. Kolejka nadal analizuje jedną partię naraz. Liczba procesów nie zmienia wyniku analizy bardziej niż powtórzenie analizy przy tej samej liczbie procesów: ruchy są te same, a liczby ruchów książkowych, przeoczeń, błędów i poważnych błędów mieszczą się w rozrzucie między powtórzeniami. Oceny w centypionach mogą się różnić nieznacznie, a straty tylko o tyle, o ile różnią się oceny (Stockfish zachowuje tablicę haszującą między wyszukiwaniami; zmierzone do ok. 17 cp). Kategorie poszczególnych ruchów nie są porównywane: Stockfish na kilku wątkach nie jest deterministyczny i dwie analizy tej samej partii (83 półruchy, 4 wątki, głębokość 16) różnią się kategorią w 14-16 półruchach także wtedy, gdy obie idą na 1 procesie, a analizy na 1 i na 2 procesach w 12-20 (S2, 2026-12-03). Decyzja użytkownika (2026-12-03).
 - Cache silnika jest wspólny. Ta sama pozycja z tymi samymi parametrami nie jest liczona jednocześnie na dwóch procesach.
 - Każdy proces startuje przy pierwszym użyciu. Awaria jednego nie zatrzymuje pozostałych, a następne użycie uruchamia go ponownie. Przerwanie analizy (zamknięcie, porzucenie, **Analizuj ponownie**) przerywa jej wyszukiwania na wszystkich procesach.
 - Proces na żywo się nie zmienia.
@@ -185,7 +185,7 @@ Identyfikator rozszerzenia nie jest konfiguracją. Wynika z klucza w manifeście
 
 - Import: od otrzymania żądania do odpowiedzi najwyżej 3 s przy odpowiedzi chess.com w ciągu 2 s. To jedno zapytanie do chess.com i zapis.
 - Okienko rozszerzenia: przegląd otwarty najwyżej 1 s po odpowiedzi aplikacji.
-- 2 procesy w tle po 4 wątki: analiza tej samej partii trwa najwyżej 65% czasu na 1 procesie (pomiar w S2). Przy 1 procesie czas analizy nie jest gorszy niż przed zmianą o więcej niż 5%.
+- 2 procesy w tle po 4 wątki: analiza tej samej partii trwa najwyżej 75% czasu na 1 procesie (pomiar w S2). Decyzja użytkownika (2026-12-03): wcześniejszy cel 65% zmieniony po pomiarze w S2, który dał 71% na procesorze z 6 rdzeniami fizycznymi. Przy 1 procesie czas analizy nie jest gorszy niż przed zmianą o więcej niż 5%.
 
 ## 9. Kryteria akceptacji
 
@@ -196,7 +196,7 @@ Identyfikator rozszerzenia nie jest konfiguracją. Wynika z klucza w manifeście
 | AC3 | Wysłana partia ma te same pola, ruchy i zegary co ta sama partia z archiwum; gdy archiwum ją przyniesie, w zbiorze jest jedna partia z danymi z archiwum i zachowaną analizą (4.2 pkt 6, 4.4) |
 | AC4 | Rozszerzenie ma dokładnie uprawnienia z 4.1 i nie ma skryptów treści; aplikacja przyjmuje jego `Origin` tylko na trasie importu (4.1, 4.3) |
 | AC5 | Ponowne wysłanie partii ze zbioru nie pyta chess.com i otwiera jej przegląd (4.2 pkt 2) |
-| AC6 | `engine.background.processes` 2 dzieli pozycje partii na dwa procesy z tymi samymi kategoriami, ruchami i stratami co przy 1 (oceny w centypionach z nieznaczną różnicą, 4.5), w czasie z rozdz. 8; 1 działa jak dotąd (4.5) |
+| AC6 | `engine.background.processes` 2 dzieli pozycje partii na dwa procesy. Wynik ma te same ruchy co przy 1, a liczby ruchów książkowych, przeoczeń, błędów i poważnych błędów w rozrzucie między powtórzeniami analizy; straty różnią się tylko o tyle, o ile oceny w centypionach (nieznaczna różnica, 4.5). Czas z rozdz. 8; 1 działa jak dotąd (4.5) |
 | AC7 | README opisuje instalację i opcje rozszerzenia, zasadę z 2.1, trasę importu i nowy klucz konfiguracji |
 
 ## 10. Otwarte pytania

@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 
 # Wysyłanie skończonej partii z chess.com i procesy analizy w tle: plan
@@ -155,7 +155,7 @@ Aplikacja według "Próby" z `TESTING.md` (osobny `data_dir`, inny port), prawdz
 | Nr | Akcja | Oczekiwane | Wydajność | Wykonawca |
 |---|---|---|---|---|
 | S1 | Kopia danych użytkownika bez najnowszej partii, z ETag-iem w `sync.json` (archiwum odpowiada 304, więc jej nie przynosi). Chromium z rozszerzeniem i adresem próby w opcjach. Otworzyć stronę tej partii na chess.com i wywołać okienko rozszerzenia. Kliknąć drugi raz. Na koniec **Pobierz miesiąc** bieżącego miesiąca | Otwiera się `#games/<uuid>`, partia analizuje się przed innymi czekającymi, kategorie i zegary są jak w kopii użytkownika. Drugie kliknięcie: ten sam przegląd, bez zapytania do chess.com (log). Po pobraniu miesiąca: jedna partia z danymi z archiwum, analiza zachowana. Konsola bez błędów | Import do 3 s; przegląd otwarty do 1 s po odpowiedzi; czas od kliknięcia do gotowej analizy podany | agent |
-| S2 | Ta sama partia na pustym cache silnika: **Analizuj ponownie** przy `engine.background.processes` 1, potem (pusty cache, restart) przy 2. Przy 2 zbudować angielską | Kategorie i straty równe przy 1 i 2. Budowanie działa i ma pierwszeństwo. Po zamknięciu aplikacji nie zostaje żaden proces Stockfisha | Przy 2 najwyżej 65% czasu z 1; przy 1 najwyżej 5% gorzej niż przed epikiem (pomiar na `master` przed scaleniem) | agent |
+| S2 | Ta sama partia na pustym cache silnika: **Analizuj ponownie** przy `engine.background.processes` 1, potem (pusty cache, restart) przy 2. Przy 2 zbudować angielską | Przy 1 i 2 te same ruchy, a liczby ruchów książkowych, przeoczeń, błędów i poważnych błędów przy 2 w rozrzucie między powtórzeniami przy 1 (po kilka przebiegów każdego wariantu, spec 4.5); straty różnią się nieznacznie, jak oceny. Kategorie poszczególnych ruchów nie są porównywane (Stockfish na 4 wątkach nie jest deterministyczny). Budowanie działa i ma pierwszeństwo. Po zamknięciu aplikacji nie zostaje żaden proces Stockfisha | Przy 2 najwyżej 75% czasu z 1; przy 1 najwyżej 5% gorzej niż przed epikiem (pomiar na `master` przed scaleniem) | agent |
 | S3 | Użytkownik w swoim Chrome: instaluje rozszerzenie według README i ustawia adres swojej aplikacji (Docker, po przebudowie). Gra partię na chess.com. **Po jej końcu** klika ikonę. Kilka minut później sprawdza listę partii | Otwiera się przegląd tej partii, analiza kończy się bez czekania na archiwum. Po przyjściu partii z archiwum lista ma ją raz | Podać czas od kliknięcia do gotowej analizy | użytkownik |
 
 **Full check inputs:** brak (pełne sprawdzenie to `python -m pytest`).
