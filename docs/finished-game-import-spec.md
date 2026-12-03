@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 
 # Wysyłanie skończonej partii z chess.com i procesy analizy w tle: specyfikacja
@@ -129,7 +129,7 @@ Zmienia spec partii 4.8 ("partie się nie powtarzają i nie znikają"):
 
 - Nowy klucz `engine.background.processes` (dodatnia liczba całkowita, w `config.yaml` 1). Każdy proces w tle ma `engine.background.threads` wątków i `engine.background.hash_mb` pamięci.
 - Wszystko, co dziś idzie na proces w tle, rozkłada się na wolne procesy w tle: analiza partii, budowanie repertuaru i narzędzie `analyze_position` Claude'a. Zasady pierwszeństwa się nie zmieniają: analiza partii przepuszcza pozostałe i czeka w trakcie budowania.
-- Analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów w tle. Kolejka nadal analizuje jedną partię naraz. Liczba procesów nie zmienia wyniku analizy bardziej niż powtórzenie analizy przy tej samej liczbie procesów: ruchy są te same, a liczby ruchów książkowych, przeoczeń, błędów i poważnych błędów mieszczą się w rozrzucie między powtórzeniami. Oceny w centypionach mogą się różnić nieznacznie, a straty tylko o tyle, o ile różnią się oceny (Stockfish zachowuje tablicę haszującą między wyszukiwaniami; zmierzone do ok. 17 cp). Kategorie poszczególnych ruchów nie są porównywane: Stockfish na kilku wątkach nie jest deterministyczny i dwie analizy tej samej partii (83 półruchy, 4 wątki, głębokość 16) różnią się kategorią w 14-16 półruchach także wtedy, gdy obie idą na 1 procesie, a analizy na 1 i na 2 procesach w 12-20 (S2, 2026-12-03). Decyzja użytkownika (2026-12-03).
+- Analiza partii zleca pozycje jednej partii równolegle, najwyżej tyle naraz, ile jest procesów w tle. Kolejka nadal analizuje jedną partię naraz. Liczba procesów nie zmienia wyniku analizy bardziej niż powtórzenie analizy przy tej samej liczbie procesów: ruchy są te same, a liczby ruchów książkowych, przeoczeń, błędów i poważnych błędów mieszczą się w rozrzucie między powtórzeniami. Oceny w centypionach mogą się różnić nieznacznie, najwyżej o 40 cp w jednej pozycji, a straty tylko o tyle, o ile różnią się oceny (Stockfish zachowuje tablicę haszującą między wyszukiwaniami; zmierzone do ok. 17 cp). Kategorie poszczególnych ruchów nie są porównywane: Stockfish na kilku wątkach nie jest deterministyczny i dwie analizy tej samej partii (83 półruchy, 4 wątki, głębokość 16) różnią się kategorią w 14-16 półruchach także wtedy, gdy obie idą na 1 procesie, a analizy na 1 i na 2 procesach w 12-20 (S2, 2026-12-03). Decyzja użytkownika (2026-12-03).
 - Cache silnika jest wspólny. Ta sama pozycja z tymi samymi parametrami nie jest liczona jednocześnie na dwóch procesach.
 - Każdy proces startuje przy pierwszym użyciu. Awaria jednego nie zatrzymuje pozostałych, a następne użycie uruchamia go ponownie. Przerwanie analizy (zamknięcie, porzucenie, **Analizuj ponownie**) przerywa jej wyszukiwania na wszystkich procesach.
 - Proces na żywo się nie zmienia.

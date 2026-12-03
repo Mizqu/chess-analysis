@@ -6,7 +6,7 @@ import time
 import chess
 import pytest
 from analysis_fakes import BothDatabases, GameEngine
-from chess.engine import Mate
+from chess.engine import Cp, Mate, PovScore
 from chess_com_substitute import USERNAME, archive_game
 from repertoire_fakes import board_after
 
@@ -16,6 +16,7 @@ from chess_analysis.game_analysis.analyser import GameAnalyser
 from chess_analysis.game_analysis.game_moves import UnreadableGame
 from chess_analysis.game_collection.games import select_games
 from chess_analysis.move_classification import Category
+from chess_analysis.move_quality import expected_score
 
 # Black's third move allows the mate.
 MATE = (
@@ -436,9 +437,14 @@ def test_abandoning_ends_the_searches_of_every_process(config_data, write_config
     assert isinstance(outcome[0], AnalysisAbandoned)
     assert engine.running == 0
 
-# How far the same search may end apart on another process (see the test).
+# How far the evaluation of a position may differ on another process (spec 4.5).
 MOST_CENTIPAWNS_APART = 40
-MOST_LOSS_APART = 0.03
+# Spec 4.5: a loss differs only as much as the evaluations do. It is the difference of
+# two expected results, each of which a change of the evaluation moves most around 0.
+MOST_LOSS_APART = 2 * (
+    expected_score(PovScore(Cp(MOST_CENTIPAWNS_APART // 2), chess.WHITE), chess.WHITE)
+    - expected_score(PovScore(Cp(-MOST_CENTIPAWNS_APART // 2), chess.WHITE), chess.WHITE)
+)
 
 
 @pytest.mark.engine
