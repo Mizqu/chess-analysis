@@ -98,6 +98,8 @@ app = subprocess.Popen(
 
 ### W Dockerze
 
+Przed pierwszym uruchomieniem w świeżym klonie: skopiuj `config.example.yaml` do `config.yaml` i wpisz w nim co najmniej `chess_com.username` i `data_dir` (`engine.path` kontener zastępuje), a obok `compose.yaml` utwórz `.env` z `CHESS_DATA_DIR` równym `data_dir`; ten katalog musi istnieć. Bez `config.yaml` `docker compose up` kończy się błędem, bo compose montuje ten plik w kontenerze.
+
 ```
 docker compose up -d --build --wait
 ```

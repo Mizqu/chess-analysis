@@ -8,7 +8,11 @@ The server listens only on `127.0.0.1` and rejects requests with a foreign `Host
 
 ## Running in Docker
 
-On this computer, in the repository directory. Before the first start, create a `.env` file next to `compose.yaml` (git ignores it) with the data directory, the same as `data_dir` in `config.yaml`:
+On this computer, in the repository directory. Before the first start:
+
+1. Copy `config.example.yaml` to `config.yaml` (your local file, which git ignores) and set at least `chess_com.username` (your chess.com account) and `data_dir` (a directory outside the repository) in it. The container replaces `engine.path` with its own Stockfish, so that key can stay as in the example. Without `config.yaml`, `docker compose up` fails, because compose mounts that file into the container.
+2. Create the data directory if it does not exist yet: compose does not create it.
+3. Create a `.env` file next to `compose.yaml` (git ignores it) with the same data directory as `data_dir` in `config.yaml`:
 
 ```
 CHESS_DATA_DIR=C:/chess-analysis-data
