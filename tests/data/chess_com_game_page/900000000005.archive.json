@@ -1,0 +1,21 @@
+{
+ "uuid": "00000000-0000-4000-a000-900000000005",
+ "url": "https://www.chess.com/game/live/900000000005",
+ "end_time": 1794297861,
+ "time_class": "rapid",
+ "time_control": "600+5",
+ "rated": true,
+ "rules": "chess",
+ "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+ "white": {
+  "username": "Opponent",
+  "rating": 877,
+  "result": "win"
+ },
+ "black": {
+  "username": "Test-Player",
+  "rating": 959,
+  "result": "resigned"
+ },
+ "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.11.10\"]\n[Round \"-\"]\n[White \"Opponent\"]\n[Black \"Test-Player\"]\n[Result \"1-0\"]\n[CurrentPosition \"rn1qkb1r/ppp1pppp/5n2/1N1p4/3P1Bb1/8/PPP1PPPP/R2QKBNR b KQkq - 5 4\"]\n[Timezone \"UTC\"]\n[ECO \"D00\"]\n[ECOUrl \"https://www.chess.com/openings/Queens-Pawn-Opening-Chigorin-Variation-2...Nf6-3.Bf4\"]\n[UTCDate \"2026.11.10\"]\n[UTCTime \"08:03:11\"]\n[WhiteElo \"877\"]\n[BlackElo \"959\"]\n[TimeControl \"600+5\"]\n[Termination \"Opponent won by resignation\"]\n[StartTime \"08:03:11\"]\n[EndDate \"2026.11.10\"]\n[EndTime \"08:04:21\"]\n[Link \"https://www.chess.com/game/live/900000000005\"]\n\n1. d4 {[%clk 0:10:04.5]} 1... d5 {[%clk 0:09:37.2]} 2. Nc3 {[%clk 0:10:07.9]} 2... Nf6 {[%clk 0:09:40]} 3. Bf4 {[%clk 0:10:11.9]} 3... Bg4 {[%clk 0:09:37.5]} 4. Nb5 {[%clk 0:10:06.9]} 1-0\n"
+}

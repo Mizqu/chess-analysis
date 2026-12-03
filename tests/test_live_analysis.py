@@ -29,7 +29,7 @@ def settings(path: Path, **change) -> EngineConfig:
     values = {
         "path": str(path),
         "live": {"threads": 1, "hash_mb": 16},
-        "background": {"threads": 1, "hash_mb": 16},
+        "background": {"threads": 1, "hash_mb": 16, "processes": 1},
         "build_depth": 8,
         "analysis_depth": 8,
         "analysis_lines": 3,

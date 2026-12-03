@@ -1,0 +1,32 @@
+{
+ "game": {
+  "id": 900000000009,
+  "uuid": "00000000-0000-4000-a000-900000000009",
+  "isFinished": true,
+  "isRated": true,
+  "type": "chess",
+  "typeName": "Standard Chess",
+  "initialSetup": "",
+  "moveList": "mC0Kgv5QfA!Tlt3Vks2UtBKBCKT3dr70sBQGrsGAsA0zAz9zbsXPcV6Xem39Vu9SacYIBIPIhdXOmlOXlkXvovzsks?pdhphch80hFZJKR0RFyWOsARQyGQXuI4?Iu?xvDSDGKDSjzxFAsFNKCNLiySYsAYSzHOHyHUMAzLJzAJLAzSYC0LHzAHLABXQBCLTCKTvuMvnMunmKBYJ0KmeBt1TKCQZtleauBayltJztAzQAtTLCDZStuQzuvyqvmzJDFqimviqvmqrFVS1mlJDVT10TLrtlktBksDSLKBFKu0RutRItuSDuCFxskDJklJTCDTZDCIJCEZKE!JC!8xqlmqimdCB87Bs76KAdeip6YpkY6st67tCedAudeuJ78Cv89JDedkndcvu98ut87tC78CB87DJcdnLdeBt7ZtuZ7Js78sCedLI80I60SutSK6AK0AQ0ZtuZ0Q60SutS0Csde690ZtuZ0sCed9ndcno",
+  "moveTimestamps": "609,605,618,608,625,602,632,607,628,609,635,618,636,623,640,625,647,630,652,634,660,639,667,646,675,653,675,659,680,663,672,625,672,594,570,551,472,526,414,531,272,530,281,532,290,534,268,538,277,545,261,532,263,541,265,528,265,523,268,506,258,387,213,387,183,382,113,373,115,346,104,288,100,231,101,238,93,239,73,242,82,238,48,238,48,240,53,244,52,244,54,253,42,162,45,145,34,138,15,118,12,112,17,90,21,69,14,64,14,62,10,66,11,73,16,79,19,80,26,77,29,83,34,82,24,87,25,73,29,57,29,62,35,58,33,61,33,60,33,67,42,70,38,79,47,80,48,86,50,93,56,99,61,107,48,104,49,113,48,113,50,117,52,120,55,122,48,122,46,115,47,118,52,127,49,132,50,137,50,137,47,140,47,145,50,149,38,151,44,151,35,145,32,147,39,153,37,156,38,159,43,164,46,171,52,180,53,176,50,177,34,182,25,185,26,193,32,198,38,202,35,208,29,164,31,104,30,105,36,108,32,110,29,106,26,109,27,110,31,55,29,53,30,49,30",
+  "plyCount": 244,
+  "endTime": 1794859271,
+  "timeControl": {
+   "baseMs": 60000,
+   "incrementMs": 1000
+  },
+  "gameEndReason": "50move",
+  "pgnHeaders": {
+   "Event": "Live Chess",
+   "Site": "Chess.com",
+   "Date": "2026.11.16",
+   "White": "OpponentWhite",
+   "Black": "OpponentBlack",
+   "Result": "1/2-1/2",
+   "WhiteElo": 3262,
+   "BlackElo": 3431,
+   "TimeControl": "60+1",
+   "Termination": "Game drawn by 50-move rule"
+  }
+ }
+}

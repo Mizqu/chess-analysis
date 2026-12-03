@@ -1,4 +1,4 @@
-"""Monthly game archives from the public chess.com API.
+"""Monthly game archives from the public chess.com API, and the page data of one game.
 
 Requests go out one at a time. After status 429 nothing is sent for a while. No
 error message about a request carries what chess.com sent or names a player,
@@ -19,6 +19,10 @@ from chess_analysis.config import ChessComConfig
 
 # The published-data API, the only addresses that are asked.
 _PLAYER_URL = "https://api.chess.com/pub/player"
+# The unofficial address that the page of a finished game loads its data from.
+_GAME_PAGE_URL = "https://www.chess.com/callback/live/game"
+# What chess.com says about a game that is not finished, or that it does not have.
+_GAME_NOT_FOUND = {"message": "Game is not found."}
 _TIMEOUT_SECONDS = 30
 _RATE_LIMIT_PAUSE_SECONDS = 60
 
@@ -46,6 +50,10 @@ class ChessComRateLimited(ChessComError):
 
 class ChessComUnknownUser(ChessComError):
     """chess.com has no player with the configured name."""
+
+
+class ChessComGameNotFound(ChessComError):
+    """chess.com has no data of the game: it is still on, or the number is unknown."""
 
 
 class ChessComUnexpectedShape(ChessComError):
@@ -183,6 +191,29 @@ class ChessCom:
                 f"Odpowiedź chess.com o miesiącu {month} ma nieoczekiwany kształt."
             )
         return MonthArchive(games=tuple(games), etag=response.headers.get("ETag"))
+
+    def game_page(self, number: int) -> dict:
+        """The data of the page of a game on chess.com: the `game` object of the response.
+
+        Nothing is kept: every call asks. Raises `ChessComGameNotFound` for the answer
+        that a game gets while it is on, and `ChessComError`.
+        """
+        response = self._get(f"{_GAME_PAGE_URL}/{number}")
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if response.status_code == httpx.codes.NOT_FOUND and body == _GAME_NOT_FOUND:
+            raise ChessComGameNotFound(
+                "Partia jeszcze trwa albo chess.com jej nie zna. Wyślij ją po zakończeniu."
+            )
+        _require_ok(response)
+        game = body.get("game") if isinstance(body, dict) else None
+        if not isinstance(game, dict):
+            raise ChessComUnexpectedShape(
+                "Odpowiedź chess.com o stronie partii ma nieoczekiwany kształt."
+            )
+        return game
 
     def _get(self, url: str, headers: dict[str, str] | None = None) -> httpx.Response:
         with self._network:

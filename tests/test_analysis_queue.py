@@ -174,6 +174,48 @@ def test_a_game_that_arrives_later_is_analysed_next(application):
     assert application.started() == [1, 6, 5]
 
 
+def test_a_game_to_analyse_first_goes_before_the_newer_queued_ones_and_waits_for_the_running(
+    application,
+):
+    application.queue.start()
+    application.add(collected(1))
+    application.answer()
+    # The game in analysis has one more search to go; an older game is to go first.
+    application.add(collected(6), collected(7), collected(3))
+    application.queue.analyse_first(application.game(3).uuid)
+
+    application.answer(NEW_POSITIONS + 3 * NEW_POSITIONS)
+
+    wait_for(lambda: application.state(6) == "ready")
+    assert application.started() == [1, 3, 7, 6]
+
+
+def test_games_to_analyse_first_keep_the_order_in_which_they_were_asked_for(application):
+    application.add(collected(5), collected(6), collected(2), collected(3))
+    application.queue.analyse_first(application.game(2).uuid)
+    application.queue.analyse_first(application.game(3).uuid)
+    application.queue.start()
+
+    application.answer(POSITIONS + NEW_POSITIONS)
+
+    wait_for(lambda: application.state(3) == "ready")
+    assert application.started()[:2] == [2, 3]
+
+
+def test_a_game_to_analyse_first_that_is_not_queued_stays_as_it_is(application):
+    application.add(collected(1))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    stored = application.game(1)
+
+    application.queue.analyse_first(stored.uuid)
+    application.queue.analyse_first("unknown")
+
+    assert application.processes.searches.empty()
+    assert application.game(1) == stored
+
+
 def test_the_state_and_the_progress_of_the_game_in_analysis_are_published(application):
     application.add(collected(1), collected(2))
     application.queue.start()
@@ -1096,3 +1138,24 @@ def test_a_recalculation_that_ends_after_a_new_request_stores_nothing(
     time.sleep(QUIET_SECONDS)
     assert application.game(1).analysis.depth != EARLIER_DEPTH
     assert application.ready() == [1]
+
+
+def test_an_analysis_of_moves_that_the_archive_replaced_meanwhile_stores_nothing(application):
+    application.add(collected(1, moves="1. a3 a6 *"))
+    application.queue.start()
+    first = application.processes.next_search()
+    # The archive reports other moves for the game in analysis.
+    entry = archive_game(1, ended=datetime(2026, 11, 1, tzinfo=UTC))
+    entry["pgn"] = "1. b3 b6 *"
+    [archived] = select_games([entry], USERNAME).games
+    stored = application.store.add([application.queue.prepared(archived)])
+    application.queue.wake()
+    assert len(stored.replaced) == 1
+
+    answer(first)
+    application.answer(POSITIONS - 1)
+    # The game is analysed again, by its new moves; the initial position is known.
+    application.answer(NEW_POSITIONS)
+
+    wait_for(lambda: application.state(1) == "ready")
+    assert [move.uci for move in application.game(1).analysis.moves] == ["b2b3", "b7b6"]

@@ -23,7 +23,9 @@ class SubstituteSearch:
         limit: chess.engine.Limit | None,
         multipv: int,
         ends_when_stopped: bool,
+        process: "SubstituteProcess",
     ) -> None:
+        self.process = process
         self.board = board.copy()
         self.limit = limit
         self.count = multipv
@@ -95,7 +97,9 @@ class SubstituteProcess:
     def analysis(self, board, limit=None, *, multipv=None, root_moves=None) -> SubstituteSearch:
         if self.returncode.done():
             raise chess.engine.EngineTerminatedError("engine process died unexpectedly")
-        search = SubstituteSearch(board, limit, multipv, self._started.end_when_stopped)
+        search = SubstituteSearch(
+            board, limit, multipv, self._started.end_when_stopped, self
+        )
         self.searches.append(search)
         self._started.searches.put(search)
         return search
@@ -133,3 +137,32 @@ def processes(monkeypatch) -> SubstituteProcesses:
     started = SubstituteProcesses()
     monkeypatch.setattr(chess.engine.SimpleEngine, "popen_uci", started.start)
     return started
+
+
+class Answering:
+    """Answers every search of the substitute engine with the first legal move, level."""
+
+    def __init__(self, processes: SubstituteProcesses) -> None:
+        self.processes = processes
+        self.positions: list[str] = []
+        self.paused = threading.Event()
+        self._stopping = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        while not self._stopping.is_set():
+            if self.paused.is_set() or self.processes.searches.empty():
+                self._stopping.wait(0.01)
+                continue
+            search = self.processes.searches.get()
+            self.positions.append(search.board.epd())
+            move = min(search.board.legal_moves, key=chess.Move.uci)
+            search.report(search.limit.depth, (move.uci(), 0))
+            search.end()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stopping.set()
+        self._thread.join(5)

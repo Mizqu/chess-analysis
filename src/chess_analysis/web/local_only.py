@@ -2,7 +2,9 @@
 
 Listening on the loopback address keeps other computers out. The `Host` check
 stops DNS rebinding and the `Origin` check stops other web pages open in the
-user's browser from calling the application.
+user's browser from calling the application. The browser extension that sends a
+finished game has an `Origin` of its own, accepted for that one route only
+(finished game import specification 4.3).
 """
 
 from starlette.datastructures import Headers
@@ -14,6 +16,10 @@ LOOPBACK_HOST = "127.0.0.1"
 _LOCAL_NAMES = (LOOPBACK_HOST, "localhost")
 _HTTP_PORT = 80
 _POLICY_VIOLATION = 1008
+# The extension in `browser_extension/` has a fixed identifier, which its manifest's key gives.
+EXTENSION_ORIGIN = "chrome-extension://ehgbdjmpihoglalecefjpjipgpchpdji"
+_EXTENSION_METHOD = "POST"
+_EXTENSION_PATH = "/api/games/import"
 
 
 class LocalOnlyMiddleware:
@@ -27,7 +33,7 @@ class LocalOnlyMiddleware:
         self._origins = frozenset(f"http://{authority}" for authority in authorities)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "lifespan" or self._is_local(Headers(scope=scope)):
+        if scope["type"] == "lifespan" or self._is_local(Headers(scope=scope), scope):
             await self._app(scope, receive, send)
         elif scope["type"] == "websocket":
             await WebSocketClose(code=_POLICY_VIOLATION)(scope, receive, send)
@@ -37,11 +43,18 @@ class LocalOnlyMiddleware:
             )
             await rejection(scope, receive, send)
 
-    def _is_local(self, headers: Headers) -> bool:
+    def _is_local(self, headers: Headers, scope: Scope) -> bool:
         hosts = headers.getlist("host")
+        origins = self._origins
+        if (
+            scope["type"] == "http"
+            and scope["method"] == _EXTENSION_METHOD
+            and scope["path"] == _EXTENSION_PATH
+        ):
+            origins = origins | {EXTENSION_ORIGIN}
         # A request without `Origin` is a navigation or comes from outside a browser.
         return (
             len(hosts) == 1
             and hosts[0].lower() in self._hosts
-            and all(origin in self._origins for origin in headers.getlist("origin"))
+            and all(origin in origins for origin in headers.getlist("origin"))
         )

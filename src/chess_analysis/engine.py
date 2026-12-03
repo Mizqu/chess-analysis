@@ -1,15 +1,16 @@
 """Analyse positions with Stockfish and keep the results on disk.
 
-`Engine` is the background process: every analysis but the one of the position on
-display goes to it. `EngineProcess` is what it shares with other users of
-Stockfish, each of which has a process of its own.
+`Engine` is the background processes: every analysis but the one of the position on
+display goes to one of them, whichever is free. `EngineProcess` is what it shares
+with other users of Stockfish, each of which has a process of its own.
 
 A result is stored under everything the engine is asked: the position without
 its history and move number, the depth, the number of lines and, when the
 analysis is limited to certain moves, those moves.
 
 An analysis that nobody waits for any more can be abandoned: its search ends and
-its unfinished result is not stored.
+its unfinished result is not stored. One abandonment ends the searches of all its
+analyses, which may run on several processes.
 
 A deferrable analysis, one of many that nobody waits for in particular, lets every
 other one search first. Whatever else yields in the same way, as the other work
@@ -50,20 +51,24 @@ class AnalysisAbandoned(Exception):
 
 
 class Abandonment:
-    """Lets any thread give up one analysis that nobody waits for any more."""
+    """Lets any thread give up the analyses that nobody waits for any more."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._abandoned = False
-        # Ends the search of this analysis, while it has one.
-        self._stop: Callable[[], None] | None = None
+        # End the searches that run for this abandonment now, one per process.
+        self._stops: list[Callable[[], None]] = []
+        self._derived: list[Abandonment] = []
 
     def abandon(self) -> None:
         with self._lock:
             self._abandoned = True
-            stop = self._stop
-        if stop is not None:
+            stops = list(self._stops)
+            derived = list(self._derived)
+        for stop in stops:
             stop()
+        for abandonment in derived:
+            abandonment.abandon()
 
     def check(self) -> None:
         """Raise `AnalysisAbandoned` once the analysis has been given up."""
@@ -71,11 +76,24 @@ class Abandonment:
             if self._abandoned:
                 raise AnalysisAbandoned("Analiza została porzucona.")
 
+    def derive(self) -> "Abandonment":
+        """An abandonment that this one abandons too, but that can also be abandoned alone."""
+        derived = Abandonment()
+        with self._lock:
+            self._derived.append(derived)
+            abandoned = self._abandoned
+        if abandoned:
+            derived.abandon()
+        return derived
+
     @contextlib.contextmanager
     def stopping(self, stop: Callable[[], None]) -> Iterator[None]:
-        """Call `stop` if the analysis is, or has been, abandoned inside the block."""
+        """Call `stop` if the analysis is, or has been, abandoned inside the block.
+
+        Blocks of several threads may be open at once.
+        """
         with self._lock:
-            self._stop = stop
+            self._stops.append(stop)
             abandoned = self._abandoned
         try:
             if abandoned:
@@ -83,7 +101,7 @@ class Abandonment:
             yield
         finally:
             with self._lock:
-                self._stop = None
+                self._stops.remove(stop)
 
 
 @dataclass(frozen=True)
@@ -169,39 +187,67 @@ class EngineProcess:
         return process
 
 
-class _SearchTurns:
-    """Who searches next: one at a time, a deferrable search only when no other wants to."""
+class _Ticket:
+    """One analysis that waits for a process and then searches on it."""
 
-    def __init__(self) -> None:
+    def __init__(self, deferrable: bool) -> None:
+        self.deferrable = deferrable
+        self.queued = False
+
+
+class _SearchTurns:
+    """Who searches next: as many at a time as there are processes, a deferrable
+    search only when no other wants to.
+    """
+
+    def __init__(self, processes: int) -> None:
         self._changed = threading.Condition()
-        self._searching = False
+        self._free = list(range(processes))
         # Searches that wait and are not deferrable.
         self._waiting = 0
         # Blocks inside which no deferrable search starts.
         self._holding_back = 0
 
     @contextlib.contextmanager
-    def turn(self, deferrable: bool, check: Callable[[], None]) -> Iterator[None]:
-        """The engine for one search; `check` raises to give up the wait for it."""
+    def turn(self, ticket: _Ticket, check: Callable[[], None]) -> Iterator[int]:
+        """The number of a free process for one search; `check` raises to give up the wait."""
         with self._changed:
-            if not deferrable:
+            ticket.queued = True
+            if not ticket.deferrable:
                 self._waiting += 1
             try:
-                while self._searching or (deferrable and (self._waiting or self._holding_back)):
+                while not self._free or (
+                    ticket.deferrable and (self._waiting or self._holding_back)
+                ):
                     self._changed.wait(_WAITING_CHECK_SECONDS)
                     check()
-                self._searching = True
+                # The first one, so that a process that is not needed does not start.
+                process = self._free.pop(0)
             finally:
-                if not deferrable:
+                ticket.queued = False
+                if not ticket.deferrable:
                     self._waiting -= 1
                     self._changed.notify_all()
         try:
             check()
-            yield
+            yield process
         finally:
             with self._changed:
-                self._searching = False
+                self._free.append(process)
+                self._free.sort()
                 self._changed.notify_all()
+
+    def upgrade(self, ticket: _Ticket) -> None:
+        """Let a deferrable `ticket` search before the deferrable ones, for a caller
+        that now waits for its result and is not deferrable itself.
+        """
+        with self._changed:
+            if not ticket.deferrable:
+                return
+            ticket.deferrable = False
+            if ticket.queued:
+                self._waiting += 1
+            self._changed.notify_all()
 
     def wait_while_holding_back(self, check: Callable[[], None]) -> None:
         """Return when no deferrable search is held back; `check` raises to give up."""
@@ -223,17 +269,38 @@ class _SearchTurns:
                 self._changed.notify_all()
 
 
-class Engine:
-    """The background process of Stockfish behind a disk cache.
+class _Running:
+    """An analysis that some thread has under way, for the others that ask the same."""
 
-    The process starts with the first analysis that is not on disk and runs one
-    analysis at a time. `close` ends it.
+    def __init__(self, deferrable: bool) -> None:
+        self.ticket = _Ticket(deferrable)
+        self.done = threading.Event()
+
+
+class Engine:
+    """The background processes of Stockfish behind a disk cache.
+
+    Each process starts with the first analysis that is not on disk and needs it,
+    and runs one analysis at a time. The same analysis is never made twice at once.
+    `close` ends them all.
     """
 
     def __init__(self, settings: EngineConfig, data_dir: Path) -> None:
         self._cache = data_dir / _CACHE_DIRECTORY
-        self._turns = _SearchTurns()
-        self._process = EngineProcess(settings.path, settings.background)
+        count = settings.background.processes
+        self._turns = _SearchTurns(count)
+        self._processes = [
+            EngineProcess(settings.path, settings.background) for _ in range(count)
+        ]
+        self._closed = threading.Event()
+        # Guards `_running`.
+        self._registry = threading.Lock()
+        self._running: dict[str, _Running] = {}
+
+    @property
+    def processes(self) -> int:
+        """How many analyses can search at once."""
+        return len(self._processes)
 
     def analyse(
         self,
@@ -247,7 +314,7 @@ class Engine:
         """The best `lines` moves, or a line for every legal move when there are fewer.
 
         Raises `AnalysisAbandoned` when `abandonment` ends the analysis first. Only
-        this analysis ends then: no other one is interrupted.
+        the analyses of that abandonment end then: no other one is interrupted.
 
         A `deferrable` analysis searches after every other one that waits, and not
         inside `holding_back_deferrable`. A search that has begun is not
@@ -276,7 +343,7 @@ class Engine:
 
         def still_wanted() -> None:
             abandonment.check()
-            self._process.require_open()
+            self._require_open()
 
         self._turns.wait_while_holding_back(still_wanted)
 
@@ -296,8 +363,14 @@ class Engine:
         return self._cached(board, depth, len(ordered), ordered, Abandonment(), False)
 
     def close(self) -> None:
-        """End the process, also in the middle of an analysis; no new one starts."""
-        self._process.close()
+        """End the processes, also in the middle of an analysis; no new one starts."""
+        self._closed.set()
+        for process in self._processes:
+            process.close()
+
+    def _require_open(self) -> None:
+        if self._closed.is_set():
+            raise EngineError("Silnik jest zamknięty.")
 
     def _cached(
         self,
@@ -319,42 +392,62 @@ class Engine:
         }
         digest = hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()
         path = self._cache / f"{digest}.json"
-        # A stored result is returned without waiting for a running analysis.
-        stored = _read(path, key)
-        if stored is not None:
-            return stored
 
         def still_wanted() -> None:
             abandonment.check()
-            self._process.require_open()
+            self._require_open()
 
-        with self._turns.turn(deferrable, still_wanted):
-            # Another call may have stored it while this one waited.
+        while True:
+            # A stored result is returned without waiting for a running analysis.
             stored = _read(path, key)
             if stored is not None:
                 return stored
-            analysis = self._search(
-                chess.Board(f"{position} 1"), depth, count, moves, abandonment
-            )
-            write_json(
-                path,
-                {
-                    "schema_version": _CACHE_SCHEMA_VERSION,
-                    "key": key,
-                    "lines": [_line_to_data(line) for line in analysis.lines],
-                },
-            )
-            return analysis
+            with self._registry:
+                running = self._running.get(digest)
+                owner = running is None
+                if running is None:
+                    running = self._running[digest] = _Running(deferrable)
+            if owner:
+                break
+            # Another thread makes it: wait for that one, and make it when that one fails.
+            if not deferrable:
+                self._turns.upgrade(running.ticket)
+            while not running.done.wait(_WAITING_CHECK_SECONDS):
+                still_wanted()
+        try:
+            with self._turns.turn(running.ticket, still_wanted) as process:
+                # Another call, or another run of the application, may have stored it.
+                stored = _read(path, key)
+                if stored is not None:
+                    return stored
+                analysis = self._search(
+                    process, chess.Board(f"{position} 1"), depth, count, moves, abandonment
+                )
+                write_json(
+                    path,
+                    {
+                        "schema_version": _CACHE_SCHEMA_VERSION,
+                        "key": key,
+                        "lines": [_line_to_data(line) for line in analysis.lines],
+                    },
+                )
+                return analysis
+        finally:
+            with self._registry:
+                del self._running[digest]
+            running.done.set()
 
     def _search(
         self,
+        number: int,
         board: chess.Board,
         depth: int,
         count: int,
         moves: list[chess.Move] | None,
         abandonment: Abandonment,
     ) -> Analysis:
-        process = self._process.running()
+        engine = self._processes[number]
+        process = engine.running()
         try:
             search = process.analysis(
                 board, chess.engine.Limit(depth=depth), multipv=count, root_moves=moves
@@ -365,13 +458,13 @@ class Engine:
             abandonment.check()
             found = search.multipv
         except PROCESS_FAILURES as error:
-            self._process.discard(process)
+            engine.discard(process)
             raise EngineError(f"Silnik przerwał analizę: {error!r}") from error
         lines = tuple(
             line_from_info(info) for info in found if "score" in info and info.get("pv")
         )
         if len(lines) != count:
-            self._process.discard(process)
+            engine.discard(process)
             raise EngineError(f"Silnik zwrócił {len(lines)} linii zamiast {count}.")
         return Analysis(lines)
 

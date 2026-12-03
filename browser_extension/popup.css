@@ -1,0 +1,18 @@
+body {
+  width: 300px;
+  margin: 0;
+  padding: 14px;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+#message {
+  margin: 0 0 8px;
+}
+
+#message.error {
+  color: #a11;
+}
+
+button {
+  font: inherit;
+}

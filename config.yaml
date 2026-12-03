@@ -13,6 +13,9 @@ engine:
     threads: 4
     hash_mb: 512
   background:
+    # Procesy w tle liczą pozycje jednej partii równolegle; razem z procesem na żywo
+    # wątków ma być nie więcej niż wątków procesora.
+    processes: 1
     threads: 4
     hash_mb: 512
   build_depth: 19

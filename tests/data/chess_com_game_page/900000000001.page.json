@@ -1,0 +1,31 @@
+{
+ "game": {
+  "id": 900000000001,
+  "uuid": "00000000-0000-4000-a000-900000000001",
+  "isFinished": true,
+  "isRated": true,
+  "type": "chess",
+  "typeName": "Standard Chess",
+  "initialSetup": "",
+  "moveList": "lB!TkA2Ubs92mCZRft8!gm0Keg5QBJQ0pxTZcu1LnvLDunUMjz3NAIWOtA9TIQZ9zHOHsHXPiyTUdlMExENEnFEwyG45GO2TOW54FTUTfb0UgfT1mg7FfmFpmtUFbj13tsFUszpFAfF7gm3pmsUFaiFvovpljl9Ufo7MldM0dh!2hNUFijFojo6Oog01gh1UNFwohgUwFEwEvEDvsdOHzH4WdnWinxvnxninHO2UOXn1goUMogPHgbHzbzMEzyEDyWDCX6CJWY196X91Y010QY0YXYKCYZCuZ7um7Zm~Z7eu7ZuKZ7",
+  "moveTimestamps": "591,595,590,592,584,591,581,588,579,581,578,579,575,576,568,573,555,570,545,565,542,560,537,559,532,555,519,551,489,545,480,524,471,505,459,501,446,498,409,491,400,490,395,476,378,437,363,421,348,405,339,396,335,347,328,336,322,329,316,319,313,316,304,296,298,291,288,263,279,262,272,256,266,251,247,244,236,231,235,225,220,212,214,202,209,201,198,190,190,174,180,171,170,156,164,155,150,120,144,116,134,112,131,111,126,103,125,100,120,95,115,90,104,84,103,70,97,67,83,66,77,63,70,62,65,61,63,60,56,54,55,52,52,50,48,48,45,42,39,18,31,17,30,16,29,15,28,14,27,11,26,9,25,0",
+  "plyCount": 153,
+  "endTime": 1793761417,
+  "timeControl": {
+   "baseMs": 60000
+  },
+  "gameEndReason": "timevsinsufficient",
+  "pgnHeaders": {
+   "Event": "Live Chess",
+   "Site": "Chess.com",
+   "Date": "2026.11.04",
+   "White": "OpponentWhite",
+   "Black": "OpponentBlack",
+   "Result": "1/2-1/2",
+   "WhiteElo": 3117,
+   "BlackElo": 3049,
+   "TimeControl": "60",
+   "Termination": "Game drawn by timeout vs insufficient material"
+  }
+ }
+}

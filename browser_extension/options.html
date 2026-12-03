@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <title>Opcje: wyślij partię</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <h1>Wyślij partię do aplikacji</h1>
+  <form id="form">
+    <label for="app-address">Adres aplikacji</label>
+    <input id="app-address" type="text" autocomplete="off" spellcheck="false">
+    <p class="hint">Dozwolone: <code>http://127.0.0.1:&lt;port&gt;</code> albo <code>http://localhost:&lt;port&gt;</code>. Port aplikacji to <code>server.port</code> z <code>config.yaml</code> albo <code>CHESS_PORT</code> w Dockerze.</p>
+    <button type="submit">Zapisz</button>
+    <p id="status" role="status"></p>
+  </form>
+  <script src="addresses.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

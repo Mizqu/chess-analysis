@@ -28,8 +28,6 @@ import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pydantic import BaseModel
-
 from chess_analysis.config import Opening
 from chess_analysis.engine import Abandonment, AnalysisAbandoned, EngineError
 from chess_analysis.game_analysis.analyser import (
@@ -37,14 +35,10 @@ from chess_analysis.game_analysis.analyser import (
     GameAnalyser,
     TheoryUnavailable,
 )
-from chess_analysis.game_analysis.game_moves import UnreadableGame, read_game
+from chess_analysis.game_analysis.game_moves import UnreadableGame, read_game, same_moves
 from chess_analysis.game_analysis.opening_assignment import assigned_opening
-from chess_analysis.game_collection.analyses import (
-    AnalysisState,
-    ErrorCounts,
-    GameAnalysis,
-)
-from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.analyses import GameAnalysis
+from chess_analysis.game_collection.events import AnalysisProgress, GameFeed
 from chess_analysis.game_collection.games import Game, ListedGame
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.repertoire.storage import DataFileError
@@ -58,18 +52,6 @@ _RETRY_SECONDS = 30
 _NO_VARIANT = {"variant_key": None, "variant_split_move": None}
 
 _log = logging.getLogger(__name__)
-
-
-class AnalysisProgress(BaseModel):
-    """The data of an `analysis_progress` event."""
-
-    uuid: str
-    analysis_state: AnalysisState
-    # Of the user's moves; null unless the state is "ready".
-    error_counts: ErrorCounts | None
-    # Null unless the state is "running".
-    analysed_positions: int | None = None
-    total_positions: int | None = None
 
 
 @dataclass(frozen=True)
@@ -205,6 +187,16 @@ class AnalysisQueue:
         self._wake.set()
         return self.listed(changed)
 
+    def analyse_first(self, uuid: str) -> None:
+        """Analyse the stored game before the queued ones, as after `reanalyse`.
+
+        The game in analysis is not interrupted. A game that is not queued stays as it is.
+        """
+        with self._lock:
+            if uuid not in self._requested:
+                self._requested.append(uuid)
+        self._wake.set()
+
     def _work(self) -> None:
         self._guarded(self._restore)
         while not self._stopping.is_set():
@@ -296,7 +288,11 @@ class AnalysisQueue:
 
         def named(stored: Game) -> Game:
             # An analysis that ran in the meantime has the newer key.
-            if stored.variant_key is not None or stored.opening_id != game.opening_id:
+            if (
+                stored.variant_key is not None
+                or stored.opening_id != game.opening_id
+                or not same_moves(stored.pgn, game.pgn)
+            ):
                 return stored
             return stored.model_copy(update=self._variant(key))
 
@@ -338,7 +334,12 @@ class AnalysisQueue:
                 # Not when the queue stops or a new analysis was asked for meanwhile.
                 abandonment.check()
                 stored = self._store.change(
-                    game, lambda stored: stored.model_copy(update={"analysis": analysis})
+                    game,
+                    lambda stored: (
+                        stored.model_copy(update={"analysis": analysis})
+                        if same_moves(stored.pgn, game.pgn)
+                        else stored
+                    ),
                 )
                 if stored is not None:
                     self._publish(self.listed(stored))
@@ -391,6 +392,9 @@ class AnalysisQueue:
             )
 
         def completed(stored: Game) -> Game:
+            # The archive may have replaced the game with one of other moves meanwhile.
+            if not same_moves(stored.pgn, game.pgn):
+                return stored
             changes: dict[str, object] = {"analysis": result.analysis}
             # A key that could not be found now does not remove the known one.
             if result.variant_key is not None:
