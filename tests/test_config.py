@@ -70,9 +70,9 @@ def test_valid_configuration_is_loaded(config_data, write_config):
     ]
 
 
-def test_repository_configuration_is_valid(config_data, write_config):
-    data = yaml.safe_load((REPOSITORY / "config.yaml").read_text(encoding="utf-8"))
-    # The Stockfish location differs between machines; the rest must be valid anywhere.
+def test_example_configuration_is_valid(config_data, write_config):
+    data = yaml.safe_load((REPOSITORY / "config.example.yaml").read_text(encoding="utf-8"))
+    # Its Stockfish is an example; the rest must be valid anywhere.
     data["engine"]["path"] = config_data["engine"]["path"]
 
     config = load_config(write_config(data))
@@ -95,7 +95,7 @@ def test_repository_configuration_is_valid(config_data, write_config):
         "book_min_games": 20,
     }
     assert config.catalog.model_dump() == {"position_move": 8, "min_own_games": 3}
-    assert config.chess_com.username == "Test-Player"
+    assert config.chess_com.username == "your-chess-com-name"
     assert (
         config.chess_com.poll_seconds,
         config.chess_com.idle_poll_seconds,

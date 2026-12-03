@@ -22,7 +22,7 @@ Current scope: a study page (building a repertoire, browsing variations and oppo
 - [Stockfish](https://stockfishchess.org/download/) for Windows.
 - For chat and variation explanations: [Claude Code](https://code.claude.com/docs/en/setup) logged in with a Claude subscription (command `claude`, then `/login`). Without logging in, the rest of the app works.
 
-For [running in Docker](docs/guide/installation-and-running.md#running-in-docker), Docker Desktop is enough: Python, Stockfish and Claude Code are in the image.
+For [running in Docker](docs/guide/installation-and-running.md#running-in-docker), Docker Desktop is enough: Python, Stockfish and Claude Code are in the image. You still create `config.yaml` and `.env` before the first start, as that section describes.
 
 ## Installation
 
@@ -32,7 +32,7 @@ py -3.12 -m venv .venv
 python -m pip install -e .
 ```
 
-Set at least `engine.path` (the Stockfish executable) and `data_dir` (a directory outside the repository) in `config.yaml`.
+Copy `config.example.yaml` to `config.yaml` (your local file, which git ignores) and set at least `engine.path` (the Stockfish executable), `data_dir` (a directory outside the repository) and `chess_com.username` (your chess.com account) in it.
 
 All keys are described in [Configuration](docs/guide/configuration.md).
 
@@ -44,7 +44,7 @@ python -m chess_analysis --config config.yaml
 
 Then open `http://127.0.0.1:8765` (the port from `server.port`). `Ctrl+C` stops the app.
 
-In Docker, in the repository directory:
+In Docker, in the repository directory, once `config.yaml` and `.env` exist (see [Running in Docker](docs/guide/installation-and-running.md#running-in-docker)):
 
 ```powershell
 docker compose up -d --build --wait

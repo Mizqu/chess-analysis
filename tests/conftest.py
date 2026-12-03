@@ -126,9 +126,15 @@ def write_config(tmp_path: Path):
 
 @pytest.fixture
 def stockfish_path() -> Path:
-    """The real Stockfish that tests marked `engine` use: `engine.path` of config.yaml."""
-    repository = Path(__file__).resolve().parents[1]
-    config = yaml.safe_load((repository / "config.yaml").read_text(encoding="utf-8"))
+    """The real Stockfish that tests marked `engine` use: `engine.path` of config.yaml.
+
+    config.yaml is the local configuration of the machine, outside the repository
+    (TESTING.md); no other value of it is used.
+    """
+    path = Path(__file__).resolve().parents[1] / "config.yaml"
+    if not path.is_file():
+        pytest.fail(f"Brak {path}: testy z markerem engine czytają z niego engine.path (TESTING.md)")
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
     return Path(config["engine"]["path"])
 
 

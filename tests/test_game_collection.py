@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from chess_com_substitute import USERNAME, archive_game
 
+from chess_analysis.game_collection import storage as storage_module
 from chess_analysis.game_collection.analyses import AnalysedMove, GameAnalysis
 from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore, LastCheck, SyncState
@@ -752,6 +753,126 @@ def test_a_game_that_moves_with_other_moves_loses_its_analysis(store, analysed, 
     assert game.analysis is None
     assert json.loads(month_path(tmp_path).read_text(encoding="utf-8"))["games"] == []
     assert numbered(GameStore(tmp_path).games()) == [1]
+
+
+def stored_by_file(tmp_path: Path) -> dict[str, list[int]]:
+    """The numbers of the games in each month file, by its name."""
+    return {
+        path.name: numbered(
+            Game.model_validate(game)
+            for game in json.loads(path.read_text(encoding="utf-8"))["games"]
+        )
+        for path in sorted((tmp_path / "games").glob("????-??.json"))
+    }
+
+
+def move_that_fails_half_way(store, monkeypatch) -> None:
+    """Move game 1 to October with the write of its earlier month failing."""
+    real_save = storage_module._save
+    writes = []
+
+    def second_write_fails(document, games):
+        writes.append(document)
+        if len(writes) == 2:
+            raise DataFileError("disk full")
+        real_save(document, games)
+
+    monkeypatch.setattr(storage_module, "_save", second_write_fails)
+    with pytest.raises(DataFileError):
+        store.add(reported(end_time=int(OCTOBER_END.timestamp())))
+    monkeypatch.setattr(storage_module, "_save", real_save)
+
+
+def test_a_move_that_fails_half_way_leaves_the_game_in_both_months(
+    store, analysed, tmp_path, monkeypatch
+):
+    move_that_fails_half_way(store, monkeypatch)
+
+    assert stored_by_file(tmp_path) == {"2026-10.json": [1], NOVEMBER_FILE: [1]}
+
+
+@pytest.mark.parametrize(
+    ("ended", "kept_in"),
+    [(OCTOBER_END, "2026-10.json"), (None, NOVEMBER_FILE)],
+    ids=["in the month it moved to", "in its earlier month"],
+)
+@pytest.mark.parametrize("restarted", [False, True], ids=["running", "after a restart"])
+def test_a_game_left_in_two_months_is_kept_in_the_month_it_is_reported_in_next(
+    store, analysed, tmp_path, monkeypatch, ended, kept_in, restarted
+):
+    move_that_fails_half_way(store, monkeypatch)
+    if restarted:
+        store = GameStore(tmp_path)
+    fields = {} if ended is None else {"end_time": int(ended.timestamp())}
+
+    store.add(reported(**fields))
+
+    assert stored_by_file(tmp_path) == {"2026-10.json": [], NOVEMBER_FILE: []} | {kept_in: [1]}
+    [game] = store.games()
+    assert game.analysis.state == "ready"
+    assert numbered(GameStore(tmp_path).games()) == [1]
+
+
+def test_a_copy_written_into_a_month_already_read_goes_at_the_next_addition(
+    store, analysed, tmp_path
+):
+    store.add(collected(archive_game(2, ended=datetime(2026, 10, 5, tzinfo=UTC))))
+    # The store has read October since, and knows which games it holds.
+    store.add(reported())
+    october_path = month_path(tmp_path, "2026-10.json")
+    october = json.loads(october_path.read_text(encoding="utf-8"))
+    november = json.loads(month_path(tmp_path).read_text(encoding="utf-8"))
+    stale = november["games"][0] | {"end_time": int(OCTOBER_END.timestamp())}
+    october["games"].append(stale)
+    october_path.write_text(json.dumps(october), encoding="utf-8")
+
+    store.add(reported())
+
+    assert stored_by_file(tmp_path) == {"2026-10.json": [2], NOVEMBER_FILE: [1]}
+
+
+def month_files_read_by(addition, tmp_path, monkeypatch) -> int:
+    """How many times `addition` reads a month file of the store at `tmp_path`."""
+    directory = tmp_path / "games"
+    reads = []
+    real_read_text = Path.read_text
+
+    def counted(path, *args, **kwargs):
+        if path.parent == directory and path.name != "sync.json":
+            reads.append(path.name)
+        return real_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    addition()
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    return len(reads)
+
+
+def test_an_addition_reads_as_many_month_files_however_many_months_are_stored(
+    store, tmp_path, monkeypatch
+):
+    """The cost of a synchronisation does not grow with the months collected."""
+    number = iter(range(100, 1000))
+
+    def additions() -> tuple[int, int]:
+        again = month_files_read_by(
+            lambda: store.add(collected(archive_game(1))), tmp_path, monkeypatch
+        )
+        new = month_files_read_by(
+            lambda: store.add(collected(archive_game(next(number)))), tmp_path, monkeypatch
+        )
+        return again, new
+
+    store.add(collected(archive_game(1)))
+    with_one_month = additions()
+    earlier_months = [
+        datetime(year, month, 5, tzinfo=UTC) for year in (2024, 2025) for month in range(1, 13)
+    ]
+    store.add(collected(*(archive_game(next(number), ended=ended) for ended in earlier_months)))
+    with_many_months = additions()
+
+    assert len(list((tmp_path / "games").glob("????-??.json"))) == 25
+    assert with_many_months == with_one_month
 
 
 def test_games_of_several_months_are_replaced_in_one_addition(store, tmp_path):

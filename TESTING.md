@@ -24,6 +24,8 @@ python -m pip install -e ".[dev]"
 
 Instalacja pobiera pakiety z PyPI. Po zmianie zależności w `pyproject.toml` powtórz polecenie `pip install` także w istniejącym środowisku. Bez aktywacji w poleceniach poniżej zamiast `python` stoi `.venv/Scripts/python.exe`.
 
+`config.yaml` to konfiguracja komputera i nie należy do repozytorium (jest w `.gitignore`); repozytorium ma `config.example.yaml` z przykładowymi wartościami. W głównym checkoucie użytkownik tworzy `config.yaml` z przykładu i wpisuje własne wartości. Świeży worktree go nie ma: skopiuj go z głównego checkoutu do katalogu głównego worktree, np. `cp <główny checkout>/config.yaml .`. Testy czytają z niego tylko `engine.path` (testy z markerem `engine`), a „Próby” niżej prawdziwe `data_dir` i port.
+
 Stockfisha wymagają testy z markerem `engine` oraz uruchomienie aplikacji: plik musi istnieć pod ścieżką `engine.path` z `config.yaml`. Testy bez tego markera nie potrzebują Stockfisha, tokenu Lichess, logowania Claude ani sieci: testy asystenta używają zastępczego klienta Claude'a.
 
 ## Full check
@@ -60,7 +62,7 @@ Czat (`POST /api/chat`) i „Wyjaśnij plan” wymagają Claude Code zalogowaneg
 
 ### Próby
 
-Prawdziwy katalog danych i port użytkownika to `data_dir` i `server.port` z `config.yaml` w repozytorium. Każdy worktree ma ten plik, więc względne `--config config.yaml` w podprocesie z `cwd` ustawionym na worktree uruchamia aplikację na prawdziwych danych. Prawdziwy katalog danych wolno czytać i kopiować, nie wolno w nim niczego zapisywać.
+Prawdziwy katalog danych i port użytkownika to `data_dir` i `server.port` z `config.yaml` w katalogu głównym checkoutu (poza gitem). Każdy worktree ma jego kopię (przygotowanie środowiska wyżej), więc względne `--config config.yaml` w podprocesie z `cwd` ustawionym na worktree uruchamia aplikację na prawdziwych danych. Prawdziwy katalog danych wolno czytać i kopiować, nie wolno w nim niczego zapisywać.
 
 Próba wymaga:
 
@@ -96,11 +98,13 @@ app = subprocess.Popen(
 
 ### W Dockerze
 
+Przed pierwszym uruchomieniem w świeżym klonie: skopiuj `config.example.yaml` do `config.yaml` i wpisz w nim co najmniej `chess_com.username` i `data_dir` (`engine.path` kontener zastępuje), a obok `compose.yaml` utwórz `.env` z `CHESS_DATA_DIR` równym `data_dir`; ten katalog musi istnieć. Bez `config.yaml` `docker compose up` kończy się błędem, bo compose montuje ten plik w kontenerze.
+
 ```
 docker compose up -d --build --wait
 ```
 
-Adres i zachowanie jak wyżej; opis w `README.md`, „Uruchomienie w Dockerze”. Polecenie bez zmiennych `CHESS_*` i bez `-p` to uruchomienie użytkownika, na jego prawdziwych danych, także z worktree.
+Adres i zachowanie jak wyżej; opis w `docs/guide/installation-and-running.md`, „Running in Docker”. Polecenie bez zmiennych `CHESS_*` w środowisku i bez `-p` to uruchomienie użytkownika, na jego prawdziwych danych: `CHESS_DATA_DIR` bierze z pliku `.env` obok `compose.yaml` (poza gitem, w głównym checkoucie), a konfigurację z `config.yaml`. Bez `.env` i bez `CHESS_DATA_DIR` w środowisku (np. w worktree) `docker compose` kończy się błędem braku `CHESS_DATA_DIR`. Zmienne ze środowiska polecenia mają pierwszeństwo przed `.env`.
 
 Próba w Dockerze wymaga:
 

@@ -6,7 +6,7 @@ import time
 import chess
 import pytest
 from analysis_fakes import BothDatabases, GameEngine
-from chess.engine import Mate
+from chess.engine import Cp, Mate, PovScore
 from chess_com_substitute import USERNAME, archive_game
 from repertoire_fakes import board_after
 
@@ -16,6 +16,7 @@ from chess_analysis.game_analysis.analyser import GameAnalyser
 from chess_analysis.game_analysis.game_moves import UnreadableGame
 from chess_analysis.game_collection.games import select_games
 from chess_analysis.move_classification import Category
+from chess_analysis.move_quality import expected_score
 
 # Black's third move allows the mate.
 MATE = (
@@ -436,9 +437,23 @@ def test_abandoning_ends_the_searches_of_every_process(config_data, write_config
     assert isinstance(outcome[0], AnalysisAbandoned)
     assert engine.running == 0
 
-# How far the same search may end apart on another process (see the test).
+
+# The categories whose counts spec 4.5 compares between numbers of processes.
+COUNTED_CATEGORIES = (Category.BOOK, Category.MISS, Category.MISTAKE, Category.BLUNDER)
+
+
+def counted(analysis, category: Category) -> int:
+    return sum(move.category == category for move in analysis.moves)
+
+
+# How far the evaluation of a position may differ on another process (spec 4.5).
 MOST_CENTIPAWNS_APART = 40
-MOST_LOSS_APART = 0.03
+# Spec 4.5: a loss differs only as much as the evaluations do. It is the difference of
+# two expected results, each of which a change of the evaluation moves most around 0.
+MOST_LOSS_APART = 2 * (
+    expected_score(PovScore(Cp(MOST_CENTIPAWNS_APART // 2), chess.WHITE), chess.WHITE)
+    - expected_score(PovScore(Cp(-MOST_CENTIPAWNS_APART // 2), chess.WHITE), chess.WHITE)
+)
 
 
 @pytest.mark.engine
@@ -446,8 +461,9 @@ def test_two_real_processes_find_what_one_finds(
     config_data, write_config, explorer, stockfish_path, tmp_path, engine_processes
 ):
     config = load_config(write_config(config_data))
-    results = {}
-    for processes in (1, 2):
+    # Two analyses on 1 process give the spread between repetitions (spec 4.5).
+    results = []
+    for index, processes in enumerate((1, 1, 2)):
         settings = config.engine.model_copy(
             update={
                 "path": stockfish_path,
@@ -456,7 +472,7 @@ def test_two_real_processes_find_what_one_finds(
                 ),
             }
         )
-        engine = Engine(settings, tmp_path / f"data-{processes}")
+        engine = Engine(settings, tmp_path / f"data-{index}")
         before = len(engine_processes)
         try:
             analyser = GameAnalyser(
@@ -467,24 +483,29 @@ def test_two_real_processes_find_what_one_finds(
                 config.repertoire,
                 depth=8,
             )
-            results[processes] = analyse(analyser, game())
+            results.append(analyse(analyser, game()).analysis)
         finally:
             engine.close()
-        # Both processes did work: the game gave each of them a search.
+        # Every process did work: the game gave each of them a search.
         assert len(engine_processes) - before == processes
-    one, two = results[1].analysis, results[2].analysis
+    *repeated, two = results
+    one = repeated[0]
     assert (one.state, one.depth, one.book_unknown) == (two.state, two.depth, two.book_unknown)
-    assert [(m.uci, m.category, m.clock) for m in two.moves] == [
-        (m.uci, m.category, m.clock) for m in one.moves
-    ]
+    assert one.state == "ready"
+    # Spec 4.5: the moves are the same, and the counts of book moves, misses, mistakes
+    # and blunders lie within the spread between repetitions. The categories of single
+    # moves are not compared.
+    assert [(m.uci, m.clock) for m in two.moves] == [(m.uci, m.clock) for m in one.moves]
+    for category in COUNTED_CATEGORIES:
+        at_one = [counted(analysis, category) for analysis in repeated]
+        assert min(at_one) <= counted(two, category) <= max(at_one), category
     assert [p.mate for p in two.positions] == [p.mate for p in one.positions]
     # Stockfish keeps what it found in its hash from one search to the next, so the
-    # evaluation of a position, and its best move where two are nearly level, depend
-    # on which searches ran before it on the same process.
+    # evaluation of a position depends on which searches ran before it on the same
+    # process.
     for first, second in zip(one.positions, two.positions, strict=True):
         assert (first.cp is None) == (second.cp is None)
         if first.cp is not None:
             assert first.cp == pytest.approx(second.cp, abs=MOST_CENTIPAWNS_APART)
     for first, second in zip(one.moves, two.moves, strict=True):
         assert first.loss == pytest.approx(second.loss, abs=MOST_LOSS_APART)
-    assert results[1].analysis.state == "ready"

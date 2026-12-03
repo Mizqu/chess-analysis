@@ -204,7 +204,7 @@ Katalog z konfiguracji (`data_dir`), pliki JSON z polem `schema_version`: repert
 | Klucz | Wartość startowa |
 |---|---|
 | `server.port` | 8765 |
-| `data_dir` | poza repozytorium, np. `D:/chess_analysis_data` |
+| `data_dir` | poza repozytorium, np. `C:/chess-analysis-data` |
 | `engine.path` | ścieżka do Stockfisha |
 | `engine.threads`, `engine.hash_mb` | 8, 1024 |
 | `engine.build_depth` | 19 |
