@@ -40,6 +40,9 @@ _EARLIER_SYNC_SCHEMA_VERSION = 1
 _FOUND_OUT = {"opening_id", "variant_key", "variant_split_move", "analysis"}
 
 Outcome = Literal["new_games", "unchanged", "error"]
+# What tells one content of a file from another without reading it: its modification
+# time, size and file number.
+type _FileState = tuple[int, int, int]
 
 _log = logging.getLogger(__name__)
 
@@ -109,6 +112,10 @@ class GameStore:
         # By path. A file has one document, whose lock all its users share.
         self._months: dict[Path, DataDocument[_MonthFile]] = {}
         self._month_documents = threading.Lock()
+        # The uuids in each month file, by path, with the state of the file they were
+        # read from: an addition reads again only a file that changed since. An entry
+        # that two threads race on holds an earlier state, so the file is read again.
+        self._uuids: dict[Path, tuple[_FileState, frozenset[str]]] = {}
         self._sync = DataDocument(
             self._directory / _SYNC_FILE,
             _SyncFile,
@@ -206,14 +213,15 @@ class GameStore:
                         result.replaced.append(replacement)
             for path in paths:
                 if path in changed:
-                    _save(documents[path], contents[path])
+                    self._save(path, contents[path])
         return result
 
     def _stored_elsewhere(self, by_file: dict[Path, list[Game]]) -> dict[str, list[Path]]:
         """The files that store a game of `by_file` outside the file of its month, by `uuid`.
 
-        Every month file is read, also for a game that the file of its month stores: a
-        move that failed half-way leaves the game in its earlier month as well.
+        Every month file is looked at, also for a game that the file of its month
+        stores: a move that failed half-way leaves the game in its earlier month as
+        well. A file is read only when it changed since it was last read or written.
         """
         own: dict[str, Path] = {}
         for path, candidates in by_file.items():
@@ -222,17 +230,36 @@ class GameStore:
         found: dict[str, list[Path]] = {}
         for path in self._month_files():
             try:
-                stored = _games(self._month(path))
+                stored = self._uuids_in(path)
             except DataFileError as error:
                 # A file of `by_file` is raised, with its path, when it is read again
                 # under its lock.
                 if path not in by_file:
                     _log.warning("%s", error)
                 continue
-            for game in stored:
-                if own.get(game.uuid, path) != path:
-                    found.setdefault(game.uuid, []).append(path)
+            for uuid in stored & own.keys():
+                if own[uuid] != path:
+                    found.setdefault(uuid, []).append(path)
         return found
+
+    def _uuids_in(self, path: Path) -> frozenset[str]:
+        """The uuids of the games in a month file. Raises `DataFileError`."""
+        # Before reading, so that a change made while reading is read next time.
+        state = _file_state(path)
+        known = self._uuids.get(path)
+        if known is not None and state is not None and known[0] == state:
+            return known[1]
+        uuids = frozenset(game.uuid for game in _games(self._month(path)))
+        if state is not None:
+            self._uuids[path] = (state, uuids)
+        return uuids
+
+    def _save(self, path: Path, games: list[Game]) -> None:
+        """Replace the games of a month file, under its lock. Raises `DataFileError`."""
+        _save(self._month(path), games)
+        state = _file_state(path)
+        if state is not None:
+            self._uuids[path] = (state, frozenset(game.uuid for game in games))
 
     def change(self, game: Game, change: Callable[[Game], Game]) -> Game | None:
         """Replace the stored `game` with `change` of it and return the new one.
@@ -249,7 +276,7 @@ class GameStore:
                 if stored.uuid == game.uuid:
                     games[index] = change(stored)
                     if games[index] != stored:
-                        _save(document, games)
+                        self._save(self._file_of(game), games)
                     return games[index]
         return None
 
@@ -266,7 +293,7 @@ class GameStore:
                     games = _games(document)
                     changed = [change(game) for game in games]
                     if changed != games:
-                        _save(document, changed)
+                        self._save(path, changed)
             except DataFileError as error:
                 _log.warning("%s", error)
 
@@ -307,6 +334,15 @@ class GameStore:
                 )
                 self._months[path] = document
         return document
+
+
+def _file_state(path: Path) -> _FileState | None:
+    """The modification time, size and file number of `path`; None when it has none."""
+    try:
+        status = path.stat()
+    except OSError:
+        return None
+    return status.st_mtime_ns, status.st_size, status.st_ino
 
 
 def _games(document: DataDocument[_MonthFile]) -> list[Game]:

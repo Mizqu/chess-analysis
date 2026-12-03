@@ -813,6 +813,65 @@ def test_a_game_left_in_two_months_is_kept_in_the_month_it_is_reported_in_next(
     assert numbered(GameStore(tmp_path).games()) == [1]
 
 
+def test_a_copy_written_into_another_month_while_running_goes_at_the_next_addition(
+    store, analysed, tmp_path
+):
+    store.add(reported())
+    november = json.loads(month_path(tmp_path).read_text(encoding="utf-8"))
+    stale = november["games"][0] | {"end_time": int(OCTOBER_END.timestamp())}
+    month_path(tmp_path, "2026-10.json").write_text(
+        json.dumps({"schema_version": 2, "games": [stale]}), encoding="utf-8"
+    )
+
+    store.add(reported())
+
+    assert stored_by_file(tmp_path) == {"2026-10.json": [], NOVEMBER_FILE: [1]}
+
+
+def month_files_read_by(addition, tmp_path, monkeypatch) -> int:
+    """How many times `addition` reads a month file of the store at `tmp_path`."""
+    directory = tmp_path / "games"
+    reads = []
+    real_read_text = Path.read_text
+
+    def counted(path, *args, **kwargs):
+        if path.parent == directory and path.name != "sync.json":
+            reads.append(path.name)
+        return real_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    addition()
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    return len(reads)
+
+
+def test_an_addition_reads_as_many_month_files_however_many_months_are_stored(
+    store, tmp_path, monkeypatch
+):
+    """The cost of a synchronisation does not grow with the months collected."""
+    number = iter(range(100, 1000))
+
+    def additions() -> tuple[int, int]:
+        again = month_files_read_by(
+            lambda: store.add(collected(archive_game(1))), tmp_path, monkeypatch
+        )
+        new = month_files_read_by(
+            lambda: store.add(collected(archive_game(next(number)))), tmp_path, monkeypatch
+        )
+        return again, new
+
+    store.add(collected(archive_game(1)))
+    with_one_month = additions()
+    earlier_months = [
+        datetime(year, month, 5, tzinfo=UTC) for year in (2024, 2025) for month in range(1, 13)
+    ]
+    store.add(collected(*(archive_game(next(number), ended=ended) for ended in earlier_months)))
+    with_many_months = additions()
+
+    assert len(list((tmp_path / "games").glob("????-??.json"))) == 25
+    assert with_many_months == with_one_month
+
+
 def test_games_of_several_months_are_replaced_in_one_addition(store, tmp_path):
     first = archive_game(1, ended=datetime(2026, 10, 5, tzinfo=UTC))
     second = archive_game(2)
