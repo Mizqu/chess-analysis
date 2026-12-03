@@ -1,4 +1,4 @@
-# Aplikacja w Dockerze na tym komputerze. Opis: README.md, „Uruchomienie w Dockerze”.
+# Aplikacja w Dockerze na tym komputerze. Opis: docs/guide/installation-and-running.md, „Running in Docker”.
 # Zmienne CHESS_* ustawia się tylko dla próby (TESTING.md); bez nich działają prawdziwe dane.
 name: chess-analysis
 

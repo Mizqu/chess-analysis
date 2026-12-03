@@ -100,7 +100,7 @@ app = subprocess.Popen(
 docker compose up -d --build --wait
 ```
 
-Adres i zachowanie jak wyżej; opis w `README.md`, „Uruchomienie w Dockerze”. Polecenie bez zmiennych `CHESS_*` i bez `-p` to uruchomienie użytkownika, na jego prawdziwych danych, także z worktree.
+Adres i zachowanie jak wyżej; opis w `docs/guide/installation-and-running.md`, „Running in Docker”. Polecenie bez zmiennych `CHESS_*` i bez `-p` to uruchomienie użytkownika, na jego prawdziwych danych, także z worktree.
 
 Próba w Dockerze wymaga:
 
