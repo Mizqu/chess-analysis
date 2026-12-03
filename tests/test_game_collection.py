@@ -813,19 +813,22 @@ def test_a_game_left_in_two_months_is_kept_in_the_month_it_is_reported_in_next(
     assert numbered(GameStore(tmp_path).games()) == [1]
 
 
-def test_a_copy_written_into_another_month_while_running_goes_at_the_next_addition(
+def test_a_copy_written_into_a_month_already_read_goes_at_the_next_addition(
     store, analysed, tmp_path
 ):
+    store.add(collected(archive_game(2, ended=datetime(2026, 10, 5, tzinfo=UTC))))
+    # The store has read October since, and knows which games it holds.
     store.add(reported())
+    october_path = month_path(tmp_path, "2026-10.json")
+    october = json.loads(october_path.read_text(encoding="utf-8"))
     november = json.loads(month_path(tmp_path).read_text(encoding="utf-8"))
     stale = november["games"][0] | {"end_time": int(OCTOBER_END.timestamp())}
-    month_path(tmp_path, "2026-10.json").write_text(
-        json.dumps({"schema_version": 2, "games": [stale]}), encoding="utf-8"
-    )
+    october["games"].append(stale)
+    october_path.write_text(json.dumps(october), encoding="utf-8")
 
     store.add(reported())
 
-    assert stored_by_file(tmp_path) == {"2026-10.json": [], NOVEMBER_FILE: [1]}
+    assert stored_by_file(tmp_path) == {"2026-10.json": [2], NOVEMBER_FILE: [1]}
 
 
 def month_files_read_by(addition, tmp_path, monkeypatch) -> int:
