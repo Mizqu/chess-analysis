@@ -1,5 +1,5 @@
 # Konfiguracja aplikacji. Każdy klucz jest wymagany: kod nie ma wartości domyślnych.
-# Opis kluczy: README.md.
+# Opis kluczy: docs/guide/configuration.md.
 server:
   port: 8765
 
