@@ -11,7 +11,7 @@ Rozszerza aplikację z [opening-study-spec.md](opening-study-spec.md) (dalej "sp
 1. Nowocześniejszy wygląd w motywie drewna i zieleni.
 2. Stockfish na żywo przy każdej szachownicy: pasek oceny, linie i klasyfikacja ruchów w stylu chess.com.
 3. Zapisywanie linii rozgrywanych na szachownicy (checkpoint) i pamięć ustawień silnika.
-4. Zbiór własnych partii z chess.com (konto z konfiguracji, dziś `Test-Player`), importowanych z jak najmniejszym opóźnieniem, z pełnym przeglądem i Claude'em.
+4. Zbiór własnych partii z chess.com (konto z konfiguracji, `chess_com.username`), importowanych z jak najmniejszym opóźnieniem, z pełnym przeglądem i Claude'em.
 5. Katalog debiutów: ściągawka, jak powinna wyglądać pozycja użytkownika po 7-8 ruchu w najczęstszych wariantach, z motywami oraz silnymi i słabymi figurami.
 
 Ustalenia z rozmowy z użytkownikiem 2026-11-28/29; materiały: makiety i notatki w `D:/agent-artifacts/chess_analysis/ui-theme-planning/` (sekcja 12).
@@ -280,7 +280,7 @@ Nowe i zmienione klucze `config.yaml` (kod nie ma wartości domyślnych):
 | `classification.material_horizon_plies` | 6 | jw. |
 | `classification.min_depth` | 14 | jw. |
 | `classification.book_min_games` | 20 | jw. |
-| `chess_com.username` | `Test-Player` | użytkownik |
+| `chess_com.username` | nazwa konta użytkownika | użytkownik |
 | `chess_com.user_agent` | ogólna nazwa narzędzia (bez danych osobowych; użytkownik może dopisać kontakt) | użytkownik |
 | `chess_com.poll_seconds` | 20 | użytkownik |
 | `chess_com.idle_poll_seconds` | 60 | użytkownik |
