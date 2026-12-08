@@ -14,6 +14,10 @@ const SHORT_PAWNS = new Intl.NumberFormat("pl-PL", {
     maximumFractionDigits: 1,
     signDisplay: "exceptZero",
 })
+const ACCURACY = new Intl.NumberFormat("pl-PL", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+})
 // A date without a time is read as midnight UTC, so it is written in UTC too.
 const DATE = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium", timeZone: "UTC"})
 // The calendar date of an instant where the user is.
@@ -40,6 +44,11 @@ export function formatShare(share) {
 
 export function formatCount(count) {
     return COUNT.format(count)
+}
+
+// An accuracy from 0 to 100, as "84,3"; nothing for a side that has none.
+export function formatAccuracy(accuracy) {
+    return accuracy === null || accuracy === undefined ? "" : ACCURACY.format(accuracy)
 }
 
 // A date written as "2026-11-28".
