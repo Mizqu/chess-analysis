@@ -128,6 +128,7 @@ def test_the_list_describes_each_game_newest_first(filled, start):
         "chess_com_accuracy": None,
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "accuracy": {"white": 100, "black": 100},
     }
 
 
