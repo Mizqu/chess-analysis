@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 ---
 
 # Przygotowanie analizy partii w toku: plan
@@ -76,7 +76,7 @@ Pełne sprawdzenie bez zmian. T4 dopisuje w "Running the app", jak załadować r
 ### T3. Liczenie pozycji w toku (spec 4.3, AC2)
 
 - **Cel:** pozycje listy ruchów są liczone w tle do pamięci podręcznej silnika.
-- **Zakres:** moduł `game_analysis.position_preparation`, który po zmianie stanu (T2) zleca `GameAnalyser` pozycje listy ruchów (jedna linia, `engine.analysis_depth`, `deferrable`), przerywa przy zmianie, zastąpieniu, końcu i wygaśnięciu; wyciągnięcie w `GameAnalyser` funkcji liczącej pozycje listy ruchów, którą używa też analiza po partii (bez zmiany jej wyniku); pomiar O4 (ile z czasu analizy po partii zostaje, gdy pozycje są w pamięci).
+- **Zakres:** moduł `game_analysis.position_preparation`, który po zmianie stanu (T2) zleca `GameAnalyser` pozycje listy ruchów (jedna linia, `games.analysis_depth`, `deferrable`), przerywa przy zmianie, zastąpieniu, końcu i wygaśnięciu; wyciągnięcie w `GameAnalyser` funkcji liczącej pozycje listy ruchów, którą używa też analiza po partii (bez zmiany jej wyniku); pomiar O4 (ile z czasu analizy po partii zostaje, gdy pozycje są w pamięci).
 - **Poza zakresem:** druga linia i klasyfikacja przed końcem; pokazywanie wyników.
 - **Gotowe, gdy:** po wysłaniu listy 40 półruchów do stanu pozycje są w pamięci podręcznej; analiza po partii tych samych ruchów nie woła silnika dla pozycji z jedną linią; wynik analizy po partii jest taki sam jak bez przygotowania (te same ruchy i kategorie przy tym samym wyniku silnika).
 - **How to test:**
