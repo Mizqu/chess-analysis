@@ -12,7 +12,12 @@ from chess_analysis.game_accuracy import (
     player_accuracy,
     win_percentage,
 )
-from chess_analysis.game_collection.analyses import PositionEvaluation
+from chess_analysis.game_collection.analyses import (
+    AnalysedMove,
+    GameAnalysis,
+    PositionEvaluation,
+)
+from chess_analysis.game_collection.games import Game, Player
 
 # What a position says where the game ends by mate or stalemate.
 ENDED = PositionEvaluation(cp=None, mate=None, best=None)
@@ -161,3 +166,54 @@ def test_a_side_without_a_move_has_no_accuracy(positions, white):
     accuracy = game_accuracy(positions, unasked)
 
     assert (accuracy.white, accuracy.black) == (white, None)
+
+
+# Two games of 19 plies: White stalemates in one and mates in the other.
+STALEMATE_MOVES = (
+    "e3 a5 Qh5 Ra6 Qxa5 h5 h4 Rah6 Qxc7 f6 Qxd7+ Kf7 Qxb7 Qd3 Qxb8 Qh7 Qxc8 Kg6 Qe6"
+)
+MATE_MOVES = "Nf3 Nf6 Ng1 Ng8 " * 3 + "e4 e5 Bc4 Nc6 Qh5 Nf6 Qxf7#"
+
+
+def analysed_game(moves: str, positions: list[PositionEvaluation]) -> Game:
+    """A game of one uuid whose stored analysis has these moves and evaluations."""
+    board = chess.Board()
+    analysed = [
+        AnalysedMove(uci=board.push_san(san).uci(), category="good", loss=0, clock=None)
+        for san in moves.split()
+    ]
+    return Game(
+        uuid="one-game",
+        url="https://www.chess.com/game/live/1",
+        end_time=0,
+        time_class="blitz",
+        time_control="180",
+        rated=True,
+        white=Player(username="a", rating=1000, result="win"),
+        black=Player(username="b", rating=1000, result="resigned"),
+        color="white",
+        result="win",
+        pgn=moves,
+        analysis=GameAnalysis(state="ready", depth=16, moves=analysed, positions=positions),
+    )
+
+
+def test_a_game_that_was_listed_shows_the_accuracy_of_its_new_analysis():
+    first = analysed_game("e4 e5 g4 Nc6", [cp(20), cp(20), cp(20), cp(-300), cp(-300)])
+    # Analysed again: the same moves, and none of them loses anything now.
+    again = analysed_game("e4 e5 g4 Nc6", [cp(20)] * 5)
+
+    assert first.summary().accuracy.white == pytest.approx(35.666, abs=0.001)
+    assert again.summary().accuracy.white == 100
+    assert first.summary().accuracy.white == pytest.approx(35.666, abs=0.001)
+
+
+def test_the_moves_tell_mate_from_stalemate_in_a_game_that_was_listed():
+    positions = [cp(500)] * 19 + [ENDED]
+
+    mated = analysed_game(MATE_MOVES, positions).summary().accuracy
+    stalemated = analysed_game(STALEMATE_MOVES, positions).summary().accuracy
+
+    assert mated.white == 100
+    # Nine moves of 100 and the stalemating one, which counts as the floor.
+    assert stalemated.white == pytest.approx(78.937, abs=0.001)

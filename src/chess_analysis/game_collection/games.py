@@ -4,6 +4,7 @@ import logging
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from operator import attrgetter
 from typing import Literal
 
 import chess
@@ -24,6 +25,13 @@ NO_OPENING = "none"
 # chess.com's name of standard chess, and its result code of the winner.
 STANDARD_RULES = "chess"
 _WON = "win"
+
+# What the accuracy of an analysis is computed from, of its positions and moves.
+_CP, _MATE, _UCI = attrgetter("cp"), attrgetter("mate"), attrgetter("uci")
+# By the uuid of a game, what its accuracy was computed from and the accuracy. Reading
+# the games makes new objects every time, and computing the accuracy of them all anew
+# would take about as long as reading them.
+_accuracies: dict[str, tuple[tuple, GameAccuracy]] = {}
 
 _log = logging.getLogger(__name__)
 
@@ -104,7 +112,19 @@ class Game(GameSummary):
     def _accuracy(self) -> GameAccuracy | None:
         if self.analysis is None or self.analysis.state != "ready":
             return None
-        return game_accuracy(self.analysis.positions, self._final_board)
+        cps = tuple(map(_CP, self.analysis.positions))
+        source = (
+            cps,
+            tuple(map(_MATE, self.analysis.positions)),
+            # They tell mate from stalemate when the last position has no evaluation,
+            # the only one that can lack it. Left out elsewhere: every request pays.
+            tuple(map(_UCI, self.analysis.moves)) if None in cps[-1:] else None,
+        )
+        remembered = _accuracies.get(self.uuid)
+        if remembered is None or remembered[0] != source:
+            remembered = source, game_accuracy(self.analysis.positions, self._final_board)
+            _accuracies[self.uuid] = remembered
+        return remembered[1]
 
     def _final_board(self) -> chess.Board:
         """The board after the last move of the analysis."""
