@@ -31,8 +31,12 @@ QUIET_SECONDS = 0.3
 POSITIONS = 3
 # Those of them that no earlier game has: every game starts from the initial position.
 NEW_POSITIONS = POSITIONS - 1
-# The depth of the analyses that the first rules made; not that of the configuration.
-EARLIER_DEPTH = 11
+# `games.analysis_depth` of the configuration of the tests.
+CONFIGURED_DEPTH = 16
+# The depth of the analyses that the first rules made: more than the configured one,
+# so that a recalculation, which keeps it, differs from a new analysis.
+EARLIER_DEPTH = 18
+SHALLOWER_DEPTH = 11
 # The version of the rules of the position games specification.
 CURRENT_VERSION = 3
 
@@ -754,15 +758,20 @@ def test_there_is_no_new_analysis_of_an_unknown_game(application):
 
 
 def judged_earlier(
-    number: int, *, moves: str | None = None, book_unknown: bool = False
+    number: int,
+    *,
+    moves: str | None = None,
+    book_unknown: bool = False,
+    depth: int = EARLIER_DEPTH,
+    version: int = 1,
 ) -> Game:
     """A game whose analysis the first rules made: White's first move was a blunder."""
     game = collected(number, moves=moves)
     played = [move.move for move in read_game(game.pgn).moves]
     analysis = GameAnalysis(
         state="ready",
-        depth=EARLIER_DEPTH,
-        categories_version=1,
+        depth=depth,
+        categories_version=version,
         moves=tuple(
             AnalysedMove(
                 uci=move.uci(),
@@ -792,16 +801,28 @@ EARLIER_ERRORS = {"miss": 0, "mistake": 0, "blunder": 1}
 NO_ERRORS = {"miss": 0, "mistake": 0, "blunder": 0}
 
 
-def test_recalculations_and_queued_games_go_together_newest_first(application):
-    application.add(judged_earlier(3), collected(4), judged_earlier(5), collected(2))
+def judged_shallow(number: int, **facts) -> Game:
+    """A game of the current rules, analysed less deeply than configured now."""
+    return judged_earlier(number, depth=SHALLOWER_DEPTH, version=CURRENT_VERSION, **facts)
+
+
+def test_new_games_go_before_earlier_rules_and_those_before_shallower_ones(application):
+    # Not game 5: its 1. c4 gives it an opening, which removes a stored analysis.
+    application.add(
+        judged_shallow(7),
+        judged_earlier(6),
+        collected(4),
+        judged_earlier(3, depth=SHALLOWER_DEPTH),
+        collected(2),
+        judged_shallow(1),
+    )
     application.queue.start()
 
     # The first game of each depth searches the initial position; the next ones find it cached.
-    application.answer(POSITIONS + POSITIONS + NEW_POSITIONS + NEW_POSITIONS)
+    application.answer(2 * POSITIONS + 4 * NEW_POSITIONS)
 
-    wait_for(lambda: len(application.ready()) == 4)
-    assert application.ready() == [5, 4, 3, 2]
-    assert all(application.recalculated(number) for number in (2, 3, 4, 5))
+    wait_for(lambda: len(application.ready()) == 6)
+    assert application.ready() == [4, 2, 6, 3, 7, 1]
 
 
 def test_a_game_is_recalculated_as_deep_as_it_was(application):
@@ -1083,15 +1104,15 @@ def test_a_requested_analysis_goes_before_the_recalculations(application):
     application.answer(POSITIONS)
     wait_for(lambda: application.recalculated(1))
     with application.engine.holding_back_deferrable():
-        application.add(judged_earlier(5), judged_earlier(6))
+        application.add(judged_earlier(6), judged_earlier(7))
         time.sleep(QUIET_SECONDS)
         application.queue.reanalyse(application.game(1).uuid)
 
-    # Game 6 goes on, then the requested one, then game 5.
+    # Game 7 goes on, then the requested one, then game 6.
     application.answer(NEW_POSITIONS + POSITIONS + NEW_POSITIONS)
 
     wait_for(lambda: len(application.ready()) == 4)
-    assert application.ready() == [1, 6, 1, 5]
+    assert application.ready() == [1, 7, 1, 6]
     assert application.game(1).analysis.depth != EARLIER_DEPTH
 
 
@@ -1159,3 +1180,177 @@ def test_an_analysis_of_moves_that_the_archive_replaced_meanwhile_stores_nothing
 
     wait_for(lambda: application.state(1) == "ready")
     assert [move.uci for move in application.game(1).analysis.moves] == ["b2b3", "b7b6"]
+
+
+def answered_depths(application: Application, count: int = POSITIONS) -> list[int]:
+    """Answer the next `count` searches; return how deep each was asked to be."""
+    depths = []
+    for _ in range(count):
+        search = application.processes.next_search()
+        depths.append(search.limit.depth)
+        answer(search)
+    return depths
+
+
+def test_a_shallower_analysis_is_made_again_as_deep_as_configured(application):
+    application.add(judged_shallow(1))
+    application.queue.start()
+
+    depths = answered_depths(application)
+
+    wait_for(lambda: application.game(1).analysis.depth == CONFIGURED_DEPTH)
+    assert depths == [CONFIGURED_DEPTH] * POSITIONS
+    assert categories(application, 1) == ["excellent", "excellent"]
+
+
+@pytest.mark.parametrize("depth", [CONFIGURED_DEPTH, CONFIGURED_DEPTH + 1])
+def test_an_analysis_as_deep_as_configured_or_deeper_does_not_wait(application, depth):
+    application.add(judged_earlier(1, depth=depth, version=CURRENT_VERSION))
+    stored = application.game(1)
+    application.queue.start()
+
+    time.sleep(QUIET_SECONDS)
+
+    assert application.processes.searches.empty()
+    assert application.asked == []
+    assert application.game(1) == stored
+
+
+def test_a_game_of_earlier_rules_and_shallower_is_analysed_once(application):
+    application.add(judged_earlier(1, depth=SHALLOWER_DEPTH))
+    application.queue.start()
+
+    depths = answered_depths(application)
+
+    wait_for(lambda: application.recalculated(1))
+    application.queue.wake()
+    time.sleep(QUIET_SECONDS)
+    assert application.processes.searches.empty()
+    assert depths == [CONFIGURED_DEPTH] * POSITIONS
+    assert application.game(1).analysis.depth == CONFIGURED_DEPTH
+    assert application.ready() == [1]
+
+
+def test_a_greater_configured_depth_analyses_the_ready_games_again_once(
+    application, run, config_data
+):
+    application.add(collected(1))
+    application.queue.start()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    application.close()
+    config_data["games"]["analysis_depth"] = 20
+
+    again = run()
+    again.queue.start()
+    depths = answered_depths(again)
+
+    wait_for(lambda: again.game(1).analysis.depth == 20)
+    assert depths == [20] * POSITIONS
+    again.close()
+    later = run()
+    later.queue.start()
+    time.sleep(QUIET_SECONDS)
+    assert later.processes.searches.empty()
+    assert later.progress() == []
+
+
+def test_a_smaller_configured_depth_analyses_nothing_again(application, run, config_data):
+    config_data["games"]["analysis_depth"] = 20
+    deeper = run()
+    deeper.add(collected(1))
+    deeper.queue.start()
+    deeper.answer(POSITIONS)
+    wait_for(lambda: deeper.state(1) == "ready")
+    stored = deeper.game(1)
+    deeper.close()
+    config_data["games"]["analysis_depth"] = CONFIGURED_DEPTH
+
+    again = run()
+    again.queue.start()
+    time.sleep(QUIET_SECONDS)
+
+    assert again.processes.searches.empty()
+    assert again.game(1) == stored
+    again.add(collected(2))
+    assert answered_depths(again) == [CONFIGURED_DEPTH] * POSITIONS
+    wait_for(lambda: again.state(2) == "ready")
+    assert again.game(1) == stored
+
+
+def test_a_game_stays_ready_with_its_shallower_analysis_until_the_new_one_is_stored(
+    application,
+):
+    application.add(judged_shallow(1))
+    shallower = application.game(1)
+    application.queue.start()
+
+    application.answer(POSITIONS - 1)
+    last = application.processes.next_search()
+
+    assert application.game(1) == shallower
+    assert (application.state(1), errors(application, 1)) == ("ready", EARLIER_ERRORS)
+    assert application.progress() == []
+    answer(last)
+    wait_for(application.progress)
+    time.sleep(QUIET_SECONDS)
+    [event] = application.progress()
+    assert (event["analysis_state"], event["error_counts"]) == ("ready", NO_ERRORS)
+
+
+def test_a_game_that_arrives_during_the_analysis_of_shallower_ones_goes_next(application):
+    application.add(judged_shallow(6), judged_shallow(7))
+    application.queue.start()
+    first = application.processes.next_search()
+    # Older than both, as an import from the game's page can be.
+    application.add(collected(1))
+    application.queue.analyse_first(application.game(1).uuid)
+
+    answer(first)
+    application.answer(NEW_POSITIONS + 2 * NEW_POSITIONS)
+
+    wait_for(lambda: len(application.ready()) == 3)
+    assert application.ready() == [7, 1, 6]
+
+
+@pytest.mark.parametrize("failure", ["engine", "theory"])
+def test_a_shallower_analysis_that_cannot_be_made_again_stays_until_a_restart(
+    application, run, caplog, failure
+):
+    application.explorer.offline = failure == "theory"
+    application.add(judged_shallow(1))
+    shallower = application.game(1)
+    application.queue.start()
+    if failure == "engine":
+        application.processes.next_search().fail()
+
+    wait_for(lambda: shallower.uuid in caplog.text)
+    application.queue.wake()
+    time.sleep(QUIET_SECONDS)
+
+    assert application.processes.searches.empty()
+    assert application.game(1) == shallower
+    assert (application.state(1), errors(application, 1)) == ("ready", EARLIER_ERRORS)
+    assert application.progress() == []
+    application.close()
+
+    again = run()
+    again.queue.start()
+    again.answer(POSITIONS)
+
+    wait_for(lambda: again.game(1).analysis.depth == CONFIGURED_DEPTH)
+
+
+def test_asking_again_for_a_shallower_game_being_analysed_again_analyses_it_anew(application):
+    application.add(judged_shallow(1))
+    application.queue.start()
+    under_way = application.processes.next_search()
+
+    listed = application.queue.reanalyse(application.game(1).uuid)
+
+    assert listed.analysis_state == "queued"
+    assert under_way.stopped.is_set()
+    application.answer(POSITIONS)
+    wait_for(lambda: application.state(1) == "ready")
+    assert application.game(1).analysis.depth == CONFIGURED_DEPTH
+    assert application.started() == [1]
