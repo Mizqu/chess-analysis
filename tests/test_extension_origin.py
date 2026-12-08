@@ -1,5 +1,5 @@
-"""The Origin of the browser extension, accepted for the import alone (finished game import
-specification 4.3).
+"""The Origin of the browser extension, accepted for the import and for the moves of the game
+in progress alone (finished game import specification 4.3, game preparation specification 4.2).
 """
 
 import asyncio
@@ -13,6 +13,7 @@ from chess_analysis.web.local_only import EXTENSION_ORIGIN
 
 OWN_ADDRESS = "http://127.0.0.1:8765"
 IMPORT = "/api/games/import"
+IN_PROGRESS = "/api/games/in-progress"
 # The identifier that the manifest key gives (T1 of the epic); a constant of the application.
 EXTENSION_ID = "ehgbdjmpihoglalecefjpjipgpchpdji"
 ANOTHER_EXTENSION = "chrome-extension://" + "a" * 32
@@ -41,6 +42,14 @@ def test_the_import_route_takes_the_origin_of_the_extension(client):
     assert "adres partii" in response.json()["detail"]
 
 
+def test_the_route_of_the_game_in_progress_takes_the_origin_of_the_extension(client):
+    sent = {"number": "1", "moves": ["e4"]}
+
+    response = client.post(IN_PROGRESS, json=sent, headers={"origin": EXTENSION_ORIGIN})
+
+    assert response.status_code == 204
+
+
 @pytest.mark.parametrize(
     ("method", "path"),
     [
@@ -51,6 +60,12 @@ def test_the_import_route_takes_the_origin_of_the_extension(client):
         ("OPTIONS", IMPORT),
         ("POST", IMPORT + "/"),
         ("POST", IMPORT + "/extra"),
+        ("GET", IN_PROGRESS),
+        ("PUT", IN_PROGRESS),
+        ("DELETE", IN_PROGRESS),
+        ("OPTIONS", IN_PROGRESS),
+        ("POST", IN_PROGRESS + "/"),
+        ("POST", IN_PROGRESS + "/extra"),
         ("POST", "/api/games/sync"),
         ("POST", "/api/games/months"),
         ("POST", "/api/openings"),
@@ -76,10 +91,11 @@ def test_every_other_route_and_method_refuses_the_origin_of_the_extension(client
         "null",
     ],
 )
-def test_another_origin_is_refused_on_the_import_route(client, origin):
-    response = client.post(IMPORT, json={"url": "x"}, headers={"origin": origin})
+def test_another_origin_is_refused_on_the_routes_of_the_extension(client, origin):
+    for path in (IMPORT, IN_PROGRESS):
+        response = client.post(path, json={"url": "x"}, headers={"origin": origin})
 
-    assert response.status_code == 403
+        assert response.status_code == 403
 
 
 def test_the_own_address_still_takes_the_import_route(client):

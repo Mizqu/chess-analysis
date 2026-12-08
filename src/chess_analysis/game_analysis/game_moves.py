@@ -1,6 +1,7 @@
-"""Read the moves of a collected game from its PGN."""
+"""Read the moves of a game: a collected one from its PGN, or a list in SAN."""
 
 import io
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import chess
@@ -54,6 +55,24 @@ def read_game(pgn: str) -> GameRecord:
         return GameRecord(moves=(), complete=True)
     moves = tuple(PlayedMove(node.move, node.clock()) for node in game.mainline())
     return GameRecord(moves=moves, complete=not game.errors)
+
+
+def read_san_moves(moves: Sequence[str]) -> tuple[chess.Move, ...]:
+    """Moves in SAN, played from the initial position.
+
+    Raises `ValueError` for one that is not legal; the message names its ply, not the move.
+    """
+    board = chess.Board()
+    for ply, san in enumerate(moves, start=1):
+        try:
+            move = board.parse_san(san)
+        except ValueError:
+            move = chess.Move.null()
+        # A null move ("--") parses, but it is not a move of a game.
+        if not move:
+            raise ValueError(f"nielegalny ruch (półruch {ply})")
+        board.push(move)
+    return tuple(board.move_stack)
 
 
 def same_moves(first: str, second: str) -> bool:

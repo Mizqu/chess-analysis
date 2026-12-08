@@ -115,6 +115,9 @@ class EngineConfig(_Section):
     build_depth: PositiveInt
     analysis_depth: AnalysisDepth
     analysis_lines: AnalysisLineCount
+    # Whether the moves of the game that the user is playing are taken, for its positions
+    # to be analysed before it is over.
+    prepare_games_in_progress: bool
 
 
 class ExplorerConfig(_Section):

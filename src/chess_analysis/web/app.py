@@ -3,7 +3,8 @@
 import mimetypes
 import os
 import random
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
 from chess_analysis.game_analysis.analyser import GameAnalyser
 from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
 from chess_analysis.game_collection.events import GameFeed
+from chess_analysis.game_collection.game_in_progress import GameInProgress
 from chess_analysis.game_collection.game_page_import import GamePageImport
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
@@ -67,11 +69,13 @@ def create_app(
     explorer_transport: httpx.BaseTransport | None = None,
     claude_client: ClientFactory | None = None,
     chess_com_transport: httpx.BaseTransport | None = None,
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
     """Build the application.
 
     `explorer_transport` and `chess_com_transport` replace the network behind the
-    explorer and chess.com, and `claude_client` the client that talks to Claude Code.
+    explorer and chess.com, `claude_client` the client that talks to Claude Code, and
+    `monotonic` the clock by which a game in progress is abandoned.
     Raises `DataFileError` when a data file has a schema version that the application
     does not know.
     """
@@ -120,12 +124,14 @@ def create_app(
         prepare=game_analyses.prepared,
         on_new_games=game_analyses.wake,
     )
+    game_in_progress = GameInProgress(monotonic)
     page_import = GamePageImport(
         config.chess_com.username,
         chess_com,
         games,
         synchronization,
         analyse_first=game_analyses.analyse_first,
+        game_over=game_in_progress.end,
     )
     position_search = PositionSearch(
         games,
@@ -207,6 +213,7 @@ def create_app(
                 await explainer.close()
                 await describer.close()
             finally:
+                game_in_progress.close()
                 live_analysis.close()
                 live_classification.close()
                 # Before its engine and explorer, so that their end fails no game.
@@ -219,6 +226,7 @@ def create_app(
     # The generated API documentation pages load their scripts from a CDN.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(LocalOnlyMiddleware, port=config.server.port)
+    app.state.game_in_progress = game_in_progress
     app.include_router(
         openings_router(config.openings, repertoires, explanations, builds, progress)
     )
@@ -259,6 +267,7 @@ def create_app(
             game_analyses,
             repertoires,
             page_import,
+            game_in_progress if config.engine.prepare_games_in_progress else None,
         )
     )
 
