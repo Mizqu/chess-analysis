@@ -176,6 +176,10 @@ class ChessCom:
     def close(self) -> None:
         self._http.close()
 
+    def pause_seconds(self) -> float:
+        """How long nothing is sent because of an earlier status 429; 0 when not paused."""
+        return max(0.0, self._paused_until - self._clock())
+
     def verify_player(self) -> None:
         """Raise `ChessComUnknownUser` unless chess.com has the player, or `ChessComError`."""
         response = self._get(f"{self._player_url}/games/archives")

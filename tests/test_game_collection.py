@@ -1067,3 +1067,20 @@ def test_the_same_accuracy_leaves_the_file_unwritten(store, tmp_path, monkeypatc
 
     assert (result.added, result.replaced) == ([], [])
     assert month_path(tmp_path).stat().st_mtime_ns == modified
+
+
+def test_the_months_with_games_are_named(store, tmp_path):
+    store.add(
+        collected(
+            archive_game(1, ended=datetime(2026, 11, 5, tzinfo=UTC)),
+            archive_game(2, ended=datetime(2025, 12, 31, 23, 59, tzinfo=UTC)),
+            archive_game(3, ended=datetime(2026, 11, 20, tzinfo=UTC)),
+        )
+    )
+    # A file whose games all moved away, and one that cannot be read.
+    month_path(tmp_path, "2026-09.json").write_text(
+        '{"schema_version": 2, "games": []}', encoding="utf-8"
+    )
+    month_path(tmp_path, "2026-08.json").write_text("half a fi", encoding="utf-8")
+
+    assert [str(month) for month in store.months_with_games()] == ["2025-12", "2026-11"]

@@ -177,6 +177,25 @@ def test_one_game_comes_with_its_moves(filled, start):
     assert response.json()["opening_id"] == "english"
 
 
+def test_the_start_reads_the_accuracies_of_chess_com_for_the_collected_games(
+    filled, start, substitute
+):
+    accuracies = {"white": 63.44, "black": 86.16}
+    substitute.months["2025-03"] = [
+        old_game(1, time_class="blitz") | {"pgn": "1. c4 e5 *", "accuracies": accuracies}
+    ]
+    client = start()
+
+    def entry() -> dict:
+        return client.get("/api/games").json()["games"][-1]
+
+    wait_for(lambda: entry()["chess_com_accuracy"] is not None)
+
+    assert (entry()["chess_com_accuracy"], entry()["analysis_state"]) == (accuracies, "ready")
+    reviewed = client.get(f"/api/games/{uuids(1)[0]}").json()
+    assert (reviewed["chess_com_accuracy"], reviewed["depth"]) == (accuracies, 16)
+
+
 def test_a_game_outside_the_collection_is_not_found(filled, start):
     assert start().get(f"/api/games/{uuids(9)[0]}").status_code == 404
 
