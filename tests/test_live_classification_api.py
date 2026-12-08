@@ -862,23 +862,25 @@ def test_a_cached_book_move_is_judged_while_another_question_waits(
 
 @pytest.mark.engine
 @pytest.mark.parametrize(
-    ("moves", "category"),
+    ("moves", "category", "live_engine"),
     [
         # 3. Qxf7+ gives the queen for a pawn.
-        ("e2e4,e7e5,d1h5,b8c6,h5f7", "blunder"),
-        # 3. h3 leaves the queen on g5, which the knight can take. Black's lines after
-        # it differ from run to run with several threads, some a pawn down at the cut,
-        # which is less than `material_loss_points`.
-        ("e2e4,e7e5,g1f3,d8g5,h2h3", "miss"),
+        ("e2e4,e7e5,d1h5,b8c6,h5f7", "blunder", {}),
+        # 3. h3 leaves the queen on g5, which the knight can take. With several threads
+        # the engine's line after it differs from run to run, and a rare one is two
+        # pawns down at the cut, which makes the move a blunder. One thread gives the
+        # same line in every run.
+        ("e2e4,e7e5,g1f3,d8g5,h2h3", "miss", {"threads": 1}),
         # 1... c5 with enough games of masters.
-        ("e2e4,c7c5", "book"),
+        ("e2e4,c7c5", "book", {}),
     ],
     ids=["queen given away", "hanging piece left", "theory"],
 )
 def test_the_real_engine_judges_a_move_within_two_seconds(
-    start, masters, config_data, stockfish_path, moves, category
+    start, masters, config_data, stockfish_path, moves, category, live_engine
 ):
     config_data["engine"]["path"] = str(stockfish_path)
+    config_data["engine"]["live"].update(live_engine)
     masters.follow("e4 c5")
     client = start(masters)
     # The user looks at the position before the move, then makes it.
