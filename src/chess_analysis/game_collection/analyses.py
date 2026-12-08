@@ -64,6 +64,12 @@ class GameAnalysis(_Record):
         """
         return self.state == "ready" and self.categories_version < CATEGORIES_VERSION
 
+    def shallower_than(self, depth: int) -> bool:
+        """Whether the engine searched less deeply than `depth`. An analysis that is
+        not ready has no depth.
+        """
+        return self.state == "ready" and self.depth < depth
+
 
 class ErrorCounts(_Record):
     """How many of the user's moves fell into each of the categories of an error."""

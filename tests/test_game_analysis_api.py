@@ -341,7 +341,8 @@ def test_an_analysis_of_earlier_rules_is_replaced_while_the_game_stays_ready(
         "total_positions": None,
     }
     recalculated = get(client, 1)
-    assert (recalculated["analysis_state"], recalculated["depth"]) == ("ready", 12)
+    # Shallower than `games.analysis_depth` too, so it is now as deep as that.
+    assert (recalculated["analysis_state"], recalculated["depth"]) == ("ready", 16)
     assert [move["category"] for move in recalculated["moves"]] == ["excellent", "excellent"]
 
 
