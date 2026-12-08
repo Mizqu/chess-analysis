@@ -98,7 +98,9 @@ chess_com:
   idle_after_minutes: 30
 
 games:
-  # Głębokość analizy każdej pozycji zebranej partii.
+  # Głębokość analizy każdej pozycji zebranej partii. Zwiększenie przeanalizuje ponownie
+  # w tle wszystkie gotowe partie; głębokość 20 kosztuje około pięć razy więcej czasu
+  # na pozycję niż 16.
   analysis_depth: 16
 
 position_search:

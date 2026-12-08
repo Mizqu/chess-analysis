@@ -14,9 +14,11 @@ result does not depend on how many, nor on which search ends first.
 The one-line analyses of the positions can also be made on their own, ahead of the
 analysis of the game, which then finds them in the engine's cache.
 
-An analysis whose categories earlier rules gave is made anew in the same way, as
-deep as it was, but never knows less of the theory than before (position games
-specification 4.9).
+A ready analysis whose categories earlier rules gave (position games
+specification 4.9), or that is shallower than `games.analysis_depth` (game accuracy
+specification 4.3), is made anew in the same way. It is then as deep as configured,
+or as deep as it was where that is more, and never knows less of the theory than
+before.
 """
 
 import concurrent.futures
@@ -153,7 +155,7 @@ def _first_lines(
 
 class GameAnalyser:
     """`depth` is that of the engine's analysis of every position of a game analysed
-    for the first time or again.
+    for the first time or again, and the least of a recalculation.
     """
 
     def __init__(
@@ -172,6 +174,11 @@ class GameAnalyser:
         self._classification = classification
         self._repertoire = repertoire
         self._depth = depth
+
+    @property
+    def depth(self) -> int:
+        """How deep a game is analysed now; a shallower analysis is to be made anew."""
+        return self._depth
 
     @property
     def split_move(self) -> int:
@@ -210,7 +217,8 @@ class GameAnalyser:
                 pass
 
     def recalculate(self, game: Game, abandonment: Abandonment) -> GameAnalysis:
-        """The ready analysis of `game` made anew, as deep as it is.
+        """The ready analysis of `game` made anew, as deep as `depth` or, where it
+        is deeper already, as deep as it is.
 
         Raises `TheoryUnavailable`, before the engine is asked, when the theory of
         some move cannot be told although the analysis has that of every move.
@@ -226,7 +234,7 @@ class GameAnalyser:
             abandonment,
             # The game stays ready, so nobody follows how far this is.
             lambda done, total: None,
-            depth=stored.depth,
+            depth=max(stored.depth, self._depth),
             require_theory=not stored.book_unknown,
         )
 

@@ -217,6 +217,28 @@ def test_a_sacrifice_of_the_engine_s_move_is_brilliant_by_its_second_line(
     assert (before, 16, 2) in engine.analyses
 
 
+@pytest.mark.parametrize(
+    ("stored", "depth"),
+    [
+        pytest.param(11, 16, id="shallower than configured"),
+        pytest.param(16, 16, id="as configured"),
+        # A smaller configured depth takes nothing from an analysis.
+        pytest.param(18, 18, id="deeper than configured"),
+    ],
+)
+def test_a_recalculation_is_as_deep_as_configured_and_never_less_deep_than_before(
+    analyser, engine, stored, depth
+):
+    analysed = analyse(analyser, game()).analysis
+    engine.analyses.clear()
+    ready = game().model_copy(update={"analysis": analysed.model_copy(update={"depth": stored})})
+
+    recalculated = analyser.recalculate(ready, Abandonment())
+
+    assert recalculated.depth == depth
+    assert {asked for _, asked, _ in engine.analyses} == {depth}
+
+
 def test_the_explorer_is_asked_only_between_builds(analyser, engine):
     analyse(analyser, game("1. c4 e5 *", opening_id="english"))
 

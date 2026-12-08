@@ -7,6 +7,11 @@ games are searched, that are not complete (position games specification 4.4). A
 month is complete once it was fetched at least a day after its end. Any month can
 be fetched on request. One check or fetch runs at a time.
 
+Once for each month that has games, also a complete one, the whole month is read for
+the accuracies that chess.com gives (game accuracy specification 4.2, point 5), unless
+a check or fetch has read it whole already. That happens between the checks, one month
+at a time. A month that cannot be read waits for the next run of the application.
+
 A game that the user sends from its page arrives by `add_game`, the way an archive
 game does.
 
@@ -87,7 +92,8 @@ class Synchronization:
     checks and `now` tells the date. `prepare` completes each game before it is
     stored, and `on_new_games` is called after a check or fetch that stored or
     replaced some.
-    `start` begins the periodic checks and `close` ends them.
+    `start` begins the periodic checks, and the reading for the accuracies, and `close`
+    ends them.
     """
 
     def __init__(
@@ -119,6 +125,9 @@ class Synchronization:
         )
         self._state = store.sync_state()
         self._user_verified = False
+        # The months still to read for their accuracies in this run, newest first;
+        # null until they are looked up.
+        self._without_accuracies: list[Month] | None = None
         # Held for a whole check or fetch.
         self._importing = threading.Lock()
         # Guards the schedule and the state, which are read while an import runs.
@@ -212,6 +221,35 @@ class Synchronization:
         self._announce(imported.added, replaced)
         return imported
 
+    def backfill_next_month(self) -> float | None:
+        """Read one month that has games and has not been read for their accuracies.
+
+        Returns the seconds after which to call again for the next month, which is the
+        pause after a 429, or None when no month is left to read in this run. Nothing is
+        sent during that pause. The status of the checks stays as it is.
+        """
+        with self._importing:
+            pending = self._months_without_accuracies()
+            if not pending:
+                return None
+            if (pause := self._client.pause_seconds()) > 0:
+                return pause
+            # Taken off first: whatever happens, this run asks for the month once.
+            month = pending.pop(0)
+            added = replaced = 0
+            try:
+                imported, replaced = self._import(month, only_changes=False)
+            except (ChessComError, DataFileError) as error:
+                self._note_failure(month, error)
+                if isinstance(error, ChessComUnknownUser):
+                    # chess.com would not give a further month either.
+                    pending.clear()
+            else:
+                added = imported.added
+                self._save_state()
+        self._announce(added, replaced)
+        return self._client.pause_seconds() if pending else None
+
     def add_game(
         self, game: Game, *, before_announcing: Callable[[Game], None] = lambda game: None
     ) -> bool:
@@ -231,21 +269,50 @@ class Synchronization:
         self._announce(len(stored.added), len(stored.replaced))
         return bool(stored.added)
 
+    def _months_without_accuracies(self) -> list[Month]:
+        """What is left of the months to read in this run; looked up on the first use."""
+        if self._without_accuracies is None:
+            stored = self._store.months_with_games()
+            with self._guard:
+                records = self._state.months
+            self._without_accuracies = [
+                month
+                for month in reversed(stored)
+                if (record := records.get(str(month))) is None or not record.accuracies_read
+            ]
+        return self._without_accuracies
+
     def _keep_checking(self) -> None:
+        # What `backfill_next_month` returned last; null once no month is left to read.
+        backfill_in: float | None = 0
         while not self._stopping.is_set():
-            if (wait := self.seconds_until_due()) > 0:
+            if self.seconds_until_due() <= 0:
+                self._guarded(self.check)
+                continue
+            # One month between two looks at the schedule: no check waits for the rest.
+            if backfill_in is not None:
+                # After a failure that nothing expected, the months wait for the next
+                # run, so that a lasting one does not spin.
+                backfill_in = self._guarded(self.backfill_next_month)
+            wait = self.seconds_until_due()
+            if backfill_in is not None:
+                wait = min(wait, backfill_in)
+            if wait > 0:
                 self._wake.wait(wait)
                 self._wake.clear()
-                continue
-            try:
-                self.check()
-            except Exception as error:
-                # Without the message, which could repeat what chess.com sent.
-                _log.error(
-                    "Synchronizacja partii nie powiodła się (%s)\n%s",
-                    type(error).__name__,
-                    "".join(traceback.format_tb(error.__traceback__)),
-                )
+
+    def _guarded[Result](self, work: Callable[[], Result]) -> Result | None:
+        """Do `work`; a failure is logged, gives None and leaves the checks going."""
+        try:
+            return work()
+        except Exception as error:
+            # Without the message, which could repeat what chess.com sent.
+            _log.error(
+                "Synchronizacja partii nie powiodła się (%s)\n%s",
+                type(error).__name__,
+                "".join(traceback.format_tb(error.__traceback__)),
+            )
+            return None
 
     def _check_months(self) -> tuple[int, int]:
         """Import what is new in the months to check.
@@ -319,9 +386,9 @@ class Synchronization:
                 f"Pominięte partie o nieoczekiwanym kształcie w miesiącu {month}: "
                 f"{selected.unreadable}."
             )
-        # After the games: an ETag is kept, and a month completed, only for games that
-        # are stored.
-        self._remember(month, archive.etag, problem, fetched_at=asked_at)
+        # After the games: an ETag is kept, and a month completed or counted as read for
+        # its accuracies, only for games that are stored.
+        self._remember(month, archive.etag, problem, fetched_at=asked_at, whole=True)
         self._publish_stored(stored)
         return (
             MonthImport(month=str(month), added=len(stored.added), problem=problem),
@@ -333,9 +400,10 @@ class Synchronization:
             self._feed.publish("game_added", game.summary().model_dump(mode="json"))
         for game in stored.replaced:
             # What the list and the review of the game show: its state of analysis.
-            progress = AnalysisProgress(
-                **game.summary().model_dump(include={"uuid", "analysis_state", "error_counts"})
-            )
+            fields = {
+                "uuid", "analysis_state", "error_counts", "accuracy", "chess_com_accuracy"
+            }
+            progress = AnalysisProgress(**game.summary().model_dump(include=fields))
             self._feed.publish("analysis_progress", progress.model_dump(mode="json"))
 
     def _note_failure(self, month: Month, error: Exception) -> str:
@@ -360,11 +428,13 @@ class Synchronization:
         problem: str | None,
         *,
         fetched_at: datetime | None = None,
+        whole: bool = False,
     ) -> None:
         """Record what asking for the month brought.
 
         `fetched_at` is when the request for it went out, if it was answered with the
-        month; without it the month is no nearer to being complete.
+        month; without it the month is no nearer to being complete. `whole` says that
+        the answer had the games, not only that they are unchanged.
         """
         checked_at = self._now()
         completes = fetched_at is not None and month < Month.of(fetched_at - _SETTLING_TIME)
@@ -375,6 +445,7 @@ class Synchronization:
                 checked_at=checked_at,
                 problem=problem,
                 completed=completes or (known is not None and known.completed),
+                accuracies_read=whole or (known is not None and known.accuracies_read),
             )
             months = {**self._state.months, str(month): record}
             self._state = self._state.model_copy(update={"months": months})
@@ -398,6 +469,11 @@ class Synchronization:
             if new_games_arrived:
                 self._schedule.new_games_arrived()
             self._state = self._state.model_copy(update={"last": last})
+        self._save_state()
+
+    def _save_state(self) -> None:
+        """Store the state, during a check, fetch or reading for accuracies."""
+        with self._guard:
             state = self._state
         try:
             self._store.save_sync_state(state)

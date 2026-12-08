@@ -173,6 +173,33 @@
     margin: 0.15rem 0;
 }
 
+/* The accuracy of both players: under its label a line for each, the number on the right. */
+.review-accuracy {
+    margin: 0.5rem 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.review-accuracy dt {
+    margin-top: 0.3rem;
+    font-weight: 600;
+}
+
+.review-accuracy dd {
+    display: flex;
+    align-items: baseline;
+    margin: 0.15rem 0;
+}
+
+.review-accuracy .side-mark {
+    flex: none;
+}
+
+.review-accuracy .value {
+    margin-left: auto;
+    padding-left: 0.5rem;
+    white-space: nowrap;
+}
+
 [data-record] > h2 {
     margin: 0;
     padding: 10px 14px 8px;

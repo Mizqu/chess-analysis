@@ -1,18 +1,20 @@
 """Analyse the collected games in the background, one after another (specification 4.9).
 
-The games without a stored analysis and those whose analysis earlier rules made
-are the queue, newest first; a game that the user asked to analyse again goes
-before them. A game that arrives gets its opening at once. One that is too short
-to analyse is stored as skipped.
+The queue has three groups, each newest first (game accuracy specification 4.3):
+the games without a stored analysis, then those whose analysis earlier rules made,
+then those whose analysis is shallower than `games.analysis_depth`. A game that the
+user asked to analyse again, or sent from its page, goes before them all. A game
+that arrives gets its opening at once. One that is too short to analyse is stored
+as skipped.
 
 An analysis that fails is stored as failed and tried again after a restart. One
 whose result cannot be stored counts as failed until then. Stopping the queue
 leaves the game in analysis as it was.
 
-A game of earlier rules is recalculated (position games specification 4.9): it
-stays ready with its old analysis until the new one is stored. A recalculation
-that fails, or whose result cannot be stored, leaves the old analysis and is
-tried again after a restart.
+A game of the last two groups is recalculated (position games specification 4.9):
+it stays ready with its old analysis until the new one is stored. One that is in
+both is recalculated once. A recalculation that fails, or whose result cannot be
+stored, leaves the old analysis and is tried again after a restart.
 
 An analysed game whose variant the explorer could not name has it looked for once
 after the next start, while the queue is empty.
@@ -313,13 +315,16 @@ class AnalysisQueue:
         self._requested = [uuid for uuid in self._requested if uuid in waiting]
         if self._requested:
             return waiting[self._requested[0]]
-        return next(iter(waiting.values()), None)
+        # The first of the earliest group, so its newest.
+        return min(waiting.values(), key=_group, default=None)
 
     def _waits(self, game: Game) -> bool:
         """Whether `game` is in the queue, to be analysed or recalculated."""
-        if game.analysis is None:
+        analysis = game.analysis
+        if analysis is None:
             return game.uuid not in self._unsaved
-        return game.analysis.of_earlier_rules and game.uuid not in self._kept
+        outdated = analysis.of_earlier_rules or analysis.shallower_than(self._analyser.depth)
+        return outdated and game.uuid not in self._kept
 
     def _running_on(self, uuid: str) -> _Running | None:
         """What the queue works on, when that is the game `uuid`. Take the lock first."""
@@ -327,7 +332,7 @@ class AnalysisQueue:
         return running if running is not None and running.uuid == uuid else None
 
     def _recalculate(self, game: Game, abandonment: Abandonment) -> None:
-        """Replace the analysis of `game` with one by the rules as they are now."""
+        """Replace the analysis of `game` with one by the rules and depth of now."""
         try:
             analysis = self._analyser.recalculate(game, abandonment)
             with self._lock:
@@ -417,10 +422,18 @@ class AnalysisQueue:
         return game.summary().model_copy(update={"analysis_state": "running"})
 
     def _publish(self, entry: ListedGame, **progress: int) -> None:
-        event = AnalysisProgress(
-            **entry.model_dump(include={"uuid", "analysis_state", "error_counts"}), **progress
-        )
+        fields = {
+            "uuid", "analysis_state", "error_counts", "accuracy", "chess_com_accuracy"
+        }
+        event = AnalysisProgress(**entry.model_dump(include=fields), **progress)
         self._feed.publish("analysis_progress", event.model_dump(mode="json"))
+
+
+def _group(game: Game) -> int:
+    """The place of a waiting game's group in the queue: the lower, the sooner."""
+    if game.analysis is None:
+        return 0
+    return 1 if game.analysis.of_earlier_rules else 2
 
 
 def _without_result(game: Game) -> Game:

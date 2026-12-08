@@ -8,10 +8,10 @@ import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
 import {createChatPanel} from "./chat_panel.js"
 import {
-    INITIAL_FEN, formatLine, formatLocalDate, numberedMove, positionKey,
+    INITIAL_FEN, formatAccuracy, formatLine, formatLocalDate, numberedMove, positionKey,
 } from "./formatting.js"
 import {followGames} from "./game_events.js"
-import {RESULTS, formatEnd, formatTempo} from "./game_list.js"
+import {RESULTS, formatEnd, formatTempo, withProgress} from "./game_list.js"
 import {categoryLegend, createGameCategories} from "./move_categories.js"
 import {createGameMoveList} from "./move_list.js"
 import * as navigation from "./navigation.js"
@@ -82,9 +82,8 @@ export function createGameReview(
     let wantedPly = null
     // Why the latest load of the game failed.
     let failure = null
-    // The request for the game that runs, the latest state of its analysis that an
-    // event has told since that request was made, and whether one has told since then
-    // that an analysis ended.
+    // The request for the game that runs, the latest event about the game since that
+    // request was made, and whether one has told since then that an analysis ended.
     let request = null
     let toldSince = null
     let endedSince = false
@@ -300,14 +299,15 @@ export function createGameReview(
         render()
         // The answer may be older than what an event has told meanwhile.
         if (game !== null && toldSince !== null
-            && (endedSince || toldSince !== game.analysis_state)) {
+            && (endedSince || withProgress(game, toldSince) !== game)) {
             load()
         }
     }
 
     // An event tells how far an analysis is. What it found comes with the game, which
-    // is loaded again when the state of the analysis changes, and when an analysis
-    // ends: a recalculation replaces that of a game that stays ready.
+    // is loaded again when the event says what the shown game does not, such as another
+    // state of the analysis or a new chess.com accuracy, and when an analysis ends: a
+    // recalculation replaces that of a game that stays ready.
     function showProgress(event) {
         if (event.uuid !== uuid) {
             return
@@ -315,9 +315,9 @@ export function createGameReview(
         progress = event.analysis_state === "running" ? event : null
         const ended = event.analysis_state === "ready"
         if (request !== null) {
-            toldSince = event.analysis_state
+            toldSince = event
             endedSince ||= ended
-        } else if (ended || event.analysis_state !== game?.analysis_state) {
+        } else if (ended || game === null || withProgress(game, event) !== game) {
             load()
             return
         }
@@ -478,6 +478,7 @@ function describeGame(game, opening) {
         player("black"),
         element("p", "", element("span", `badge ${badge}`, result), ` ${formatEnd(game)}`),
         element("p", "muted", `${formatTempo(game)} · ${opening}`),
+        ...describeAccuracy(game),
     ]
     // An address of the web only: it comes from outside the application.
     if (game.url.startsWith("https://")) {
@@ -488,6 +489,23 @@ function describeGame(game, opening) {
         parts.push(element("p", "", link))
     }
     return parts
+}
+
+// The accuracy of both players: the application's, which a game has once its analysis
+// is ready, and under it the one that chess.com gives. Nothing without either.
+function describeAccuracy(game) {
+    const given = [["Dokładność", game.accuracy], ["chess.com", game.chess_com_accuracy]]
+        .filter(([, accuracy]) => accuracy)
+    if (given.length === 0) {
+        return []
+    }
+    return [element("dl", "review-accuracy", ...given.flatMap(([label, accuracy]) => [
+        element("dt", "muted", label),
+        ...["white", "black"].map((color) => element("dd", "",
+            element("span", `side-mark ${color}`),
+            element("span", "", game[color].username), " ",
+            element("span", "value", formatAccuracy(accuracy[color])))),
+    ]))]
 }
 
 // `progress` is the latest event about a running analysis, or null.

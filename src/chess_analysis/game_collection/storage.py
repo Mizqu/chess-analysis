@@ -60,6 +60,9 @@ class MonthRecord(BaseModel):
     # The month was fetched late enough after its end to lack no game. Absent from
     # a file of version 1, so none of its months is complete.
     completed: bool = False
+    # The whole content of the month has been taken in with the accuracies of its
+    # games. False where the field is absent, as in a state from before it.
+    accuracies_read: bool = False
 
 
 class LastCheck(BaseModel):
@@ -144,6 +147,10 @@ class GameStore:
         if since is not None:
             found = [game for game in found if game.end_time >= since.timestamp()]
         return sorted(found, key=lambda game: game.end_time, reverse=True)
+
+    def months_with_games(self) -> list[Month]:
+        """The months in which a stored game ended, oldest first."""
+        return sorted({_month_of(game) for game in self.games()})
 
     def game(self, uuid: str) -> Game | None:
         return next((game for game in self.games() if game.uuid == uuid), None)
@@ -318,8 +325,7 @@ class GameStore:
         return sorted(self._directory.glob(_MONTH_FILES))
 
     def _file_of(self, game: Game) -> Path:
-        month = Month.of(datetime.fromtimestamp(game.end_time, UTC))
-        return self._directory / f"{month}.json"
+        return self._directory / f"{_month_of(game)}.json"
 
     def _month(self, path: Path) -> DataDocument[_MonthFile]:
         """The document of a month file, opened when first used. Raises `DataFileError`."""
@@ -334,6 +340,10 @@ class GameStore:
                 )
                 self._months[path] = document
         return document
+
+
+def _month_of(game: Game) -> Month:
+    return Month.of(datetime.fromtimestamp(game.end_time, UTC))
 
 
 def _file_state(path: Path) -> _FileState | None:

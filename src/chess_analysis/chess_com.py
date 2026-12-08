@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from chess_analysis.config import ChessComConfig
 
@@ -27,6 +27,7 @@ _TIMEOUT_SECONDS = 30
 _RATE_LIMIT_PAUSE_SECONDS = 60
 
 _Text = Annotated[str, Field(min_length=1)]
+_Percentage = Annotated[float, Field(ge=0, le=100)]
 
 
 class ChessComError(Exception):
@@ -105,6 +106,13 @@ class ArchivePlayer(_Record):
     result: _Text
 
 
+class Accuracies(_Record):
+    """How accurately each player moved, from 0 to 100, as chess.com computes it."""
+
+    white: _Percentage
+    black: _Percentage
+
+
 class ArchiveGame(_Record):
     """The part of a game in an archive that is used."""
 
@@ -121,6 +129,17 @@ class ArchiveGame(_Record):
     white: ArchivePlayer
     black: ArchivePlayer
     pgn: _Text
+    # Only of a game that chess.com has reviewed.
+    accuracies: Accuracies | None = None
+
+    @field_validator("accuracies", mode="wrap")
+    @classmethod
+    def _no_accuracies_of_another_shape(cls, value, validate) -> Accuracies | None:
+        """The game is worth more than its accuracies: they never make it unreadable."""
+        try:
+            return validate(value)
+        except ValidationError:
+            return None
 
 
 @dataclass(frozen=True)
@@ -156,6 +175,10 @@ class ChessCom:
 
     def close(self) -> None:
         self._http.close()
+
+    def pause_seconds(self) -> float:
+        """How long nothing is sent because of an earlier status 429; 0 when not paused."""
+        return max(0.0, self._paused_until - self._clock())
 
     def verify_player(self) -> None:
         """Raise `ChessComUnknownUser` unless chess.com has the player, or `ChessComError`."""

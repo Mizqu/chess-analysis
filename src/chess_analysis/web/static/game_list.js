@@ -1,6 +1,7 @@
-// The table of games: one row for each, with the state of its analysis and what
-// the user missed and got wrong in it.
+// The table of games: one row for each, with the state of its analysis, what the
+// user missed and got wrong in it and how accurately the user played.
 
+import {formatAccuracy} from "./formatting.js"
 import {element} from "./rendering.js"
 
 const MOMENT = new Intl.DateTimeFormat("pl-PL", {dateStyle: "medium", timeStyle: "short"})
@@ -53,18 +54,34 @@ export function formatTempo(game) {
 // What the application says about the analysis of a game, in an entry of the list
 // and in an event about its progress. A game that it has said nothing about waits
 // for its analysis.
-function analysisOf({analysis_state: state = "queued", error_counts: counts = null}) {
-    return {state, counts}
+function analysisOf({
+    analysis_state: state = "queued", error_counts: counts = null, accuracy = null,
+}) {
+    return {state, counts, accuracy}
 }
 
-// `game` with the analysis that `progress` tells of; `game` itself when it says
-// the same already.
+// `game` with what `progress` tells of it: its analysis and its chess.com accuracy;
+// `game` itself when it says the same already.
 export function withProgress(game, progress) {
-    if (JSON.stringify(analysisOf(game)) === JSON.stringify(analysisOf(progress))) {
+    // An event of a running analysis gives the chess.com accuracy that the game had
+    // when the analysis began; the archive may have brought another one since.
+    const {chess_com_accuracy} = progress.analysis_state === "running" ? game : progress
+    const told = (source, chessCom) => JSON.stringify([analysisOf(source), chessCom])
+    if (told(game, game.chess_com_accuracy) === told(progress, chess_com_accuracy)) {
         return game
     }
-    const {analysis_state, error_counts} = progress
-    return {...game, analysis_state, error_counts}
+    const {analysis_state, error_counts, accuracy} = progress
+    return {...game, analysis_state, error_counts, accuracy, chess_com_accuracy}
+}
+
+// The user's accuracy in a game, and under it the one that chess.com gives, if any.
+function accuracyCell(game, accuracy) {
+    const cell = element("td", "number", formatAccuracy(accuracy?.[game.color]))
+    if (game.chess_com_accuracy) {
+        cell.append(element("div", "muted",
+            `chess.com ${formatAccuracy(game.chess_com_accuracy[game.color])}`))
+    }
+    return cell
 }
 
 // `openingName` is null for a game of no configured opening.
@@ -78,7 +95,7 @@ function gameRow(game, openingName) {
         element("span", "muted", `(${opponent.rating})`))
     name.scope = "row"
     const [result, badge] = RESULTS[game.result]
-    const {state, counts} = analysisOf(game)
+    const {state, counts, accuracy} = analysisOf(game)
     const cells = COUNTED.map((category) => {
         // There are counts once the analysis is ready.
         const count = counts?.[category]
@@ -94,6 +111,7 @@ function gameRow(game, openingName) {
         element("td", openingName === null ? "muted" : "",
             openingName ?? "poza repertuarem"),
         ...cells,
+        accuracyCell(game, accuracy),
         element("td", state === "failed" ? "error" : "", ANALYSIS_STATES[state] ?? "–"),
     )
 }
