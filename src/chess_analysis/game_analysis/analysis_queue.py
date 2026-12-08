@@ -422,9 +422,8 @@ class AnalysisQueue:
         return game.summary().model_copy(update={"analysis_state": "running"})
 
     def _publish(self, entry: ListedGame, **progress: int) -> None:
-        event = AnalysisProgress(
-            **entry.model_dump(include={"uuid", "analysis_state", "error_counts"}), **progress
-        )
+        fields = {"uuid", "analysis_state", "error_counts", "accuracy"}
+        event = AnalysisProgress(**entry.model_dump(include=fields), **progress)
         self._feed.publish("analysis_progress", event.model_dump(mode="json"))
 
 

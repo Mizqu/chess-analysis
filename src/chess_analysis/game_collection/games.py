@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from chess_analysis.chess_com import ArchiveGame
 from chess_analysis.data_documents import describe_problem
+from chess_analysis.game_accuracy import GameAccuracy, game_accuracy
 from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts, GameAnalysis
 from chess_analysis.move_classification import Category
 
@@ -64,6 +65,8 @@ class ListedGame(GameSummary):
     analysis_state: AnalysisState
     # Of the user's own moves; null unless the analysis is ready.
     error_counts: ErrorCounts | None
+    # Of both sides; null unless the analysis is ready.
+    accuracy: GameAccuracy | None
 
 
 class Game(GameSummary):
@@ -81,6 +84,7 @@ class Game(GameSummary):
             **self.model_dump(include=set(GameSummary.model_fields)),
             analysis_state="queued" if self.analysis is None else self.analysis.state,
             error_counts=self._error_counts(),
+            accuracy=self._accuracy(),
         )
 
     def _error_counts(self) -> ErrorCounts | None:
@@ -94,6 +98,18 @@ class Game(GameSummary):
             mistake=made[Category.MISTAKE],
             blunder=made[Category.BLUNDER],
         )
+
+    def _accuracy(self) -> GameAccuracy | None:
+        if self.analysis is None or self.analysis.state != "ready":
+            return None
+        return game_accuracy(self.analysis.positions, self._final_board)
+
+    def _final_board(self) -> chess.Board:
+        """The board after the last move of the analysis."""
+        board = chess.Board()
+        for move in self.analysis.moves:
+            board.push(chess.Move.from_uci(move.uci))
+        return board
 
 
 @dataclass(frozen=True)

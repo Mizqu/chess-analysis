@@ -333,9 +333,8 @@ class Synchronization:
             self._feed.publish("game_added", game.summary().model_dump(mode="json"))
         for game in stored.replaced:
             # What the list and the review of the game show: its state of analysis.
-            progress = AnalysisProgress(
-                **game.summary().model_dump(include={"uuid", "analysis_state", "error_counts"})
-            )
+            fields = {"uuid", "analysis_state", "error_counts", "accuracy"}
+            progress = AnalysisProgress(**game.summary().model_dump(include=fields))
             self._feed.publish("analysis_progress", progress.model_dump(mode="json"))
 
     def _note_failure(self, month: Month, error: Exception) -> str:
