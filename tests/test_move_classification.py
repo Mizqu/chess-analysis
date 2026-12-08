@@ -416,6 +416,16 @@ def test_a_pawn_down_inside_the_engine_s_line_leaves_a_missed_queen_a_miss(categ
     assert category(QUEEN_MISSED_WITH_A_PAWN_DOWN, material_loss_points=1) == Category.BLUNDER
 
 
+def test_two_pawns_down_inside_the_engine_s_line_make_a_missed_queen_a_blunder(category):
+    # Another line the real engine returns here, rarely: Black takes the g-pawn with
+    # 4...Qxg2 and the h-pawn with 5...Qxh3, the sixth ply of the line.
+    case = replace(QUEEN_MISSED_WITH_A_PAWN_DOWN, reply="g5g6 f1e2 g6g2 h1g1 g2h3 b1c3")
+
+    assert category(case) == Category.BLUNDER
+    # Exactly two points are lost.
+    assert category(case, material_loss_points=3) == Category.MISS
+
+
 def test_miss_needs_a_gain_of_the_configured_size(category):
     assert category(KNIGHT_MISSED) == Category.MISS
     assert category(KNIGHT_MISSED, miss_material_gain=4) == Category.MISTAKE
