@@ -9,7 +9,7 @@ While the app is running, it analyses in the background the collected games with
 
 ## Analysis state
 
-In the list, a game has `analysis_state` (`queued`, `running`, `ready`, `failed`, `skipped`) and `error_counts`: the numbers of the user's misses (`miss`), mistakes (`mistake`) and blunders (`blunder`), empty outside the `ready` state. It also has [`accuracy`](#accuracy). The `analysis_progress` event has `uuid`, `analysis_state`, `error_counts`, `accuracy` and, in the `running` state, `analysed_positions` and `total_positions`.
+In the list, a game has `analysis_state` (`queued`, `running`, `ready`, `failed`, `skipped`) and `error_counts`: the numbers of the user's misses (`miss`), mistakes (`mistake`) and blunders (`blunder`), empty outside the `ready` state. It also has [`accuracy`](#accuracy), and `chess_com_accuracy`, the [accuracy that chess.com gives](game-collection.md#synchronization), whatever the state. The `analysis_progress` event has `uuid`, `analysis_state`, `error_counts`, `accuracy`, `chess_com_accuracy` and, in the `running` state, `analysed_positions` and `total_positions`.
 
 ## Accuracy
 

@@ -10,6 +10,7 @@ from chess_com_substitute import USERNAME, archive_game
 from engine_substitute import processes  # noqa: F401  (the fixture)
 from served_app import wait_for
 
+from chess_analysis.chess_com import Accuracies
 from chess_analysis.config import load_config
 from chess_analysis.engine import Engine
 from chess_analysis.game_analysis.analyser import GameAnalyser
@@ -247,6 +248,21 @@ def test_the_state_and_the_progress_of_the_game_in_analysis_are_published(applic
         "mistake": 0,
         "blunder": 0,
     }
+
+
+def test_every_progress_of_a_game_carries_the_accuracy_of_chess_com(application):
+    accuracies = {"white": 63.44, "black": 86.16}
+    reviewed = collected(1).model_copy(update={"chess_com_accuracy": Accuracies(**accuracies)})
+    application.add(reviewed)
+    application.queue.start()
+
+    application.answer(POSITIONS)
+    wait_for(lambda: "ready" in [event["analysis_state"] for event in application.progress()])
+
+    assert [event["chess_com_accuracy"] for event in application.progress()] == [
+        accuracies
+    ] * len(application.progress())
+    assert application.progress()[0]["analysis_state"] == "running"
 
 
 def test_the_result_is_stored_with_the_game(application, run):
@@ -894,6 +910,7 @@ def test_the_end_of_a_recalculation_is_published_with_the_new_counts(application
             "analysis_state": "ready",
             "error_counts": NO_ERRORS,
             "accuracy": {"white": 100, "black": 100},
+            "chess_com_accuracy": None,
             "analysed_positions": None,
             "total_positions": None,
         }

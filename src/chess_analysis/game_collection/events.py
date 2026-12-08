@@ -5,6 +5,7 @@ import threading
 
 from pydantic import BaseModel
 
+from chess_analysis.chess_com import Accuracies
 from chess_analysis.game_accuracy import GameAccuracy
 from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts
 
@@ -18,6 +19,8 @@ class AnalysisProgress(BaseModel):
     error_counts: ErrorCounts | None
     # Of both sides; null unless the state is "ready".
     accuracy: GameAccuracy | None
+    # As in the entry of the list, whatever the state.
+    chess_com_accuracy: Accuracies | None
     # Null unless the state is "running".
     analysed_positions: int | None = None
     total_positions: int | None = None

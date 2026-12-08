@@ -151,6 +151,7 @@ def test_a_new_game_is_analysed_and_followed_on_the_stream(start, substitute, en
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
         "accuracy": {"white": 100, "black": 100},
+        "chess_com_accuracy": None,
         "analysed_positions": None,
         "total_positions": None,
     }
@@ -398,6 +399,7 @@ def test_an_analysis_of_earlier_rules_is_replaced_while_the_game_stays_ready(
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
         "accuracy": {"white": 100, "black": 100},
+        "chess_com_accuracy": None,
         "analysed_positions": None,
         "total_positions": None,
     }

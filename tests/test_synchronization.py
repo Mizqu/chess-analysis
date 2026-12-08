@@ -2,6 +2,7 @@
 of the range of the position search (position games specification 4.4).
 """
 
+import hashlib
 import json
 import logging
 import threading
@@ -997,6 +998,7 @@ def test_a_game_that_the_archive_changes_is_replaced_and_not_counted_as_new(
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
         # An analysis without moves: neither side made one.
         "accuracy": {"white": None, "black": None},
+        "chess_com_accuracy": None,
         "analysed_positions": None,
         "total_positions": None,
     }
@@ -1155,3 +1157,262 @@ def test_a_failed_store_of_a_sent_game_raises_and_announces_nothing(sending, mon
 
     assert sending.events.take() == []
     assert sending.woken == []
+
+
+# The accuracies of chess.com for the months that were collected without them
+# (game accuracy specification 4.2, point 5, and 6).
+
+ACCURACIES = {"white": 63.44, "black": 86.16}
+# The months of `collected_without_accuracies`, newest first.
+WITH_GAMES = ["2026-11", "2026-10", "2026-08"]
+
+
+def collected_without_accuracies(substitute, tmp_path) -> None:
+    """Games of three months, stored as before the accuracies were read, with the state of
+    their synchronisation: the ended months complete. The archives now give accuracies.
+    """
+    entries = [game_at(1), in_month(2, 10), in_month(3, 8)]
+    GameStore(tmp_path).add(select_games(entries, USERNAME).games)
+    record = {"etag": 'W/"old"', "checked_at": "2026-11-10T08:00:00Z", "problem": None}
+    state = {
+        "schema_version": 2,
+        "months": {month: record | {"completed": month != "2026-11"} for month in WITH_GAMES},
+        "last": None,
+    }
+    (tmp_path / "games" / "sync.json").write_text(json.dumps(state), encoding="utf-8")
+    for month, entry in zip(WITH_GAMES, entries, strict=True):
+        substitute.months[month] = [entry | {"accuracies": ACCURACIES}]
+
+
+def asked_by_a_backfill(collection, substitute) -> list[str]:
+    """The months asked for until no month is left to read in this run, without a pause."""
+    before = len(substitute.asked_months())
+    while (wait := collection.sync.backfill_next_month()) is not None:
+        assert wait == 0
+    return substitute.asked_months()[before:]
+
+
+def accuracies_by_month(collection) -> dict[str, dict | None]:
+    return {
+        f"{datetime.fromtimestamp(game.end_time, UTC):%Y-%m}": game.summary().model_dump()[
+            "chess_com_accuracy"
+        ]
+        for game in collection.store.games()
+    }
+
+
+def test_the_first_start_reads_every_month_that_has_games_also_an_ended_one(
+    run, substitute, tmp_path
+):
+    collected_without_accuracies(substitute, tmp_path)
+    collection = run()
+    for game in collection.store.games():
+        ready = GameAnalysis(state="ready", depth=16)
+        collection.store.change(game, lambda stored: stored.model_copy(update={"analysis": ready}))
+
+    assert asked_by_a_backfill(collection, substitute) == WITH_GAMES
+
+    assert accuracies_by_month(collection) == dict.fromkeys(WITH_GAMES, ACCURACIES)
+    assert [game.analysis.depth for game in collection.store.games()] == [16, 16, 16]
+    # Not by their ETags, which would bring no games.
+    assert not any("If-None-Match" in request.headers for request in substitute.requests)
+    events = collection.events.take()
+    assert [(name, data["chess_com_accuracy"]) for name, data in events] == [
+        ("analysis_progress", ACCURACIES)
+    ] * 3
+
+
+def test_a_later_start_reads_no_month_again(run, substitute, tmp_path):
+    collected_without_accuracies(substitute, tmp_path)
+    asked_by_a_backfill(run(), substitute)
+    sent = len(substitute.requests)
+
+    restarted = run()
+
+    assert restarted.sync.backfill_next_month() is None
+    assert len(substitute.requests) == sent
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.ConnectError("no network"),
+        httpx.Response(500),
+        httpx.Response(200, json={"games": None}),
+    ],
+    ids=["offline", "status 500", "unexpected shape"],
+)
+def test_a_month_that_is_not_given_is_read_after_the_next_start_alone(
+    reply, run, substitute, tmp_path, caplog
+):
+    collected_without_accuracies(substitute, tmp_path)
+    substitute.month_replies["2026-10"] = reply
+    collection = run()
+
+    assert asked_by_a_backfill(collection, substitute) == WITH_GAMES
+
+    assert accuracies_by_month(collection) == {
+        "2026-11": ACCURACIES,
+        "2026-10": None,
+        "2026-08": ACCURACIES,
+    }
+    assert "2026-10" in caplog.text
+    for name in ("test-player", "opponent-"):
+        assert name not in caplog.text.lower()
+    # The status is of the checks and of the fetches that the user asks for.
+    assert collection.sync.status().checked_at is None
+    del substitute.month_replies["2026-10"]
+
+    restarted = run()
+
+    assert asked_by_a_backfill(restarted, substitute) == ["2026-10"]
+    assert accuracies_by_month(restarted) == dict.fromkeys(WITH_GAMES, ACCURACIES)
+
+
+def test_a_month_whose_games_cannot_be_stored_is_read_again(
+    run, substitute, tmp_path, monkeypatch
+):
+    collected_without_accuracies(substitute, tmp_path)
+    collection = run()
+
+    def refuse(games):
+        raise DataFileError("not stored")
+
+    monkeypatch.setattr(collection.store, "add", refuse)
+    assert asked_by_a_backfill(collection, substitute) == WITH_GAMES
+
+    assert asked_by_a_backfill(run(), substitute) == WITH_GAMES
+
+
+def test_a_month_that_a_check_read_whole_is_not_read_again(run, substitute, tmp_path):
+    substitute.months["2026-11"] = [game_at(1)]
+    collection = run()
+    collection.sync.check()
+
+    assert asked_by_a_backfill(collection, substitute) == []
+    assert asked_by_a_backfill(run(), substitute) == []
+
+
+def test_a_month_that_a_check_found_unchanged_is_still_read(run, substitute, tmp_path):
+    collected_without_accuracies(substitute, tmp_path)
+    content = json.dumps({"games": substitute.months["2026-11"]}).encode()
+    path = tmp_path / "games" / "sync.json"
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state["months"]["2026-11"]["etag"] = f'W/"{hashlib.md5(content).hexdigest()}"'
+    path.write_text(json.dumps(state), encoding="utf-8")
+    collection = run()
+    collection.sync.check()
+    assert accuracies_by_month(collection)["2026-11"] is None
+
+    assert asked_by_a_backfill(collection, substitute) == WITH_GAMES
+
+
+def test_after_a_429_nothing_is_read_for_a_minute_and_that_month_waits_for_a_start(
+    run, substitute, passing, tmp_path
+):
+    collected_without_accuracies(substitute, tmp_path)
+    substitute.month_replies["2026-10"] = httpx.Response(429)
+    collection = run()
+    assert collection.sync.backfill_next_month() == 0
+    assert collection.sync.backfill_next_month() == 60
+    sent = len(substitute.requests)
+    # The checks keep the same pause.
+    assert collection.sync.seconds_until_due() == 60
+
+    passing.pass_(45)
+    assert collection.sync.backfill_next_month() == 15
+    assert len(substitute.requests) == sent
+
+    passing.pass_(15)
+    del substitute.month_replies["2026-10"]
+    assert asked_by_a_backfill(collection, substitute) == ["2026-08"]
+
+    assert asked_by_a_backfill(run(), substitute) == ["2026-10"]
+
+
+def test_a_pause_that_a_check_ran_into_loses_no_month(run, substitute, passing, tmp_path):
+    collected_without_accuracies(substitute, tmp_path)
+    collection = run()
+    substitute.replies.append(httpx.Response(429))
+    collection.sync.check()
+    sent = len(substitute.requests)
+
+    assert collection.sync.backfill_next_month() == 60
+
+    assert len(substitute.requests) == sent
+    passing.pass_(60)
+    assert asked_by_a_backfill(collection, substitute) == WITH_GAMES
+
+
+def test_an_unknown_user_ends_the_reading_until_the_next_start(run, substitute, tmp_path, caplog):
+    collected_without_accuracies(substitute, tmp_path)
+    substitute.known_user = False
+
+    assert run().sync.backfill_next_month() is None
+
+    assert len(substitute.requests) == 1
+    assert "test-player" not in caplog.text.lower()
+    substitute.known_user = True
+    assert asked_by_a_backfill(run(), substitute) == WITH_GAMES
+
+
+def test_a_running_synchronisation_reads_the_months_after_its_first_check(
+    run, substitute, tmp_path
+):
+    collected_without_accuracies(substitute, tmp_path)
+    collection = run()
+
+    collection.sync.start()
+    wait_for(lambda: None not in accuracies_by_month(collection).values())
+    collection.sync.close()
+
+    # The check, which finds the current month changed, has read it for the backfill too.
+    assert substitute.asked_months() == WITH_GAMES
+
+
+def test_a_check_that_falls_due_does_not_wait_for_the_other_months(
+    config_data, substitute, passing, tmp_path
+):
+    collected_without_accuracies(substitute, tmp_path)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/2026/10"):
+            collection.sync.request_check()
+        return substitute(request)
+
+    collection = Collection(config_data, answer, passing, tmp_path)
+
+    collection.sync.start()
+    wait_for(lambda: None not in accuracies_by_month(collection).values())
+    collection.sync.close()
+
+    assert substitute.asked_months() == ["2026-11", "2026-10", "2026-11", "2026-08"]
+
+
+def test_a_check_that_fails_unexpectedly_does_not_end_the_reading(
+    run, substitute, tmp_path, caplog
+):
+    collected_without_accuracies(substitute, tmp_path)
+    substitute.replies.append(RuntimeError("opponent-1 says hello"))
+    collection = run()
+
+    collection.sync.start()
+    wait_for(lambda: None not in accuracies_by_month(collection).values())
+    collection.sync.close()
+
+    assert "RuntimeError" in caplog.text
+    assert "opponent-1" not in caplog.text
+
+
+def test_a_stop_does_not_wait_for_the_pause_after_a_429(run, substitute, tmp_path):
+    collected_without_accuracies(substitute, tmp_path)
+    substitute.month_replies["2026-10"] = httpx.Response(429)
+    collection = run()
+    collection.sync.start()
+    wait_for(lambda: "2026-10" in substitute.asked_months())
+
+    asked = time.monotonic()
+    collection.sync.close()
+
+    assert time.monotonic() - asked < 2
+    assert substitute.asked_months() == ["2026-11", "2026-10"]
