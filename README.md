@@ -14,7 +14,7 @@ Current scope: a study page (building a repertoire, browsing variations and oppo
 - [Position search](docs/guide/position-search.md): which of your games passed through the displayed position.
 - [Catalog](docs/guide/catalog.md): one described position per variation, as a cheat sheet.
 - [Saved lines](docs/guide/saved-lines.md): lines recorded from a checkpoint.
-- [Chrome extension](docs/guide/chrome-extension.md) that sends a finished chess.com game to the app.
+- [Chrome extension](docs/guide/chrome-extension.md) that sends a finished chess.com game to the app, and the moves of the live game you are playing so that its analysis is prepared before it ends (read the [Fair Play warning](#chrome-extension)).
 
 ## Requirements
 
@@ -54,9 +54,16 @@ Logging in for chat, configuration, updates and the `LICHESS_TOKEN` variable are
 
 ## Chrome extension
 
-The `browser_extension/` directory holds a Chrome extension: after a game on chess.com has finished, a click on its toolbar button sends the game to the app and opens its review, without waiting for the chess.com monthly archive. It is loaded unpacked and needs the app address in its options; see [Chrome extension](docs/guide/chrome-extension.md).
+The `browser_extension/` directory holds a Chrome extension. It is loaded unpacked and needs the app address in its options; see [Chrome extension](docs/guide/chrome-extension.md).
 
-Fair Play: chess.com forbids extensions and automatic analysis of a game in progress, so the extension acts only when clicked and the app refuses a game that has not finished; click after the game, not during it.
+- **After a game:** a click on its toolbar button sends the finished game to the app and opens its review, without waiting for the chess.com monthly archive.
+- **During a game:** while you play a live game of standard chess, the extension reads its move list on the chess.com page and sends it to the app after each move. The app analyses the positions in the background and shows nothing about the game, so that the review is ready sooner after it ends.
+
+**Warning: this can get your chess.com account closed.** The chess.com [Fair Play policy](https://www.chess.com/legal/fair-play) forbids extensions and automatic analysis of a game in progress during play. This feature does both, even though nothing is shown to you. You turn it on at your own risk.
+
+The key [`engine.prepare_games_in_progress`](docs/guide/configuration.md) in `config.yaml` decides whether the app takes and analyses the moves (`true`) or not (`false`). `false` does not stop the extension from reading the game page and sending; for that, turn the extension off in `chrome://extensions` and reload the open chess.com tabs.
+
+Extension permissions: `activeTab`, `storage`, access to `127.0.0.1` and `localhost`, a content script on `https://www.chess.com/play/online*` and `https://www.chess.com/game/*`, and a background service worker.
 
 ## Documentation
 

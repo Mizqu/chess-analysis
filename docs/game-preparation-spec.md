@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 
 # Przygotowanie analizy partii w toku: specyfikacja
@@ -20,6 +20,11 @@ Ustalenia z rozmowy z użytkownikiem 2026-12-06:
 
 ## 2. Ryzyko i granice
 
+[Regulamin Fair Play chess.com](https://www.chess.com/legal/fair-play) zabrania w trakcie gry rozszerzeń i automatycznej analizy partii w toku. Ta funkcja robi jedno i drugie: skrypt treści rozszerzenia działa na stronie partii, którą użytkownik gra, a aplikacja analizuje jej pozycje, zanim partia się skończy. Dzieje się tak także wtedy, gdy nic nie jest pokazywane. Grozi to zamknięciem konta chess.com, a włączenie funkcji jest na ryzyko użytkownika.
+
+`engine.prepare_games_in_progress: false` (5.3) wyłącza tylko przyjmowanie i liczenie ruchów w aplikacji. Skrypt treści nadal czyta stronę, dopóki rozszerzenie jest włączone w Chrome.
+
+Decyzja użytkownika (2026-12-08): funkcja powstaje na jego ryzyko, a README i `docs/guide` zawierają to ostrzeżenie. Granice z 2.1 nie usuwają ryzyka.
 
 ### 2.1 Granice, które żadne zadanie nie łagodzi
 
@@ -176,5 +181,6 @@ Stan partii w toku istnieje od pierwszego przyjętego żądania z 4.2 do: końca
 | O4 | Czy 30 s po końcu partii jest osiągalne i ile z 2 minut zajmują pozycje, a ile druga linia, książka i klasyfikacja | T3 (pomiar), S2 |
 
 ## 11. Źródła
+- [chess.com Fair Play Policy](https://www.chess.com/legal/fair-play): zakaz rozszerzeń i analizy partii w toku (rozdz. 2).
 - [Spec importu](finished-game-import-spec.md) 4.2 (trasa importu, nieoficjalny adres chess.com: dla partii w toku zwraca 404), 4.3 (`Origin`).
 - `game_analysis/analyser.py` (pierwsza analiza: jedna linia, `deferrable`), `engine.py` (pamięć podręczna po pozycji, głębokości i liczbie linii).

@@ -19,5 +19,5 @@ User documentation of the opening study app. The app's interface is in Polish; o
 - [Catalog](catalog.md): catalog positions and their descriptions
 - [Saved lines](saved-lines.md): recording lines from a checkpoint
 - [Settings](settings.md): engine settings and the position search range
-- [Chrome extension](chrome-extension.md): sending a finished game from chess.com
+- [Chrome extension](chrome-extension.md): sending a finished game from chess.com, preparing the analysis during a game, permissions and the Fair Play warning
 - [Bundled libraries](bundled-libraries.md): cm-chessboard and its licences
