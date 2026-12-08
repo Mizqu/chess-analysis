@@ -91,7 +91,9 @@ class Game(GameSummary):
     def summary(self) -> ListedGame:
         """The game as the list shows it; one without a stored analysis counts as queued."""
         return ListedGame(
-            **self.model_dump(include=set(GameSummary.model_fields)),
+            # The values themselves, which are frozen: every request of the list would
+            # pay for dumping them and validating the copies.
+            **{name: getattr(self, name) for name in GameSummary.model_fields},
             analysis_state="queued" if self.analysis is None else self.analysis.state,
             error_counts=self._error_counts(),
             accuracy=self._accuracy(),
