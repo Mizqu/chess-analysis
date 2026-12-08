@@ -1,15 +1,14 @@
 """The extension's scripts for the game in progress (game preparation specification 4.1, 5.2).
 
 They run in Chromium, over the page samples of tests/data, with `chrome` and `fetch` put in
-their place by the test. Needs Playwright (see TESTING.md); without it the module is skipped.
+their place by the test. Needs Playwright's Chromium (see TESTING.md); without it the tests fail.
 """
 
 import json
 from pathlib import Path
 
 import pytest
-
-sync_api = pytest.importorskip("playwright.sync_api")
+from playwright import sync_api
 
 _EXTENSION = Path(__file__).parent.parent / "browser_extension"
 _SAMPLES = Path(__file__).parent / "data" / "chess_com_page_move_list"
