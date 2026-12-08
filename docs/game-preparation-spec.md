@@ -78,10 +78,10 @@ Zmienia 4.1 specyfikacji importu: dochodzi skrypt treści i proces tła, a jedno
 
 ### 4.3 Liczenie pozycji w toku
 
-- Po każdej zmianie listy aplikacja zleca silnikowi analizę każdej pozycji listy (od początkowej do ostatniej), z jedną linią i na głębokości analizy partii (`engine.analysis_depth`), tak jak pierwsza analiza w `GameAnalyser`. Wynik trafia do pamięci podręcznej silnika pod tym samym kluczem co przy analizie po partii, więc ta znajduje go bez liczenia.
-- Analiza jest odroczona (`deferrable`): każda inna praca silnika w tle idzie przed nią.
+- Po każdej zmianie listy aplikacja zleca silnikowi analizę każdej pozycji listy (od początkowej do ostatniej), z jedną linią i na głębokości analizy partii (`games.analysis_depth`), tak jak pierwsza analiza w `GameAnalyser`. Wynik trafia do pamięci podręcznej silnika pod tym samym kluczem co przy analizie po partii, więc ta znajduje go bez liczenia.
+- Analiza jest odroczona (`deferrable`): każda praca silnika w tle, która nie jest odroczona, idzie przed nią. Analiza partii z kolejki (także ponowna i przeliczenie) jest odroczona tak samo, więc dzieli z przygotowaniem procesy w tle.
 - Wynik nie jest nigdzie pokazany ani odczytywany przed końcem partii.
-- Przy zmianie albo porzuceniu partii liczenie jej pozycji jest przerywane.
+- Liczenie pozycji, których nowa lista już nie ma (cofnięcie ruchu, inna partia, koniec albo porzucenie partii), jest przerywane. Dopisanie ruchu nie przerywa trwającego liczenia.
 - Druga linia pozycji, dla których klasyfikacja jej wymaga, jest liczona dopiero przy analizie po partii.
 
 ### 4.4 Po partii
@@ -145,7 +145,7 @@ Stan partii w toku istnieje od pierwszego przyjętego żądania z 4.2 do: końca
 ## 7. Przypadki brzegowe
 
 - Aplikacja wyłączona w trakcie partii: wysyłania kończą się niczym, a po partii import działa jak dotąd po kliknięciu ikony, tylko analiza trwa jak zawsze.
-- Zamknięta karta przed końcem albo kliknięcie ikony po 15 minutach od ostatniego ruchu: stan wygasł (5.4), import działa jak dotąd, analiza liczy wszystko od nowa.
+- Zamknięta karta przed końcem albo kliknięcie ikony po 15 minutach od ostatniego ruchu: stan wygasł (5.4), import działa jak dotąd. Pozycje policzone przed wygaśnięciem zostają w pamięci podręcznej silnika, więc analiza liczy tylko brakujące.
 - Strona partii otwarta do oglądania cudzej partii: nic nie jest wysyłane (4.1 pkt 2).
 - Dwie partie naraz (dwie karty): stan trzyma ostatnio zgłoszoną, poprzednia jest porzucana.
 - Partia przerwana, bez ruchów albo z jednym: lista krótsza niż 2 półruchy nie uruchamia liczenia.

@@ -6,6 +6,7 @@ A test module imports the `processes` fixture to use it.
 import concurrent.futures
 import queue
 import threading
+from collections.abc import Callable
 
 import chess
 import chess.engine
@@ -140,11 +141,17 @@ def processes(monkeypatch) -> SubstituteProcesses:
 
 
 class Answering:
-    """Answers every search of the substitute engine with the first legal move, level."""
+    """Answers every search of the substitute engine with the first legal moves, as many as
+    it asks for, each with the centipawns that `rate` gives its position; level by default.
+    """
 
-    def __init__(self, processes: SubstituteProcesses) -> None:
+    def __init__(
+        self, processes: SubstituteProcesses, rate: Callable[[chess.Board], int] = lambda board: 0
+    ) -> None:
         self.processes = processes
         self.positions: list[str] = []
+        self.searched: list[SubstituteSearch] = []
+        self._rate = rate
         self.paused = threading.Event()
         self._stopping = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -156,8 +163,10 @@ class Answering:
                 continue
             search = self.processes.searches.get()
             self.positions.append(search.board.epd())
-            move = min(search.board.legal_moves, key=chess.Move.uci)
-            search.report(search.limit.depth, (move.uci(), 0))
+            self.searched.append(search)
+            moves = sorted(search.board.legal_moves, key=chess.Move.uci)[: search.count]
+            centipawns = self._rate(search.board)
+            search.report(search.limit.depth, *((move.uci(), centipawns) for move in moves))
             search.end()
 
     def start(self) -> None:
