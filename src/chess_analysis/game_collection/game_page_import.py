@@ -17,7 +17,11 @@ from typing import Annotated, Literal
 import chess
 from pydantic import BaseModel, ConfigDict, Field
 
-from chess_analysis.chess_com import ChessCom, ChessComUnexpectedShape
+from chess_analysis.chess_com import (
+    ChessCom,
+    ChessComGameNotFound,
+    ChessComUnexpectedShape,
+)
 from chess_analysis.chess_com_move_list import UnreadableMoves, decode_move_list
 from chess_analysis.data_documents import describe_problem
 from chess_analysis.game_collection.games import (
@@ -28,13 +32,14 @@ from chess_analysis.game_collection.games import (
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
 
-_NUMBER = r"[1-9][0-9]{0,19}"
+# The number of a game on chess.com, as a part of a pattern.
+GAME_NUMBER = r"[1-9][0-9]{0,19}"
 # The pages that chess.com shows for a finished game on the site; the number is in one
 # of two groups (specification 5.1).
 _ADDRESS = re.compile(
     r"https://www\.chess\.com/"
-    rf"(?:(?:game/live|live/game|game)/({_NUMBER})"
-    rf"|analysis/game/live/({_NUMBER})(?:/(?:review|analysis))?)"
+    rf"(?:(?:game/live|live/game|game)/({GAME_NUMBER})"
+    rf"|analysis/game/live/({GAME_NUMBER})(?:/(?:review|analysis))?)"
     r"/?(?:[?#]\S*)?"
 )
 _CANONICAL_URL = "https://www.chess.com/game/live/{number}"
@@ -85,6 +90,10 @@ class GameRefused(Exception):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
+
+
+class GameStillOn(GameRefused):
+    """The game is not over yet."""
 
 
 @dataclass(frozen=True)
@@ -274,7 +283,8 @@ class GamePageImport:
     """Imports one game at a time. Safe to share between threads.
 
     `analyse_first` is called with the `uuid` of a game that was stored, before its
-    analysis is woken.
+    analysis is woken. `game_over` is called with the number of a game whose import
+    ended, also in a failure, unless the answer was that the game is still on.
     """
 
     def __init__(
@@ -285,12 +295,14 @@ class GamePageImport:
         synchronization: Synchronization,
         *,
         analyse_first: Callable[[str], None],
+        game_over: Callable[[int], None],
     ) -> None:
         self._username = username
         self._client = client
         self._store = store
         self._synchronization = synchronization
         self._analyse_first = analyse_first
+        self._game_over = game_over
         # Held for a whole import, so that a game that is sent twice at once is asked once.
         self._importing = threading.Lock()
 
@@ -304,24 +316,37 @@ class GamePageImport:
         if number is None:
             raise GameRefused(_HTTP_UNPROCESSABLE, _NOT_AN_ADDRESS)
         with self._importing:
-            if (known := self._store.game_at(canonical_url(number))) is not None:
-                return Imported(known.uuid, added=False)
-            data = self._client.game_page(number)
-            # Before anything else is read: nothing of a game that is on is used.
-            if data.get("isFinished") is not True:
-                raise GameRefused(_HTTP_CONFLICT, _NOT_FINISHED)
-            page = read_page(data)
-            if page.id != number:
-                raise ChessComUnexpectedShape(_UNEXPECTED_SHAPE)
-            self._require_users_game(page)
-            selected = select_games([archive_record(page)], self._username).games
-            if len(selected) != 1:
-                raise ChessComUnexpectedShape(_UNEXPECTED_SHAPE)
-            game = selected[0]
-            added = self._synchronization.add_game(
-                game, before_announcing=lambda stored: self._analyse_first(stored.uuid)
-            )
-            return Imported(game.uuid, added=added)
+            try:
+                imported = self._import(number)
+            except (GameStillOn, ChessComGameNotFound):
+                # What chess.com says of a game that is on, so the game stays in progress
+                # (game preparation specification 7).
+                raise
+            except Exception:
+                self._game_over(number)
+                raise
+            self._game_over(number)
+            return imported
+
+    def _import(self, number: int) -> Imported:
+        if (known := self._store.game_at(canonical_url(number))) is not None:
+            return Imported(known.uuid, added=False)
+        data = self._client.game_page(number)
+        # Before anything else is read: nothing of a game that is on is used.
+        if data.get("isFinished") is not True:
+            raise GameStillOn(_HTTP_CONFLICT, _NOT_FINISHED)
+        page = read_page(data)
+        if page.id != number:
+            raise ChessComUnexpectedShape(_UNEXPECTED_SHAPE)
+        self._require_users_game(page)
+        selected = select_games([archive_record(page)], self._username).games
+        if len(selected) != 1:
+            raise ChessComUnexpectedShape(_UNEXPECTED_SHAPE)
+        game = selected[0]
+        added = self._synchronization.add_game(
+            game, before_announcing=lambda stored: self._analyse_first(stored.uuid)
+        )
+        return Imported(game.uuid, added=added)
 
     def _require_users_game(self, page: GamePage) -> None:
         players = (page.pgnHeaders.White, page.pgnHeaders.Black)

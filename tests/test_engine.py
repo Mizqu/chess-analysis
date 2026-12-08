@@ -41,6 +41,7 @@ def settings(path: Path, **change) -> EngineConfig:
         "build_depth": DEPTH,
         "analysis_depth": DEPTH,
         "analysis_lines": 3,
+        "prepare_games_in_progress": True,
     }
     return EngineConfig(**(values | change))
 

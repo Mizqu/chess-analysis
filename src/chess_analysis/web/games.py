@@ -1,13 +1,13 @@
-"""Routes of the games: the list, one game and its analysis, the synchronisation, and the
-import of a finished game."""
+"""Routes of the games: the list, one game and its analysis, the synchronisation, the
+import of a finished game, and the moves of the game in progress."""
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Annotated
+from typing import Annotated, Any
 
 import chess
-from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, Field, StrictInt
+from fastapi import APIRouter, Body, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from chess_analysis.chess_com import (
     ChessComError,
@@ -30,7 +30,12 @@ from chess_analysis.game_collection.games import (
     TimeClass,
     UserResult,
 )
-from chess_analysis.game_collection.game_page_import import GamePageImport, GameRefused
+from chess_analysis.game_collection.game_in_progress import GameInProgress
+from chess_analysis.game_collection.game_page_import import (
+    GAME_NUMBER,
+    GamePageImport,
+    GameRefused,
+)
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import (
     MonthImport,
@@ -44,6 +49,9 @@ from chess_analysis.web.server_sent_events import EventStream
 
 # How often a stream of events looks for news.
 _POLL_SECONDS = 0.2
+_PREPARATION_OFF = "Przygotowanie analizy partii w toku jest wyłączone w konfiguracji."
+# Says nothing of what was sent (game preparation specification 2.1).
+_NOT_A_REPORT = "To nie jest numer partii i lista jej legalnych ruchów."
 
 
 class GameList(BaseModel):
@@ -89,6 +97,14 @@ class ImportRequest(BaseModel):
     url: str
 
 
+class GameInProgressReport(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    number: Annotated[str, Field(pattern=f"^{GAME_NUMBER}$")]
+    # In SAN, all of them from the initial position.
+    moves: list[str]
+
+
 class ImportedGame(BaseModel):
     uuid: str
     # False when the collection had the game.
@@ -103,7 +119,9 @@ def games_router(
     analyses: AnalysisQueue,
     repertoires: RepertoireStore,
     page_import: GamePageImport,
+    game_in_progress: GameInProgress | None,
 ) -> APIRouter:
+    """`game_in_progress` is None where the configuration turns its route off."""
     router = APIRouter(prefix="/api/games")
     configured = {opening.id: opening for opening in openings}
     opening_filters = configured.keys() | {NO_OPENING}
@@ -169,6 +187,17 @@ def games_router(
         if not imported.added:
             response.status_code = 200
         return ImportedGame(uuid=imported.uuid, added=imported.added)
+
+    @router.post("/in-progress", status_code=204)
+    def report_game_in_progress(body: Annotated[Any, Body()] = None) -> None:
+        if game_in_progress is None:
+            raise HTTPException(404, detail=_PREPARATION_OFF)
+        # Validated here: the framework's answer to an invalid body repeats its values.
+        try:
+            report = GameInProgressReport.model_validate(body)
+            game_in_progress.report(int(report.number), report.moves)
+        except ValueError:
+            raise HTTPException(422, detail=_NOT_A_REPORT) from None
 
     @router.get("/{uuid}")
     def show_game(uuid: str) -> GameView:

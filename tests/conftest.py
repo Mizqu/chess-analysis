@@ -60,6 +60,7 @@ def config_data(tmp_path: Path) -> dict:
             "build_depth": 20,
             "analysis_depth": 20,
             "analysis_lines": 3,
+            "prepare_games_in_progress": True,
         },
         "explorer": {
             "url": "https://explorer.lichess.org",

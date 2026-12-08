@@ -14,6 +14,7 @@ All keys in `config.yaml` are required; the code has no default values. With a m
 | `engine.background.threads`, `engine.background.hash_mb` | threads and memory (MB) of each background process: repertoire building, Claude's analysis tool and game analysis |
 | `engine.build_depth` | analysis depth when building the repertoire |
 | `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | initial values for the analysis of the displayed position |
+| `engine.prepare_games_in_progress` | `true`: the app takes the moves of the game you are playing (`POST /api/games/in-progress`) so that its analysis can be prepared before it ends. It keeps them in memory only, for one game, until you send the finished game, another game is reported or 15 minutes pass without a report, and shows nothing of them. `false`: that route answers 404 |
 | `explorer.url` | address of the Lichess Opening Explorer |
 | `explorer.ratings` | Lichess rating bands: 0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500 |
 | `explorer.speeds` | time controls: `ultraBullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence` |
