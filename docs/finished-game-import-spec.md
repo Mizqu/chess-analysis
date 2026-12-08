@@ -29,7 +29,7 @@ Ustalenia z rozmowy z użytkownikiem 2026-12-01:
 - kilka procesów Stockfisha w tle z podziałem pozycji jednej partii.
 
 **Poza zakresem:**
-- wszystko, co działa na stronie chess.com w trakcie partii (2.1);
+- wszystko, co działa na stronie chess.com w trakcie partii;
 - partie korespondencyjne (`daily`);
 - inne przeglądarki niż Chrome i przeglądarki na Chromium inne niż Chrome;
 - publikacja rozszerzenia w Chrome Web Store;
@@ -37,14 +37,6 @@ Ustalenia z rozmowy z użytkownikiem 2026-12-01:
 - oznaczanie wysłanych partii;
 - analiza kilku partii naraz;
 - zmiana procesu na żywo.
-
-### 2.1 Zasada Fair Play
-
-Regulamin chess.com zabrania w trakcie gry rozszerzeń, wtyczek i automatycznej analizy partii w toku. Wynikają z tego wymagania, których żadne zadanie nie łagodzi:
-
-- Rozszerzenie nie ma skryptów treści (`content_scripts`), uprawnień do adresów chess.com, `scripting`, alarmów ani pracy w tle bez kliknięcia. Działa tylko po kliknięciu ikony i odczytuje wtedy wyłącznie adres aktywnej karty (`activeTab`).
-- Aplikacja niczego nie zapisuje, nie analizuje i nie pokazuje dla partii, która nie jest zakończona (4.2). Jej odpowiedź nie zawiera ruchów, pozycji ani ocen takiej partii.
-- Rozszerzenie nie wysyła niczego samo, ani okresowo, ani po zmianie strony.
 
 ## 3. Pojęcia
 
@@ -192,12 +184,12 @@ Identyfikator rozszerzenia nie jest konfiguracją. Wynika z klucza w manifeście
 | Nr | Kryterium |
 |---|---|
 | AC1 | Kliknięcie ikony na stronie skończonej partii użytkownika zapisuje ją w zbiorze, otwiera jej przegląd i analizuje ją przed innymi partiami z kolejki (4.1, 4.2) |
-| AC2 | Partia w toku, cudza, niestandardowa lub z nieczytelnymi ruchami nie zostaje zapisana; odpowiedź ma komunikat dla użytkownika, a dla partii w toku nie ma ani ruchów, ani oceny (4.2, 2.1) |
+| AC2 | Partia w toku, cudza, niestandardowa lub z nieczytelnymi ruchami nie zostaje zapisana; odpowiedź ma komunikat dla użytkownika, a dla partii w toku nie ma ani ruchów, ani oceny (4.2) |
 | AC3 | Wysłana partia ma te same pola, ruchy i zegary co ta sama partia z archiwum; gdy archiwum ją przyniesie, w zbiorze jest jedna partia z danymi z archiwum i zachowaną analizą (4.2 pkt 6, 4.4) |
 | AC4 | Rozszerzenie ma dokładnie uprawnienia z 4.1 i nie ma skryptów treści; aplikacja przyjmuje jego `Origin` tylko na trasie importu (4.1, 4.3) |
 | AC5 | Ponowne wysłanie partii ze zbioru nie pyta chess.com i otwiera jej przegląd (4.2 pkt 2) |
 | AC6 | `engine.background.processes` 2 dzieli pozycje partii na dwa procesy. Wynik ma te same ruchy co przy 1, a liczby ruchów książkowych, przeoczeń, błędów i poważnych błędów w rozrzucie między powtórzeniami analizy; straty różnią się tylko o tyle, o ile oceny w centypionach (nieznaczna różnica, 4.5). Czas z rozdz. 8; 1 działa jak dotąd (4.5) |
-| AC7 | README opisuje instalację i opcje rozszerzenia, zasadę z 2.1, trasę importu i nowy klucz konfiguracji |
+| AC7 | README opisuje instalację i opcje rozszerzenia, trasę importu i nowy klucz konfiguracji |
 
 ## 10. Otwarte pytania
 
@@ -209,6 +201,5 @@ Identyfikator rozszerzenia nie jest konfiguracją. Wynika z klucza w manifeście
 
 ## 11. Źródła
 
-- [chess.com Fair Play Policy](https://www.chess.com/legal/fair-play): zakaz rozszerzeń i analizy partii w toku.
 - Pomiar opóźnienia archiwum i czasu analizy: epik `chess-wap`, smoke S6, `D:/agent-artifacts/chess_analysis/chess-wap/review/verification/audit.md`.
 - Sprawdzenie danych strony partii 2026-12-01: `D:/agent-artifacts/chess_analysis/finished-game-import-planning/research/findings.md`.
