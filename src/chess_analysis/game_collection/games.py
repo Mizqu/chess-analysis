@@ -9,7 +9,7 @@ from typing import Literal
 import chess
 from pydantic import BaseModel, ConfigDict
 
-from chess_analysis.chess_com import ArchiveGame
+from chess_analysis.chess_com import Accuracies, ArchiveGame
 from chess_analysis.data_documents import describe_problem
 from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts, GameAnalysis
 from chess_analysis.move_classification import Category
@@ -56,6 +56,8 @@ class GameSummary(BaseModel):
     result: UserResult
     # The configured opening that the game belongs to; null for none.
     opening_id: str | None = None
+    # As chess.com's archive gives it; null while it gives none.
+    chess_com_accuracy: Accuracies | None = None
 
 
 class ListedGame(GameSummary):
@@ -178,7 +180,8 @@ def _collected(game: ArchiveGame, username: str) -> Game:
         # chess.com names many ways to lose and to draw; only the winner has "win".
         result = "loss" if opponent.result == _WON else "draw"
     return Game(
-        **game.model_dump(exclude={"rules", "initial_setup"}),
+        **game.model_dump(exclude={"rules", "initial_setup", "accuracies"}),
+        chess_com_accuracy=game.accuracies,
         color=color,
         result=result,
     )

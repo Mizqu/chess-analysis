@@ -125,6 +125,7 @@ def test_the_list_describes_each_game_newest_first(filled, start):
         "color": "white",
         "result": "win",
         "opening_id": "english",
+        "chess_com_accuracy": None,
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
     }

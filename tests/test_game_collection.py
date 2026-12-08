@@ -927,3 +927,143 @@ def test_a_file_that_cannot_be_read_does_not_stop_the_replacement_in_another(
     store.add(collected(entry))
 
     assert [game.white.rating for game in store.games()] == [1234]
+
+
+# The accuracy that chess.com gives of a game (game accuracy specification 4.2 and 6).
+
+
+def with_accuracies(white=63.44, black=86.16, number: int = 1) -> dict:
+    return archive_game(number) | {"accuracies": {"white": white, "black": black}}
+
+
+def accuracy_of(game: Game) -> dict | None:
+    return game.summary().model_dump(mode="json")["chess_com_accuracy"]
+
+
+def test_the_accuracies_of_a_real_archive_are_collected(real_games):
+    games = select_games(real_games, USERNAME).games
+
+    # Read off the captured archive, which gives them for the third and the fifth game.
+    assert [accuracy_of(game) for game in games] == [
+        None,
+        None,
+        {"white": 63.44, "black": 86.16},
+        None,
+        {"white": 89.81, "black": 88.01},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("white", "black"),
+    [(63.44, 86.16), (90, 71), (0, 100), (55, 86.123456)],
+    ids=["fractions", "whole numbers", "the bounds", "one of each, not rounded"],
+)
+def test_the_accuracies_are_taken_as_chess_com_gives_them(white, black):
+    [game] = collected(with_accuracies(white, black))
+
+    assert accuracy_of(game) == {"white": white, "black": black}
+
+
+@pytest.mark.parametrize(
+    "accuracies",
+    [
+        {"white": 63.44},
+        {"black": 86.16},
+        {"white": "63.44", "black": 86.16},
+        {"white": 63.44, "black": None},
+        {"white": True, "black": 86.16},
+        {"white": 101, "black": 86.16},
+        {"white": 63.44, "black": -0.5},
+        {"white": float("nan"), "black": 86.16},
+        {},
+        None,
+        "63.44",
+        [63.44, 86.16],
+    ],
+    ids=[
+        "white alone",
+        "black alone",
+        "text",
+        "one side null",
+        "a truth value",
+        "101",
+        "below 0",
+        "no number",
+        "empty",
+        "null",
+        "not an object",
+        "a list",
+    ],
+)
+def test_accuracies_of_an_unexpected_shape_leave_the_game_without_them(accuracies, caplog):
+    with caplog.at_level(logging.DEBUG):
+        selected = select_games([archive_game(1) | {"accuracies": accuracies}], USERNAME)
+
+    assert (numbered(selected.games), selected.unreadable) == ([1], 0)
+    assert accuracy_of(selected.games[0]) is None
+    assert caplog.records == []
+
+
+def test_a_game_without_the_field_has_no_accuracy_of_chess_com():
+    [game] = collected(archive_game(1))
+
+    assert accuracy_of(game) is None
+
+
+def test_the_accuracy_is_kept_in_the_month_file(store, tmp_path):
+    store.add(collected(with_accuracies()))
+
+    [stored] = json.loads(month_path(tmp_path).read_text(encoding="utf-8"))["games"]
+    assert stored["chess_com_accuracy"] == {"white": 63.44, "black": 86.16}
+    [game] = GameStore(tmp_path).games()
+    assert accuracy_of(game) == {"white": 63.44, "black": 86.16}
+
+
+def test_a_month_file_from_before_the_accuracy_is_read_as_it_is(store, analysed, tmp_path):
+    path = month_path(tmp_path)
+    content = json.loads(path.read_text(encoding="utf-8"))
+    del content["games"][0]["chess_com_accuracy"]
+    path.write_text(json.dumps(content), encoding="utf-8")
+    before = path.read_bytes()
+    restarted = GameStore(tmp_path)
+
+    [game] = restarted.games()
+    assert (accuracy_of(game), game.analysis.state) == (None, "ready")
+    # The archive that has no accuracy either finds nothing to change.
+    assert restarted.add(reported()).replaced == []
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [(None, (63.44, 86.16)), ((63.44, 86.16), (64.0, 86.16))],
+    ids=["appears", "changes"],
+)
+def test_an_accuracy_that_appears_or_changes_replaces_the_game_and_keeps_the_analysis(
+    store, before, after
+):
+    first = archive_game(1) if before is None else with_accuracies(*before)
+    [original] = collected(first)
+    store.add([original])
+    store.change(original, found_out)
+
+    result = store.add(collected(with_accuracies(*after)))
+
+    [game] = store.games()
+    assert result.replaced == [game]
+    assert accuracy_of(game) == {"white": after[0], "black": after[1]}
+    assert game.analysis == found_out(original).analysis
+    assert (game.opening_id, game.variant_key) == ("english", "Partia angielska 1...e5")
+
+
+def test_the_same_accuracy_leaves_the_file_unwritten(store, tmp_path, monkeypatch):
+    store.add(collected(with_accuracies()))
+    modified = month_path(tmp_path).stat().st_mtime_ns
+    monkeypatch.setattr(
+        storage_module, "_save", lambda *_: pytest.fail("a file without a change was written")
+    )
+
+    result = store.add(collected(with_accuracies()))
+
+    assert (result.added, result.replaced) == ([], [])
+    assert month_path(tmp_path).stat().st_mtime_ns == modified

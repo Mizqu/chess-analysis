@@ -150,6 +150,7 @@ def test_a_new_game_is_analysed_and_followed_on_the_stream(start, substitute, en
         "uuid": uuid(1),
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "chess_com_accuracy": None,
         "analysed_positions": None,
         "total_positions": None,
     }
@@ -337,6 +338,7 @@ def test_an_analysis_of_earlier_rules_is_replaced_while_the_game_stays_ready(
         "uuid": uuid(1),
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "chess_com_accuracy": None,
         "analysed_positions": None,
         "total_positions": None,
     }

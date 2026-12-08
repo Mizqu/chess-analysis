@@ -995,6 +995,7 @@ def test_a_game_that_the_archive_changes_is_replaced_and_not_counted_as_new(
         "uuid": game.uuid,
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "chess_com_accuracy": None,
         "analysed_positions": None,
         "total_positions": None,
     }
