@@ -4,13 +4,15 @@ import logging
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from operator import attrgetter
 from typing import Literal
 
 import chess
 from pydantic import BaseModel, ConfigDict
 
-from chess_analysis.chess_com import ArchiveGame
+from chess_analysis.chess_com import Accuracies, ArchiveGame
 from chess_analysis.data_documents import describe_problem
+from chess_analysis.game_accuracy import GameAccuracy, game_accuracy
 from chess_analysis.game_collection.analyses import AnalysisState, ErrorCounts, GameAnalysis
 from chess_analysis.move_classification import Category
 
@@ -23,6 +25,13 @@ NO_OPENING = "none"
 # chess.com's name of standard chess, and its result code of the winner.
 STANDARD_RULES = "chess"
 _WON = "win"
+
+# What the accuracy of an analysis is computed from, of its positions and moves.
+_CP, _MATE, _UCI = attrgetter("cp"), attrgetter("mate"), attrgetter("uci")
+# By the uuid of a game, what its accuracy was computed from and the accuracy. Reading
+# the games makes new objects every time, and computing the accuracy of them all anew
+# would take about as long as reading them.
+_accuracies: dict[str, tuple[tuple, GameAccuracy]] = {}
 
 _log = logging.getLogger(__name__)
 
@@ -56,6 +65,8 @@ class GameSummary(BaseModel):
     result: UserResult
     # The configured opening that the game belongs to; null for none.
     opening_id: str | None = None
+    # As chess.com's archive gives it; null while it gives none.
+    chess_com_accuracy: Accuracies | None = None
 
 
 class ListedGame(GameSummary):
@@ -64,6 +75,8 @@ class ListedGame(GameSummary):
     analysis_state: AnalysisState
     # Of the user's own moves; null unless the analysis is ready.
     error_counts: ErrorCounts | None
+    # Of both sides; null unless the analysis is ready.
+    accuracy: GameAccuracy | None
 
 
 class Game(GameSummary):
@@ -78,9 +91,12 @@ class Game(GameSummary):
     def summary(self) -> ListedGame:
         """The game as the list shows it; one without a stored analysis counts as queued."""
         return ListedGame(
-            **self.model_dump(include=set(GameSummary.model_fields)),
+            # The values themselves, which are frozen: every request of the list would
+            # pay for dumping them and validating the copies.
+            **{name: getattr(self, name) for name in GameSummary.model_fields},
             analysis_state="queued" if self.analysis is None else self.analysis.state,
             error_counts=self._error_counts(),
+            accuracy=self._accuracy(),
         )
 
     def _error_counts(self) -> ErrorCounts | None:
@@ -94,6 +110,30 @@ class Game(GameSummary):
             mistake=made[Category.MISTAKE],
             blunder=made[Category.BLUNDER],
         )
+
+    def _accuracy(self) -> GameAccuracy | None:
+        if self.analysis is None or self.analysis.state != "ready":
+            return None
+        cps = tuple(map(_CP, self.analysis.positions))
+        source = (
+            cps,
+            tuple(map(_MATE, self.analysis.positions)),
+            # They tell mate from stalemate when the last position has no evaluation,
+            # the only one that can lack it. Left out elsewhere: every request pays.
+            tuple(map(_UCI, self.analysis.moves)) if None in cps[-1:] else None,
+        )
+        remembered = _accuracies.get(self.uuid)
+        if remembered is None or remembered[0] != source:
+            remembered = source, game_accuracy(self.analysis.positions, self._final_board)
+            _accuracies[self.uuid] = remembered
+        return remembered[1]
+
+    def _final_board(self) -> chess.Board:
+        """The board after the last move of the analysis."""
+        board = chess.Board()
+        for move in self.analysis.moves:
+            board.push(chess.Move.from_uci(move.uci))
+        return board
 
 
 @dataclass(frozen=True)
@@ -178,7 +218,8 @@ def _collected(game: ArchiveGame, username: str) -> Game:
         # chess.com names many ways to lose and to draw; only the winner has "win".
         result = "loss" if opponent.result == _WON else "draw"
     return Game(
-        **game.model_dump(exclude={"rules", "initial_setup"}),
+        **game.model_dump(exclude={"rules", "initial_setup", "accuracies"}),
+        chess_com_accuracy=game.accuracies,
         color=color,
         result=result,
     )

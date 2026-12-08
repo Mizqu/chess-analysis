@@ -46,7 +46,7 @@ All keys in `config.yaml` are required; the code has no default values. With a m
 | `chess_com.poll_seconds` | interval in seconds between checks of the current month (integer from 1) |
 | `chess_com.idle_poll_seconds` | longer interval in seconds when there has been no new game for a long time (integer from 1) |
 | `chess_com.idle_after_minutes` | after how many minutes without a new game the longer interval applies (integer from 1) |
-| `games.analysis_depth` | analysis depth for each position of a collected game, and of the positions [prepared](chrome-extension.md#preparing-the-analysis-during-a-game) while a game is played (integer from 1) |
+| `games.analysis_depth` | analysis depth for each position of a collected game, and of the positions [prepared](chrome-extension.md#preparing-the-analysis-during-a-game) while a game is played (integer from 1); after an increase the app [analyses the shallower games again](game-analysis.md#recomputing-analyses) |
 | `position_search.days` (1-90), `position_search.max_move` (1-20) | initial values for [position search in games](position-search.md): how many days back and up to which move of the game; the days back are also the range whose [months the app fetches](game-collection.md#synchronization) |
 
 ## Lichess token
