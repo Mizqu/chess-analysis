@@ -8,7 +8,7 @@ import chess
 import chess.pgn
 
 # A game that ended sooner was broken off: there is nothing to analyse.
-_SHORTEST_ANALYSED_GAME = 2
+SHORTEST_ANALYSED_GAME = 2
 
 
 class UnreadableGame(ValueError):
@@ -31,7 +31,7 @@ class GameRecord:
 
     @property
     def too_short_to_analyse(self) -> bool:
-        return self.complete and len(self.moves) < _SHORTEST_ANALYSED_GAME
+        return self.complete and len(self.moves) < SHORTEST_ANALYSED_GAME
 
     def require_complete(self) -> None:
         """Raise `UnreadableGame` unless the record was read to its end."""

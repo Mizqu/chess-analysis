@@ -23,6 +23,7 @@ from chess_analysis.engine import Engine
 from chess_analysis.explorer import TOKEN_VARIABLE, Explorer
 from chess_analysis.game_analysis.analyser import GameAnalyser
 from chess_analysis.game_analysis.analysis_queue import AnalysisQueue
+from chess_analysis.game_analysis.position_preparation import PositionPreparation
 from chess_analysis.game_collection.events import GameFeed
 from chess_analysis.game_collection.game_in_progress import GameInProgress
 from chess_analysis.game_collection.game_page_import import GamePageImport
@@ -124,7 +125,12 @@ def create_app(
         prepare=game_analyses.prepared,
         on_new_games=game_analyses.wake,
     )
-    game_in_progress = GameInProgress(monotonic)
+    # By the analyser of the games, so that their analysis finds what was prepared.
+    preparation = PositionPreparation(analyser)
+    game_in_progress = GameInProgress(
+        monotonic,
+        on_change=lambda game: preparation.prepare(() if game is None else game.moves),
+    )
     page_import = GamePageImport(
         config.chess_com.username,
         chess_com,
@@ -214,6 +220,7 @@ def create_app(
                 await describer.close()
             finally:
                 game_in_progress.close()
+                preparation.close()
                 live_analysis.close()
                 live_classification.close()
                 # Before its engine and explorer, so that their end fails no game.
