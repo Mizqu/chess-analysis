@@ -9,7 +9,19 @@ While the app is running, it analyses in the background the collected games with
 
 ## Analysis state
 
-In the list, a game has `analysis_state` (`queued`, `running`, `ready`, `failed`, `skipped`) and `error_counts`: the numbers of the user's misses (`miss`), mistakes (`mistake`) and blunders (`blunder`), empty outside the `ready` state. The `analysis_progress` event has `uuid`, `analysis_state`, `error_counts` and, in the `running` state, `analysed_positions` and `total_positions`.
+In the list, a game has `analysis_state` (`queued`, `running`, `ready`, `failed`, `skipped`) and `error_counts`: the numbers of the user's misses (`miss`), mistakes (`mistake`) and blunders (`blunder`), empty outside the `ready` state. It also has [`accuracy`](#accuracy). The `analysis_progress` event has `uuid`, `analysis_state`, `error_counts`, `accuracy` and, in the `running` state, `analysed_positions` and `total_positions`.
+
+## Accuracy
+
+`accuracy` says how accurately each side played: `white` and `black`, each a number from 5 to 100, not rounded, or empty for a side that made no move. The whole field is empty outside the `ready` state. The app computes it on every read from the saved evaluations of the positions, without the engine, and does not save it; while a game is being [recomputed](#recomputing-analyses), it comes from the old analysis.
+
+The formula, in short ([game accuracy specification](../game-accuracy-spec.md) (in Polish), section 4.1):
+
+1. An evaluation, seen from the side that moves, gives its win percentage, `100 / (1 + exp(-0.00241 * cp))`, with `cp` limited to ±1000; a mate counts as ±1000, and a final position as checkmate (±1000) or stalemate (0).
+2. A move with a loss of `d` points of win percentage has the accuracy `100 * exp(-0.124 * d)`.
+3. A side has the power mean, with exponent 0.18, of the accuracies of all its moves, none counted as less than 5.
+
+The numbers are constants in the code (`game_accuracy`). They are close to the accuracy of chess.com but do not equal it: chess.com does not publish its formula and uses another engine depth and version.
 
 ## Game details
 

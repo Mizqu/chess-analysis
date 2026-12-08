@@ -150,6 +150,7 @@ def test_a_new_game_is_analysed_and_followed_on_the_stream(start, substitute, en
         "uuid": uuid(1),
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "accuracy": {"white": 100, "black": 100},
         "analysed_positions": None,
         "total_positions": None,
     }
@@ -218,6 +219,65 @@ def test_the_list_counts_the_user_s_errors(store, start, engine):
     assert listed["analysis_state"] == "ready"
     # Black's moves are the second, fourth and sixth.
     assert listed["error_counts"] == {"miss": 1, "mistake": 0, "blunder": 2}
+
+
+def test_a_ready_analysis_comes_with_the_accuracy_of_both_sides(store, start, engine):
+    # Example (e) of the accuracy specification: White gives up the game with 2.g4.
+    [game] = select_games([entry(1, "1. e4 e5 2. g4 Nc6 *", color="black")], USERNAME).games
+    analysis = {
+        "state": "ready",
+        "categories_version": CATEGORIES_VERSION,
+        "depth": 16,
+        "moves": [
+            {"uci": move, "category": "good", "loss": 0, "clock": None}
+            for move in ("e2e4", "e7e5", "g2g4", "b8c6")
+        ],
+        "positions": [
+            {"cp": cp, "mate": None, "best": "a2a3"} for cp in (20, 20, 20, -300, -300)
+        ],
+    }
+    store.add([type(game).model_validate(game.model_dump() | {"analysis": analysis})])
+    # The other game stays without an analysis.
+    engine.paused.set()
+    stored(store, entry(2))
+    client = start()
+    wait_for(lambda: get(client, 2)["analysis_state"] == "running")
+
+    waiting, analysed = client.get("/api/games").json()["games"]
+
+    expected = {"white": pytest.approx(35.666, abs=0.001), "black": pytest.approx(100)}
+    assert analysed["accuracy"] == expected
+    assert get(client, 1)["accuracy"] == expected
+    assert (waiting["accuracy"], get(client, 2)["accuracy"]) == (None, None)
+    asked = client.post(f"/api/games/{uuid(1)}/analysis").json()
+    assert (asked["analysis_state"], asked["accuracy"]) == ("queued", None)
+
+
+def test_a_game_that_ends_by_mate_has_the_accuracy_of_both_sides(store, start, engine):
+    # 1.f3 e5 2.g4 Qh4#: the last position has no evaluation.
+    [game] = select_games([entry(1, "1. f3 e5 2. g4 Qh4# 0-1")], USERNAME).games
+    evaluated = [{"cp": 0, "mate": None, "best": "a2a3"}] * 3
+    analysis = {
+        "state": "ready",
+        "categories_version": CATEGORIES_VERSION,
+        "depth": 16,
+        "moves": [
+            {"uci": move, "category": "good", "loss": 0, "clock": None}
+            for move in ("f2f3", "e7e5", "g2g4", "d8h4")
+        ],
+        "positions": [
+            *evaluated,
+            {"cp": None, "mate": -1, "best": "d8h4"},
+            {"cp": None, "mate": None, "best": None},
+        ],
+    }
+    store.add([type(game).model_validate(game.model_dump() | {"analysis": analysis})])
+
+    [listed] = start().get("/api/games").json()["games"]
+
+    assert listed["accuracy"]["black"] == pytest.approx(100)
+    # 2.g4 allows the mate, from an even position.
+    assert listed["accuracy"]["white"] < 50
 
 
 def test_the_departure_follows_the_repertoire_as_it_is_now(store, repertoires, start, engine):
@@ -337,6 +397,7 @@ def test_an_analysis_of_earlier_rules_is_replaced_while_the_game_stays_ready(
         "uuid": uuid(1),
         "analysis_state": "ready",
         "error_counts": {"miss": 0, "mistake": 0, "blunder": 0},
+        "accuracy": {"white": 100, "black": 100},
         "analysed_positions": None,
         "total_positions": None,
     }

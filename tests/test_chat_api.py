@@ -821,7 +821,7 @@ def test_the_whole_of_a_long_game_reaches_claude(start, config_data):
         "categories_version": CATEGORIES_VERSION,
         "depth": 16,
         "moves": moves,
-        "positions": [{"cp": None, "mate": None, "best": None}] * 321,
+        "positions": [{"cp": 0, "mate": None, "best": None}] * 321,
     }
     GameStore(Path(config_data["data_dir"])).add(
         [type(game).model_validate(game.model_dump() | {"analysis": analysis})]

@@ -872,6 +872,7 @@ def test_the_end_of_a_recalculation_is_published_with_the_new_counts(application
             "uuid": application.game(1).uuid,
             "analysis_state": "ready",
             "error_counts": NO_ERRORS,
+            "accuracy": {"white": 100, "black": 100},
             "analysed_positions": None,
             "total_positions": None,
         }
