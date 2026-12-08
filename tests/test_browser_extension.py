@@ -1,4 +1,6 @@
-"""The Chrome extension's manifest (specification 4.1, 2.1): permissions, no background work, identifier."""
+"""The Chrome extension's manifest: permissions, scripts, identifier (finished game import
+specification 4.1, game preparation specification 4.1 point 5 and 5.2).
+"""
 
 import base64
 import hashlib
@@ -24,6 +26,8 @@ _ALLOWED_FIELDS = {
     "action",
     "options_ui",
     "icons",
+    "content_scripts",
+    "background",
 }
 
 
@@ -37,10 +41,21 @@ def test_permissions_are_exactly_active_tab_and_storage(manifest):
     assert sorted(manifest["host_permissions"]) == ["http://127.0.0.1/*", "http://localhost/*"]
 
 
-def test_manifest_has_no_field_outside_the_allowed_set(manifest):
-    assert set(manifest) <= _ALLOWED_FIELDS
-    for forbidden in ("content_scripts", "background", "externally_connectable", "optional_permissions"):
-        assert forbidden not in manifest
+def test_manifest_has_exactly_the_allowed_fields(manifest):
+    assert set(manifest) == _ALLOWED_FIELDS
+
+
+def test_the_content_script_runs_only_on_the_pages_of_live_games(manifest):
+    assert manifest["content_scripts"] == [
+        {
+            "matches": ["https://www.chess.com/play/online*", "https://www.chess.com/game/*"],
+            "js": ["addresses.js", "move_list_reader.js"],
+        }
+    ]
+
+
+def test_the_background_is_one_service_worker(manifest):
+    assert manifest["background"] == {"service_worker": "service_worker.js"}
 
 
 def test_identifier_computed_from_the_key_is_the_one_in_the_application_origin(manifest):
@@ -52,5 +67,6 @@ def test_identifier_computed_from_the_key_is_the_one_in_the_application_origin(m
 def test_every_file_the_manifest_names_exists(manifest):
     names = [manifest["action"]["default_popup"], manifest["options_ui"]["page"]]
     names += list(manifest["icons"].values()) + list(manifest["action"]["default_icon"].values())
+    names += [manifest["background"]["service_worker"], *manifest["content_scripts"][0]["js"]]
     missing = [name for name in names if not (_EXTENSION / name).is_file()]
     assert missing == []

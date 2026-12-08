@@ -160,12 +160,27 @@ Po próbie, z tymi samymi zmiennymi `CHESS_*` i `LICHESS_TOKEN`: `docker compose
 
 ### Rozszerzenie Chrome
 
-Rozszerzenie (`browser_extension/`) nie ma testów w `pytest` poza testem manifestu (`tests/test_browser_extension.py`: dokładny zbiór pól i uprawnień, brak `content_scripts` i `background`, identyfikator z klucza). Gałęzie okienka sprawdza się w Chromium z Playwright, w skrypcie poza repozytorium; Playwright nie jest zależnością projektu (używa się go z systemowego Pythona).
+Rozszerzenie (`browser_extension/`) ma w `pytest` dwa pliki testów:
+
+- `tests/test_browser_extension.py`: manifest (dokładny zbiór pól i uprawnień, `matches` skryptu treści, proces tła, identyfikator z klucza). Nie potrzebuje przeglądarki.
+- `tests/test_extension_game_in_progress.py`: odczyt listy ruchów na próbkach stron i wysyłanie przez proces tła, w Chromium z Playwright; `chrome` i `fetch` podstawia test, a każde żądanie strony obsługuje on sam (bez sieci). Bez Playwright w tym samym Pythonie co `pytest` cały plik jest pomijany (`SKIPPED`), więc po zmianie skryptów rozszerzenia sprawdź, że testy się wykonały.
+
+Playwright nie jest zależnością projektu. Do testów odczytu doinstaluj go w `.venv` (pobiera pakiet i Chromium) i uruchom:
+
+```
+python -m pip install playwright
+python -m playwright install chromium
+python -m pytest tests/test_extension_game_in_progress.py -rs
+```
+
+Gałęzie okienka i działanie załadowanego rozszerzenia sprawdza się w Chromium z Playwright, w skrypcie poza repozytorium.
 
 - **Bez widocznego okna:** próba rozszerzenia działa bezgłowo. Rozszerzenia działają tylko w nowym trybie bezgłowym, więc `launch_persistent_context(..., headless=False, args=["--headless=new", ...])`, a nie `headless=True` (to stary tryb, bez rozszerzeń).
 - **Ładowanie:** Chromium z Playwright (nie Chrome użytkownika: „branded” Chrome ignoruje `--load-extension` od wersji 137), `ignore_default_args=["--disable-extensions"]`, `--disable-extensions-except=<katalog>` i `--load-extension=<katalog>` z katalogiem `browser_extension/`. Identyfikator to `ehgbdjmpihoglalecefjpjipgpchpdji`, więc strony rozszerzenia mają adres `chrome-extension://ehgbdjmpihoglalecefjpjipgpchpdji/popup.html` i `.../options.html`.
 - **Adres aplikacji próby:** zapisuje się go w opcjach rozszerzenia, jak robi to użytkownik (pole „Adres aplikacji” na stronie opcji), albo ze strony rozszerzenia: `chrome.storage.local.set({appAddress: "http://127.0.0.1:<port próby>"})`. Port jest portem aplikacji z „Prób” wyżej albo zastępczego serwera.
 - **Czego bezgłowa próba nie obejmuje:** przeglądarka bez okna nie ma paska ani skrótów, więc nie da się wywołać akcji ikony i nadać `activeTab`. Okienko otwiera się wtedy jako karta rozszerzenia (`popup.html`), a odpowiedź `chrome.tabs.query({active: true})` podstawia skrypt próby; reszta (storage, `fetch`, `tabs.query` po adresie, `tabs.update`, `tabs.create`) jest prawdziwa. Że prawdziwa akcja daje okienku adres karty, sprawdził T1 w Chromium z oknem i potwierdza S3 w Chrome użytkownika. Karty otwarte przez rozszerzenie nie są w `context.pages` Playwright; ich adresy czyta się z `http://127.0.0.1:<port debugowania>/json` (`--remote-debugging-port`).
+- **Ruchy partii w toku (skrypt treści i proces tła):** skrypt treści działa tylko pod `matches` z manifestu, więc zapisaną stronę z `tests/data/chess_com_page_move_list/` podaje się pod adresem chess.com: `context.route("https://www.chess.com/**", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=<strona>))`, potem `page.goto("https://www.chess.com/game/<numer>")`. Do chess.com nic nie wychodzi. Próbki są zapisane po końcu partii i nic nie wysyłają; „użytkownik gra” to `live_game_finished.html` bez elementu `button.tabs-close`. Kolejny ruch skrypt próby dopisuje na końcu `wc-simple-move-list`: `<div class="main-line-ply" data-node="0-<i>"><span class="node-highlight-content">h6</span></div>`, gdzie `<i>` to liczba dotychczasowych półruchów, a ruch jest legalny (inaczej aplikacja odpowiada 422).
+- **Co przyszło do aplikacji:** żądań procesu tła nie widać w zdarzeniach sieciowych Playwright. Sprawdza się je po stronie serwera: `POST /api/games/in-progress` z `Origin` rozszerzenia i odpowiedź 204, a `GET /api/games` bez nowej partii. Po zmianie plików rozszerzenia przeładuj je (`chrome://extensions`) i odśwież otwarte karty chess.com.
 
 ## Known failures
 
