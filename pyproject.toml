@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "playwright>=1.53,<2",
     "pytest>=8,<10",
 ]
 

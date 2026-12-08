@@ -12,6 +12,7 @@ PowerShell:
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
+python -m playwright install chromium
 ```
 
 Git Bash:
@@ -20,9 +21,10 @@ Git Bash:
 py -3.12 -m venv .venv
 source .venv/Scripts/activate
 python -m pip install -e ".[dev]"
+python -m playwright install chromium
 ```
 
-Instalacja pobiera pakiety z PyPI. Po zmianie zależności w `pyproject.toml` powtórz polecenie `pip install` także w istniejącym środowisku. Bez aktywacji w poleceniach poniżej zamiast `python` stoi `.venv/Scripts/python.exe`.
+Instalacja pobiera pakiety z PyPI, a `playwright install` przeglądarkę Chromium do katalogu Playwright wspólnego dla wszystkich worktree (`%LOCALAPPDATA%\ms-playwright`; gotowej nie pobiera ponownie). Po zmianie zależności w `pyproject.toml` powtórz oba polecenia instalacji także w istniejącym środowisku. Bez aktywacji w poleceniach poniżej zamiast `python` stoi `.venv/Scripts/python.exe`.
 
 `config.yaml` to konfiguracja komputera i nie należy do repozytorium (jest w `.gitignore`); repozytorium ma `config.example.yaml` z przykładowymi wartościami. W głównym checkoucie użytkownik tworzy `config.yaml` z przykładu i wpisuje własne wartości. Świeży worktree go nie ma: skopiuj go z głównego checkoutu do katalogu głównego worktree, np. `cp <główny checkout>/config.yaml .`. Testy czytają z niego tylko `engine.path` (testy z markerem `engine`), a „Próby” niżej prawdziwe `data_dir` i port.
 
@@ -30,7 +32,7 @@ Stockfisha wymagają testy z markerem `engine` oraz uruchomienie aplikacji: plik
 
 ## Full check
 
-Wymaga Stockfisha.
+Wymaga Stockfisha i Chromium z Playwright (przygotowanie środowiska wyżej).
 
 ```
 python -m pytest
@@ -163,14 +165,12 @@ Po próbie, z tymi samymi zmiennymi `CHESS_*` i `LICHESS_TOKEN`: `docker compose
 Rozszerzenie (`browser_extension/`) ma w `pytest` dwa pliki testów:
 
 - `tests/test_browser_extension.py`: manifest (dokładny zbiór pól i uprawnień, `matches` skryptu treści, proces tła, identyfikator z klucza). Nie potrzebuje przeglądarki.
-- `tests/test_extension_game_in_progress.py`: odczyt listy ruchów na próbkach stron i wysyłanie przez proces tła, w Chromium z Playwright; `chrome` i `fetch` podstawia test, a każde żądanie strony obsługuje on sam (bez sieci). Bez Playwright w tym samym Pythonie co `pytest` cały plik jest pomijany (`SKIPPED`), więc po zmianie skryptów rozszerzenia sprawdź, że testy się wykonały.
+- `tests/test_extension_game_in_progress.py`: odczyt listy ruchów na próbkach stron i wysyłanie przez proces tła, w Chromium z Playwright; `chrome` i `fetch` podstawia test, a każde żądanie strony obsługuje on sam (bez sieci). Bez Playwright w tym samym Pythonie co `pytest` albo bez jego Chromium te testy kończą się błędem, a nie pominięciem.
 
-Playwright nie jest zależnością projektu. Do testów odczytu doinstaluj go w `.venv` (pobiera pakiet i Chromium) i uruchom:
+Playwright należy do zależności deweloperskich, a Chromium instaluje przygotowanie środowiska wyżej. Same testy odczytu:
 
 ```
-python -m pip install playwright
-python -m playwright install chromium
-python -m pytest tests/test_extension_game_in_progress.py -rs
+python -m pytest tests/test_extension_game_in_progress.py
 ```
 
 Gałęzie okienka i działanie załadowanego rozszerzenia sprawdza się w Chromium z Playwright, w skrypcie poza repozytorium.
