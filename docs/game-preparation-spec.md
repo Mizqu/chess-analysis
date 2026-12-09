@@ -157,7 +157,7 @@ Stan partii w toku istnieje od pierwszego przyjętego żądania z 4.2 do: końca
 ## 8. Wydajność
 
 - Trasa 4.2: odpowiedź w ciągu 0,1 s niezależnie od liczenia (liczenie idzie w tle).
-- Czas od końca partii do gotowego przeglądu przy przygotowanych pozycjach: cel najwyżej 30 s dla partii 40 ruchów na głębokości 20 (dziś ok. 2 minut i więcej). Liczbę potwierdza pomiar w S2 przed przeglądem; użytkownik decyduje po pomiarze, czy cel zostaje.
+- Czas od kliknięcia ikony do gotowego przeglądu przy przygotowanych pozycjach: cel najwyżej 60 s dla partii do 80 półruchów (40 ruchów) na głębokości 20 (dziś ok. 2 minut i więcej, bez przygotowania 145-233 s). Cel ustalił użytkownik 2026-12-09 po pomiarze S2 (O4); zakres bez zmian, czyli bez drugich linii w trakcie partii.
 - Liczenie w tle w czasie partii nie przekracza wątków z `engine.background`.
 
 ## 9. Kryteria akceptacji
@@ -178,7 +178,7 @@ Stan partii w toku istnieje od pierwszego przyjętego żądania z 4.2 do: końca
 | O1 | Adresy stron partii w toku i selektory listy ruchów (SAN w znakach z figurkami, kolejność, zmiana po ruchu przeciwnika) | T1: 5.2 |
 | O2 | Jak pewnie rozpoznać, że użytkownik gra tę partię, a nie ją ogląda, bez czytania nazw graczy | T1: 5.2, potwierdza S3 |
 | O3 | Jak rozpoznać na stronie standardowe szachy od zwykłej pozycji (a nie Chess960 i inne warianty) | T1: 5.2 |
-| O4 | Czy 30 s po końcu partii jest osiągalne i ile z 2 minut zajmują pozycje, a ile druga linia, książka i klasyfikacja | T3 (pomiar), S2 |
+| O4 | Czy 30 s po końcu partii jest osiągalne i ile z 2 minut zajmują pozycje, a ile druga linia, książka i klasyfikacja | Rozstrzygnięte pomiarem S2 (2026-12-08) i decyzją użytkownika (2026-12-09): cel 60 s zamiast 30 s. Z przygotowaniem: 80 półruchów 27-62 s wobec 145-233 s bez; 40 półruchów 37-47 s wobec 160-204 s. 97-99% pozostałego czasu to drugie linie (8-16 wyszukiwań po 2,3-4 s), których w trakcie partii nie liczymy (poza zakresem); po kliknięciu 0 wyszukiwań jednej linii. Komputer nigdy nie był w pełni wolny, więc 30 s nie wyszło wiarygodnie |
 
 ## 11. Źródła
 - [chess.com Fair Play Policy](https://www.chess.com/legal/fair-play): zakaz rozszerzeń i analizy partii w toku (rozdz. 2).
