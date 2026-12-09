@@ -25,7 +25,7 @@ engine:
   analysis_lines: 3
   # true: aplikacja przyjmuje ruchy partii, którą właśnie grasz, żeby przygotować jej
   # analizę przed końcem; false: ich nie przyjmuje.
-  prepare_games_in_progress: true
+  prepare_games_in_progress: false
 
 explorer:
   url: https://explorer.lichess.org

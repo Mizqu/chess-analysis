@@ -9,7 +9,7 @@ It is in the `browser_extension/` directory and works only in Chrome (not in oth
 
 ## Fair Play warning
 
-**Using the extension during a game can get your chess.com account closed.** The chess.com [Fair Play policy](https://www.chess.com/legal/fair-play) forbids extensions and automatic analysis of a game in progress during play. [Preparing the analysis during a game](#preparing-the-analysis-during-a-game) does both: the extension works on the page of the game you are playing, and the app analyses its positions before the game ends. This is so even though nothing is shown to you. You turn this on at your own risk.
+**Using the extension during a game can get your chess.com account closed.** The chess.com [Fair Play policy](https://www.chess.com/legal/fair-play) forbids extensions and automatic analysis of a game in progress during play. [Preparing the analysis during a game](#preparing-the-analysis-during-a-game) does both: the extension works on the page of the game you are playing, and the app analyses its positions before the game ends. This is so even though nothing is shown to you. It is off by default (`engine.prepare_games_in_progress: false` in `config.example.yaml`); you turn it on by setting `true` in your `config.yaml`, at your own risk.
 
 Setting [`engine.prepare_games_in_progress`](configuration.md) to `false` stops the app from taking and analysing the moves, but not the extension: it still reads the game page and sends. To stop that, turn the extension off in `chrome://extensions` and reload the open chess.com tabs; the button is then unavailable too.
 

@@ -79,7 +79,7 @@ def test_example_configuration_is_valid(config_data, write_config):
 
     assert config.server.port == 8765
     # Game preparation specification 5.3.
-    assert config.engine.prepare_games_in_progress is True
+    assert config.engine.prepare_games_in_progress is False
     # The starting values of the specification, chapter 7.
     assert config.classification.model_dump() == {
         "excellent_max_loss": 0.02,

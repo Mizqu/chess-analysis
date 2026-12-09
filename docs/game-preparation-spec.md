@@ -130,7 +130,7 @@ Brak przycisku w trakcie własnej partii wynika z kodu klienta chess.com; strony
 
 | Klucz | Znaczenie | Wartość w `config.yaml` |
 |---|---|---|
-| `engine.prepare_games_in_progress` | `true`: aplikacja przyjmuje ruchy partii w toku i liczy je w tle; `false`: trasa 4.2 odpowiada 404 | `true` |
+| `engine.prepare_games_in_progress` | `true`: aplikacja przyjmuje ruchy partii w toku i liczy je w tle; `false`: trasa 4.2 odpowiada 404 | `false` |
 
 ### 5.4 Stan partii w toku
 
