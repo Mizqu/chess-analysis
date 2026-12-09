@@ -54,9 +54,22 @@ def substitute() -> ChessComSubstitute:
 
 
 @pytest.fixture
-def start(config_data, write_config, substitute, clock):
-    """A running application, whose synchronisation has made its first check."""
+def start(config_data, write_config, substitute, clock, monkeypatch):
+    """A running application, whose synchronisation has finished its first check.
+
+    The check is over once it has published its status: its state is stored by then, so
+    a test that compares the data directory or the announcements starts when both are
+    quiet. The status alone shows the check before its state is written.
+    """
     clients: list[TestClient] = []
+    published: list[str] = []
+    publish = GameFeed.publish
+
+    def record(feed: GameFeed, name: str, data: dict) -> None:
+        publish(feed, name, data)
+        published.append(name)
+
+    monkeypatch.setattr(GameFeed, "publish", record)
 
     def start() -> TestClient:
         app = create_app(
@@ -64,10 +77,11 @@ def start(config_data, write_config, substitute, clock):
             chess_com_transport=httpx.MockTransport(substitute),
             monotonic=clock,
         )
+        checks = published.count("sync_status")
         client = TestClient(app, base_url=OWN_ADDRESS)
         client.__enter__()
         clients.append(client)
-        wait_for(lambda: client.get("/api/games").json()["sync"]["checked_at"] is not None)
+        wait_for(lambda: published.count("sync_status") > checks)
         return client
 
     yield start
