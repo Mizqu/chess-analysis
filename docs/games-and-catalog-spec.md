@@ -160,6 +160,7 @@ Ostatnio wybrana liczba linii i głębokość (w tym "bez limitu") zapisują si�
 
 - Szachownica od strony koloru użytkownika, pasek oceny i analiza na żywo (4.3), przechodzenie po ruchach (przyciski, strzałki, kliknięcie ruchu).
 - Lista ruchów z kategoriami obu stron; ruchy użytkownika wyróżnione. Kategorie partii pochodzą z analizy w tle (4.9). Ruchy zagrane na szachownicy poza partią są klasyfikowane na żywo (4.5); "Wróć do partii" wraca do jej przebiegu.
+- Dane przeglądu dają każdemu ruchowi `spent`: sekundy namysłu gracza, liczone przy odczycie (bez zmian w analizie i zapisanych danych) ze wzoru: poprzedni zegar tego samego gracza - zegar po ruchu + przyrost z `time_control` (chess.com: `600`, `600+5`; dla dziennego `1/86400` i dla tempa bez przyrostu przyrost 0), nie mniej niż 0. Pierwszy ruch każdego gracza ma 0. `spent` jest puste (null), gdy ruch nie ma zegara, gdy nie ma go poprzedni ruch gracza albo gdy `time_control` jest nieczytelny (przyrostu się nie zgaduje; pierwsze ruchy graczy zostają wtedy przy 0).
 - Zejście z repertuaru (4.9.4) jest zaznaczone na liście ruchów i opisane obok szachownicy; jego linia karząca lub najlepsza odpowiedź może trafić na szachownicę jak linie Claude'a.
 - Odnośnik do partii na chess.com.
 - Checkpoint i zapisane linie w kontekście partii (4.6).
