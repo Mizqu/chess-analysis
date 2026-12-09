@@ -196,6 +196,24 @@ def test_the_live_settings_configure_the_process_that_starts_with_the_first_sear
     assert processes.processes[0].options == {"Threads": 3, "Hash": 48}
 
 
+@pytest.mark.parametrize(
+    "phase", ["initialization_seconds", "startup_seconds"], ids=["uci", "first search"]
+)
+def test_a_process_slower_to_start_than_the_limit_of_the_library_still_searches(
+    live, processes, phase
+):
+    # A cold start under load: python-chess alone gives up after 10 seconds.
+    setattr(processes, phase, 11)
+    search = start(live)
+    engine_search = processes.next_search()
+
+    engine_search.report(1, ("e7e5", 30))
+    engine_search.end()
+
+    wait_for(lambda: ended(search) == "completed")
+    assert shown(search) == (1, ["e7e5"])
+
+
 def test_one_process_serves_consecutive_searches(live, processes):
     start(live, AFTER_E4)
     processes.next_search()
