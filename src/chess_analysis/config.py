@@ -225,6 +225,9 @@ class ChessComConfig(_Section):
 class GamesConfig(_Section):
     # Of the engine's analysis of every position of a collected game.
     analysis_depth: PositiveInt
+    # Whether the analyses of earlier rules and shallower ones are made again, until
+    # the user chooses.
+    reanalyse_history: bool
 
 
 class PositionSearchConfig(_Section):

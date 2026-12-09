@@ -16,7 +16,12 @@ from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.game_collection.synchronization import Synchronization
 from chess_analysis.position_search import PositionSearch
-from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
+from chess_analysis.settings import (
+    EngineSettings,
+    HistoryReanalysisSettings,
+    PositionSearchSettings,
+    SettingsStore,
+)
 from chess_analysis.web.app import create_app
 from chess_analysis.web.position_games import position_games_router
 
@@ -253,6 +258,7 @@ def test_the_range_starts_exactly_the_days_back(
         tmp_path / "data",
         engine=EngineSettings(lines=3, depth=20),
         position_search=PositionSearchSettings(days=days, max_move=15),
+        history_reanalysis=HistoryReanalysisSettings(enabled=True),
     )
     positions = PositionSearch(
         store, settings, now=lambda: now, incomplete_months=lambda since, until: ()
@@ -517,6 +523,7 @@ def test_the_search_names_the_months_of_its_own_range(store, tmp_path):
         tmp_path / "data",
         engine=EngineSettings(lines=3, depth=20),
         position_search=PositionSearchSettings(days=40, max_move=15),
+        history_reanalysis=HistoryReanalysisSettings(enabled=True),
     )
     asked = []
 
@@ -607,6 +614,7 @@ def test_the_current_month_is_not_named_among_the_missing_ones(
         tmp_path / "data",
         engine=EngineSettings(lines=3, depth=20),
         position_search=PositionSearchSettings(days=days, max_move=15),
+        history_reanalysis=HistoryReanalysisSettings(enabled=True),
     )
     positions = PositionSearch(
         store,

@@ -102,6 +102,11 @@ games:
   # w tle wszystkie gotowe partie; głębokość 20 kosztuje około pięć razy więcej czasu
   # na pozycję niż 16.
   analysis_depth: 16
+  # Wartość startowa przeliczania historii w tle: analiz starszych reguł kategorii
+  # i płytszych niż analysis_depth. Przełącznik na stronie Partie zmienia ją w locie
+  # i zapamiętuje wybór w data_dir; false wstrzymuje tylko to przeliczanie, a nowe
+  # partie i „Analizuj ponownie” działają dalej.
+  reanalyse_history: true
 
 position_search:
   # Wartości startowe zasięgu wyszukiwania pozycji w Twoich partiach; potem obowiązuje

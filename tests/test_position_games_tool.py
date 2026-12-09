@@ -20,7 +20,12 @@ from chess_analysis.game_collection.games import Game, select_games
 from chess_analysis.game_collection.storage import GameStore
 from chess_analysis.position_search import PositionSearch
 from chess_analysis.repertoire.storage import RepertoireStore
-from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
+from chess_analysis.settings import (
+    EngineSettings,
+    HistoryReanalysisSettings,
+    PositionSearchSettings,
+    SettingsStore,
+)
 
 RECORDED_ARCHIVE = Path(__file__).parent / "fixtures" / "chess_com" / "month_archive.json"
 NOW = datetime(2026, 11, 30, 12, tzinfo=UTC)
@@ -87,6 +92,7 @@ def settings(data_dir) -> SettingsStore:
         data_dir,
         engine=EngineSettings(lines=3, depth=20),
         position_search=PositionSearchSettings(days=30, max_move=15),
+        history_reanalysis=HistoryReanalysisSettings(enabled=True),
     )
 
 

@@ -101,6 +101,14 @@ Stałe są stałymi w kodzie, nie konfiguracją: nikt nie ustawia ich inaczej na
    - kolejna próba następuje dopiero po następnym starcie.
 5. Analiza, która jest jednocześnie starszych reguł i płytsza, przechodzi jedną analizę na głębokości `games.analysis_depth` z bieżącymi regułami, nie dwie.
 6. Zmniejszenie `games.analysis_depth` niczego nie analizuje ponownie.
+7. **Wstrzymanie przeliczania historii (chess-52x).** Flaga „przeliczanie historii” wstrzymuje obie grupy przeliczania z p. 2, analizy starszych reguł kategorii i płytsze. Gdy jest wyłączona:
+   - kolejka nie zalicza do siebie partii z gotową analizą starszych reguł ani płytszą od `games.analysis_depth`;
+   - dalej działają: analiza partii bez analizy, `POST /api/games/{uuid}/analysis` i import, czyli grupa pierwsza z p. 2, oraz nadawanie otwarcia;
+   - partia przeliczana w chwili wyłączenia jest dokończona, nie przerwana; potem kolejka bierze tylko to, co wolno;
+   - stare analizy zostają widoczne i bez zmian;
+   - włączenie budzi kolejkę, która wraca do przeliczania w kolejności z p. 2, bez restartu.
+
+   Wartość startowa to `games.reanalyse_history` (config, `true` w `config.example.yaml`). Wybór użytkownika zapisuje `settings.json` (`schema_version` 3, pole `history_reanalysis`; plik w wersji 2 wczytuje się bez utraty ustawień) i obowiązuje po restarcie. `GET` i `PUT /api/settings/history-reanalysis` mają `enabled`, a odpowiedź także `waiting`: liczbę partii z grup przeliczania (bez tych, których przeliczenie się nie powiodło). Strona Partie ma przełącznik i wiersz „Przeliczanie historii wstrzymane, czeka N partii” albo, przy włączonym i niepustym, „Przeliczanie trwa, zostało N”.
 
 ### 4.4 Interfejs
 
@@ -133,7 +141,7 @@ Osobne zadanie po wdrożeniu, gdy aplikacja użytkownika skończy ponowną anali
 
 ### 5.2 Konfiguracja
 
-Bez nowych kluczy. `games.analysis_depth` dostaje dodatkowe znaczenie z 4.3. `config.example.yaml` zostaje przy 16, z komentarzem: zwiększenie przeanalizuje ponownie wszystkie gotowe partie w tle, a głębokość 20 kosztuje około pięć razy więcej czasu na pozycję niż 16. Użytkownik ustawia 20 w swoim `config.yaml` po wdrożeniu.
+Jeden nowy klucz: `games.reanalyse_history` (bool, wymagany, wartość startowa przełącznika z 4.3, p. 7). `games.analysis_depth` dostaje dodatkowe znaczenie z 4.3. `config.example.yaml` zostaje przy 16, z komentarzem: zwiększenie przeanalizuje ponownie wszystkie gotowe partie w tle, a głębokość 20 kosztuje około pięć razy więcej czasu na pozycję niż 16. Użytkownik ustawia 20 w swoim `config.yaml` po wdrożeniu.
 
 ## 6. Dane
 
