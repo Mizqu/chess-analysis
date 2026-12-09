@@ -14,7 +14,13 @@ from chess.engine import Cp
 from engine_substitute import processes  # noqa: F401  (the fixture)
 
 from chess_analysis.config import EngineConfig
-from chess_analysis.engine import Abandonment, AnalysisAbandoned, Engine, EngineError
+from chess_analysis.engine import (
+    START_TIMEOUT_SECONDS,
+    Abandonment,
+    AnalysisAbandoned,
+    Engine,
+    EngineError,
+)
 from chess_analysis.move_quality import expected_score, move_loss
 
 DEPTH = 8
@@ -637,6 +643,30 @@ def test_the_background_settings_configure_the_process(make_engine, unusable_pat
 
     assert len(request.result().lines) == 1
     assert processes.processes[0].options == {"Threads": 3, "Hash": 48}
+
+
+def test_a_process_that_is_ready_only_after_the_search_limit_of_the_library_still_analyses(
+    substituted, processes
+):
+    # A cold start with a large hash: python-chess alone gives up after 10 seconds.
+    processes.startup_seconds = 11
+
+    request = Request(substituted, START)
+    finish(processes.next_search())
+
+    assert len(request.result().lines) == 1
+    assert processes.processes[0].timeout == 10.0
+
+
+def test_a_process_that_is_never_ready_fails_the_analysis_and_leaves_no_process(
+    substituted, processes
+):
+    processes.startup_seconds = START_TIMEOUT_SECONDS + 1
+
+    request = Request(substituted, START)
+
+    assert isinstance(request.result(), EngineError)
+    assert processes.processes[0].returncode.done()
 
 
 def test_a_deferrable_analysis_searches_when_nothing_else_wants_the_engine(
