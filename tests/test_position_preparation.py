@@ -288,6 +288,24 @@ def test_a_failed_preparation_is_logged_without_the_game_and_the_next_list_is_pr
     assert processes.next_search().board.epd() == chess.Board().epd()
 
 
+def test_a_failed_preparation_names_the_class_of_the_cause_and_not_its_message(
+    start, processes, caplog  # noqa: F811
+):
+    caplog.set_level(logging.INFO)
+    client = start()
+    report(client, ["Nc3", "d6"], number=OTHER_NUMBER)
+
+    message = f"no answer for {chess.STARTING_FEN} after Nc3"
+    processes.next_search().fail(TimeoutError(message))
+
+    wait_for(lambda: "(2 półruchów)" in caplog.text)
+    warning = next(record for record in caplog.records if "(2 półruchów)" in record.getMessage())
+    assert warning.levelno == logging.WARNING
+    assert warning.getMessage().endswith(": EngineError <- TimeoutError")
+    for secret in (message, "Nc3", chess.STARTING_BOARD_FEN):
+        assert secret not in caplog.text
+
+
 def test_closing_the_application_ends_the_preparation(
     config_data, write_config, processes  # noqa: F811
 ):

@@ -53,9 +53,11 @@ class SubstituteSearch:
         self.ended.set()
         self._infos.put(_END)
 
-    def fail(self) -> None:
+    def fail(self, error: Exception | None = None) -> None:
         self.ended.set()
-        self._infos.put(chess.engine.EngineTerminatedError("engine process died unexpectedly"))
+        self._infos.put(
+            error or chess.engine.EngineTerminatedError("engine process died unexpectedly")
+        )
 
     def stop(self) -> None:
         self.stopped.set()
@@ -91,13 +93,27 @@ class SubstituteProcess:
         self.options: dict = {}
         self.searches: list[SubstituteSearch] = []
         self._started = started
+        # What python-chess bounds a command that waits for the process with.
+        self.timeout: float = 10.0
+        self._ready = False
 
     def configure(self, options: dict) -> None:
         self.options.update(options)
 
+    def ping(self) -> None:
+        """Ready once the process has got through its start, which takes the time the test
+        gave it: a longer one than `timeout` fails as it does in python-chess, but at once.
+        """
+        if not self._ready:
+            if self._started.startup_seconds > self.timeout:
+                raise TimeoutError
+            self._ready = True
+
     def analysis(self, board, limit=None, *, multipv=None, root_moves=None) -> SubstituteSearch:
         if self.returncode.done():
             raise chess.engine.EngineTerminatedError("engine process died unexpectedly")
+        # python-chess has the first search wait for the process with the same bound.
+        self.ping()
         search = SubstituteSearch(
             board, limit, multipv, self._started.end_when_stopped, self
         )
@@ -122,6 +138,8 @@ class SubstituteProcesses:
         self.searches: queue.Queue[SubstituteSearch] = queue.Queue()
         # False: a stopped search goes on until the test ends it.
         self.end_when_stopped = True
+        # How long a new process takes to get ready, in seconds that pass at once.
+        self.startup_seconds = 0.0
 
     def start(self, *args, **options) -> SubstituteProcess:
         process = SubstituteProcess(self)

@@ -85,12 +85,13 @@ class PositionPreparation:
                 self._analyser.analyse_positions(preparation.moves, preparation.abandonment)
             except AnalysisAbandoned:
                 pass
-            # Without the messages, which could name a position. The next list is tried.
+            # Only the classes of the errors, not the messages, which could name a
+            # position. The next list is tried.
             except (EngineError, OSError) as error:
                 _log.warning(
                     "Nie przygotowano pozycji partii w toku (%d półruchów): %s",
                     len(preparation.moves),
-                    type(error).__name__,
+                    _cause_classes(error),
                 )
             except Exception as error:
                 _log.error(
@@ -109,3 +110,14 @@ class PositionPreparation:
             self._running = _Preparation(self._waiting, Abandonment())
             self._waiting = None
             return self._running
+
+
+def _cause_classes(error: BaseException) -> str:
+    """The class of `error` and of every error it was raised from, as `A <- B`."""
+    classes = []
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        classes.append(type(error).__name__)
+        error = error.__cause__
+    return " <- ".join(classes)

@@ -35,6 +35,10 @@ from chess_analysis.json_files import write_json
 _CACHE_DIRECTORY = Path("cache", "engine")
 _CACHE_SCHEMA_VERSION = 1
 _EXIT_TIMEOUT_SECONDS = 5
+# How long a new process may take to be ready after its settings: it sets up its
+# threads and clears its hash memory, which python-chess would give 10 seconds to when
+# the first search asks for it.
+START_TIMEOUT_SECONDS = 60
 # How often an analysis that waits for its turn looks whether it still should.
 _WAITING_CHECK_SECONDS = 0.05
 # python-chess reports a dead process with its own errors or, when its event loop
@@ -184,6 +188,18 @@ class EngineProcess:
         except PROCESS_FAILURES as error:
             _stop(process)
             raise EngineError(f"Silnik {path} odrzucił ustawienia: {error}") from error
+        # The first search must not wait for the process to get ready within the
+        # library's limit, which a cold start with a large hash can exceed.
+        searching_timeout = process.timeout
+        process.timeout = START_TIMEOUT_SECONDS
+        try:
+            process.ping()
+        except PROCESS_FAILURES as error:
+            _stop(process)
+            raise EngineError(
+                f"Silnik {path} nie był gotowy po uruchomieniu: {type(error).__name__}"
+            ) from error
+        process.timeout = searching_timeout
         return process
 
 
