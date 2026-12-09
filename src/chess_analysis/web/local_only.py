@@ -2,9 +2,10 @@
 
 Listening on the loopback address keeps other computers out. The `Host` check
 stops DNS rebinding and the `Origin` check stops other web pages open in the
-user's browser from calling the application. The browser extension that sends a
-finished game has an `Origin` of its own, accepted for that one route only
-(finished game import specification 4.3).
+user's browser from calling the application. The browser extension has an `Origin`
+of its own, accepted only for the two routes that it sends to: the finished game
+(finished game import specification 4.3) and the moves of the game in progress
+(game preparation specification 4.2).
 """
 
 from starlette.datastructures import Headers
@@ -19,7 +20,7 @@ _POLICY_VIOLATION = 1008
 # The extension in `browser_extension/` has a fixed identifier, which its manifest's key gives.
 EXTENSION_ORIGIN = "chrome-extension://ehgbdjmpihoglalecefjpjipgpchpdji"
 _EXTENSION_METHOD = "POST"
-_EXTENSION_PATH = "/api/games/import"
+_EXTENSION_PATHS = frozenset({"/api/games/import", "/api/games/in-progress"})
 
 
 class LocalOnlyMiddleware:
@@ -49,7 +50,7 @@ class LocalOnlyMiddleware:
         if (
             scope["type"] == "http"
             and scope["method"] == _EXTENSION_METHOD
-            and scope["path"] == _EXTENSION_PATH
+            and scope["path"] in _EXTENSION_PATHS
         ):
             origins = origins | {EXTENSION_ORIGIN}
         # A request without `Origin` is a navigation or comes from outside a browser.

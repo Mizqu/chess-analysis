@@ -11,6 +11,9 @@ not asked either.
 The engine searches as many positions of the game at once as it has processes; the
 result does not depend on how many, nor on which search ends first.
 
+The one-line analyses of the positions can also be made on their own, ahead of the
+analysis of the game, which then finds them in the engine's cache.
+
 A ready analysis whose categories earlier rules gave (position games
 specification 4.9), or that is shallower than `games.analysis_depth` (game accuracy
 specification 4.3), is made anew in the same way. It is then as deep as configured,
@@ -20,7 +23,7 @@ before.
 
 import concurrent.futures
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from types import TracebackType
 
@@ -127,6 +130,29 @@ class _Searches:
             self._pool.shutdown(wait=True, cancel_futures=True)
 
 
+def _positions(moves: Sequence[chess.Move]) -> list[chess.Board]:
+    """The position before every move from the initial one, and the one after the last."""
+    boards = [chess.Board()]
+    for move in moves:
+        boards.append(boards[-1].copy())
+        boards[-1].push(move)
+    return boards
+
+
+def _first_lines(
+    searches: _Searches, boards: Sequence[chess.Board], workers: int
+) -> Iterator[Analysis]:
+    """The analysis of each of `boards` with one line, in their order.
+
+    Up to `workers` of them are under way from the one that is waited for.
+    """
+    started: list[Callable[[], Analysis]] = []
+    for index in range(len(boards)):
+        while len(started) < min(index + workers, len(boards)):
+            started.append(searches.start(boards[len(started)], _LINES))
+        yield started[index]()
+
+
 class GameAnalyser:
     """`depth` is that of the engine's analysis of every position of a game analysed
     for the first time or again, and the least of a recalculation.
@@ -175,6 +201,20 @@ class GameAnalyser:
             record, explorer, abandonment, report, depth=self._depth
         )
         return AnalysedGame(analysis, self._variant_key(game, record, explorer))
+
+    def analyse_positions(
+        self, moves: Sequence[chess.Move], abandonment: Abandonment
+    ) -> None:
+        """Put in the engine's cache the one-line analysis of every position of `moves`,
+        played from the initial one, where `analyse` of a game with these moves finds it.
+
+        Raises `AnalysisAbandoned`, `EngineError`, and `OSError` when the cache cannot
+        be written. Blocks while other work uses the engine.
+        """
+        workers = self._engine.processes
+        with _Searches(self._engine, self._depth, abandonment, workers) as searches:
+            for _ in _first_lines(searches, _positions(moves), workers):
+                pass
 
     def recalculate(self, game: Game, abandonment: Abandonment) -> GameAnalysis:
         """The ready analysis of `game` made anew, as deep as `depth` or, where it
@@ -228,28 +268,16 @@ class GameAnalyser:
         if require_theory and BookStatus.UNKNOWN in statuses:
             raise TheoryUnavailable("Baza partii mistrzów jest niedostępna.")
         total = len(record.moves) + 1
-        # The position before every move, and the one after the last.
-        boards = [chess.Board()]
-        for played in record.moves:
-            boards.append(boards[-1].copy())
-            boards[-1].push(played.move)
+        boards = _positions([played.move for played in record.moves])
         workers = self._engine.processes
         with _Searches(self._engine, depth, abandonment, workers) as searches:
-            started: list[Callable[[], Analysis]] = []
-
-            def ahead(index: int) -> None:
-                """Start the analysis of every position up to `index`."""
-                while len(started) <= min(index, total - 1):
-                    started.append(searches.start(boards[len(started)], _LINES))
-
-            ahead(workers - 1)
-            analyses = [started[0]()]
+            found = _first_lines(searches, boards, workers)
+            analyses = [next(found)]
             report(1, total)
             moves = []
             for index, (played, status) in enumerate(zip(record.moves, statuses, strict=True)):
                 board = boards[index]
-                ahead(index + workers)
-                analyses.append(started[index + 1]())
+                analyses.append(next(found))
                 before, after = analyses[index], analyses[index + 1]
                 two_lines = None
                 if needs_second_line(

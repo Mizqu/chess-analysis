@@ -11,9 +11,10 @@ All keys in `config.yaml` are required; the code has no default values. With a m
 | `engine.path` | Stockfish executable; must exist |
 | `engine.live.threads`, `engine.live.hash_mb` | threads and memory (MB) of the live process, which analyses the displayed position |
 | `engine.background.processes` | number of background Stockfish processes (positive integer); game analysis submits the positions of one game in parallel, at most as many at once as there are processes |
-| `engine.background.threads`, `engine.background.hash_mb` | threads and memory (MB) of each background process: repertoire building, Claude's analysis tool and game analysis |
+| `engine.background.threads`, `engine.background.hash_mb` | threads and memory (MB) of each background process: repertoire building, Claude's analysis tool, game analysis and the preparation of a game in progress |
 | `engine.build_depth` | analysis depth when building the repertoire |
 | `engine.analysis_depth` (8-30), `engine.analysis_lines` (1-10) | initial values for the analysis of the displayed position |
+| `engine.prepare_games_in_progress` | `true`: the app takes the moves of the game you are playing (`POST /api/games/in-progress`, sent by the [Chrome extension](chrome-extension.md#preparing-the-analysis-during-a-game)) and analyses its positions in the background at depth `games.analysis_depth`, before the game ends. It keeps the moves in memory only, for one game, until you send the finished game, another game is reported or 15 minutes pass without a report, and shows nothing of them. This breaks the chess.com Fair Play policy and can get your account closed: read the [warning](chrome-extension.md#fair-play-warning). `false` (the value in `config.example.yaml`): that route answers 404; the extension still reads the game page and sends. Set `true` only if you accept the risk |
 | `explorer.url` | address of the Lichess Opening Explorer |
 | `explorer.ratings` | Lichess rating bands: 0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500 |
 | `explorer.speeds` | time controls: `ultraBullet`, `bullet`, `blitz`, `rapid`, `classical`, `correspondence` |
@@ -45,7 +46,7 @@ All keys in `config.yaml` are required; the code has no default values. With a m
 | `chess_com.poll_seconds` | interval in seconds between checks of the current month (integer from 1) |
 | `chess_com.idle_poll_seconds` | longer interval in seconds when there has been no new game for a long time (integer from 1) |
 | `chess_com.idle_after_minutes` | after how many minutes without a new game the longer interval applies (integer from 1) |
-| `games.analysis_depth` | analysis depth for each position of a collected game (integer from 1); after an increase the app [analyses the shallower games again](game-analysis.md#recomputing-analyses) |
+| `games.analysis_depth` | analysis depth for each position of a collected game, and of the positions [prepared](chrome-extension.md#preparing-the-analysis-during-a-game) while a game is played (integer from 1); after an increase the app [analyses the shallower games again](game-analysis.md#recomputing-analyses) |
 | `position_search.days` (1-90), `position_search.max_move` (1-20) | initial values for [position search in games](position-search.md): how many days back and up to which move of the game; the days back are also the range whose [months the app fetches](game-collection.md#synchronization) |
 
 ## Lichess token

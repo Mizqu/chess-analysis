@@ -35,6 +35,12 @@ from chess_analysis.json_files import write_json
 _CACHE_DIRECTORY = Path("cache", "engine")
 _CACHE_SCHEMA_VERSION = 1
 _EXIT_TIMEOUT_SECONDS = 5
+# What python-chess gives a process to answer before it gives up, instead of its 10 s. Only
+# the start waits for answers: the process loads its networks, then the first search waits
+# for it to set up its threads and allocate and clear its hash, which a cold start under
+# load can take longer than 10 s to do. A later search does not wait for an answer before it
+# starts, so this limit bounds nothing after the first one.
+_START_TIMEOUT_SECONDS = 60
 # How often an analysis that waits for its turn looks whether it still should.
 _WAITING_CHECK_SECONDS = 0.05
 # python-chess reports a dead process with its own errors or, when its event loop
@@ -174,7 +180,9 @@ class EngineProcess:
     def _start(self) -> chess.engine.SimpleEngine:
         path = self._path
         try:
-            process = chess.engine.SimpleEngine.popen_uci(str(path))
+            process = chess.engine.SimpleEngine.popen_uci(
+                str(path), timeout=_START_TIMEOUT_SECONDS
+            )
         except PROCESS_FAILURES as error:
             raise EngineError(f"Nie można uruchomić silnika {path}: {error!r}") from error
         try:
@@ -184,6 +192,9 @@ class EngineProcess:
         except PROCESS_FAILURES as error:
             _stop(process)
             raise EngineError(f"Silnik {path} odrzucił ustawienia: {error}") from error
+        # No `ping` here: python-chess logs every line that arrives while it waits for
+        # `readyok`, such as "info string Using 4 threads", as unexpected output. The first
+        # search waits for readiness itself and reads those lines as info.
         return process
 
 

@@ -141,7 +141,7 @@ T3 jest w fali 1, bo zastąpienie danymi z archiwum nie zależy od importu. T4 k
 - **Cel:**
   - `browser_extension/`: manifest z kluczem i uprawnieniami z 4.1, okienko według 4.1, strona opcji, ikony;
   - test `pytest` sprawdzający dokładny zbiór pól uprawnień w manifeście, brak `content_scripts` i `background` oraz zgodność identyfikatora z kluczu ze stałą aplikacji;
-  - README: sekcja "Rozszerzenie Chrome" (instalacja, opcje, zasada z 2.1, prośba Chrome o sieć lokalną według T1, praca z aplikacją w Dockerze);
+  - README: sekcja "Rozszerzenie Chrome" (instalacja, opcje, prośba Chrome o sieć lokalną według T1, praca z aplikacją w Dockerze);
   - `TESTING.md` według sekcji wyżej.
 - **Poza zakresem:** zmiany po stronie aplikacji (T4). Okienko przyjmuje kontrakt trasy z 5.2. Do czasu scalenia T4 sprawdza się je na zastępczym serwerze w skrypcie.
 - **Gotowe, gdy:** w Chromium z Playwright okienko przechodzi każdą gałąź z 4.1 na zastępczym serwerze z kontraktem 5.2, bez błędów w konsoli rozszerzenia.

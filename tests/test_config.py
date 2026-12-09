@@ -17,7 +17,7 @@ server server.port data_dir
 engine engine.path engine.live engine.live.threads engine.live.hash_mb
 engine.background engine.background.threads engine.background.hash_mb
 engine.background.processes engine.build_depth
-engine.analysis_depth engine.analysis_lines
+engine.analysis_depth engine.analysis_lines engine.prepare_games_in_progress
 explorer explorer.url explorer.ratings explorer.speeds explorer.request_interval_seconds
 repertoire repertoire.variant_count repertoire.split_move repertoire.min_move
 repertoire.target_move repertoire.min_branch_share repertoire.min_path_share
@@ -78,6 +78,8 @@ def test_example_configuration_is_valid(config_data, write_config):
     config = load_config(write_config(data))
 
     assert config.server.port == 8765
+    # Game preparation specification 5.3.
+    assert config.engine.prepare_games_in_progress is False
     # The starting values of the specification, chapter 7.
     assert config.classification.model_dump() == {
         "excellent_max_loss": 0.02,
@@ -136,6 +138,8 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("engine.build_depth", True),
         ("engine.analysis_depth", 31),
         ("engine.analysis_lines", 11),
+        ("engine.prepare_games_in_progress", "true"),
+        ("engine.prepare_games_in_progress", 1),
         ("explorer.url", "explorer.lichess.org"),
         ("explorer.ratings", [1300]),
         ("explorer.ratings", []),

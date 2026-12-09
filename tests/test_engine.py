@@ -2,8 +2,10 @@
 
 import json
 import logging
+import math
 import os
 import signal
+import sys
 import threading
 import time
 from pathlib import Path
@@ -18,6 +20,9 @@ from chess_analysis.engine import Abandonment, AnalysisAbandoned, Engine, Engine
 from chess_analysis.move_quality import expected_score, move_loss
 
 DEPTH = 8
+# Stockfish behind a proxy that answers its start late, and how late.
+SLOW_START = Path(__file__).with_name("slow_start_engine.py")
+SLOW_START_SECONDS = 11
 # Deep enough that one thread is still searching when a test interrupts it.
 ENDLESS_DEPTH = 60
 WAIT_SECONDS = 20
@@ -41,6 +46,7 @@ def settings(path: Path, **change) -> EngineConfig:
         "build_depth": DEPTH,
         "analysis_depth": DEPTH,
         "analysis_lines": 3,
+        "prepare_games_in_progress": True,
     }
     return EngineConfig(**(values | change))
 
@@ -132,6 +138,47 @@ class RunningAnalysis:
         self._thread.join(WAIT_SECONDS)
         assert not self._thread.is_alive(), "the analysis did not end"
         return self.outcome
+
+
+@pytest.mark.engine
+def test_starting_the_process_and_the_first_search_log_no_warning(
+    make_engine, stockfish_path, caplog
+):
+    # Stockfish answers a changed thread count with a line of its own ("info string
+    # Using 2 threads"), which python-chess logs as unexpected whenever it reads the line
+    # while it only waits for readiness.
+    engine = make_engine(
+        stockfish_path, background={"threads": 2, "hash_mb": 16, "processes": 1}
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        engine.analyse(chess.Board(START), DEPTH, 1)
+
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+@pytest.mark.engine
+def test_a_real_process_slower_to_start_than_the_limit_of_the_library_analyses_without_warning(
+    make_engine, stockfish_path, caplog, monkeypatch
+):
+    # The real python-chess against Stockfish behind a proxy that holds back the first `uci`
+    # and the first `isready` by 11 s each: the process start and its first search.
+    popen_uci = chess.engine.SimpleEngine.popen_uci
+
+    def slow(command, **options):
+        proxy = [sys.executable, str(SLOW_START), command, str(SLOW_START_SECONDS)]
+        return popen_uci(proxy, **options)
+
+    monkeypatch.setattr(chess.engine.SimpleEngine, "popen_uci", slow)
+    engine = make_engine(
+        stockfish_path, background={"threads": 2, "hash_mb": 16, "processes": 1}
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        analysis = engine.analyse(chess.Board(START), DEPTH, 1)
+
+    assert len(analysis.lines) == 1
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
 @pytest.mark.engine
@@ -636,6 +683,32 @@ def test_the_background_settings_configure_the_process(make_engine, unusable_pat
 
     assert len(request.result().lines) == 1
     assert processes.processes[0].options == {"Threads": 3, "Hash": 48}
+
+
+@pytest.mark.parametrize(
+    "phase", ["initialization_seconds", "startup_seconds"], ids=["uci", "first search"]
+)
+def test_a_process_slower_to_start_than_the_limit_of_the_library_still_analyses(
+    substituted, processes, phase
+):
+    # A cold start under load: python-chess alone gives up after 10 seconds.
+    setattr(processes, phase, 11)
+
+    request = Request(substituted, START)
+    finish(processes.next_search())
+
+    assert len(request.result().lines) == 1
+
+
+def test_a_process_that_is_never_ready_fails_the_analysis_and_leaves_no_process(
+    substituted, processes
+):
+    processes.startup_seconds = math.inf
+
+    request = Request(substituted, START)
+
+    assert isinstance(request.result(), EngineError)
+    assert processes.processes[0].returncode.done()
 
 
 def test_a_deferrable_analysis_searches_when_nothing_else_wants_the_engine(
