@@ -142,6 +142,23 @@ class RunningAnalysis:
 
 
 @pytest.mark.engine
+def test_starting_the_process_and_the_first_search_log_no_warning(
+    make_engine, stockfish_path, caplog
+):
+    # Stockfish answers a changed thread count with a line of its own ("info string
+    # Using 2 threads"), which python-chess logs as unexpected whenever it reads the line
+    # while it only waits for readiness.
+    engine = make_engine(
+        stockfish_path, background={"threads": 2, "hash_mb": 16, "processes": 1}
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        engine.analyse(chess.Board(START), DEPTH, 1)
+
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+@pytest.mark.engine
 @pytest.mark.parametrize("fen", [START, AFTER_E4], ids=["white", "black"])
 @pytest.mark.parametrize("count", [1, 3, 10])
 def test_requested_number_of_lines_comes_best_first(engine, fen, count):

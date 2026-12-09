@@ -35,9 +35,8 @@ from chess_analysis.json_files import write_json
 _CACHE_DIRECTORY = Path("cache", "engine")
 _CACHE_SCHEMA_VERSION = 1
 _EXIT_TIMEOUT_SECONDS = 5
-# How long a new process may take to be ready after its settings: it sets up its
-# threads and clears its hash memory, which python-chess would give 10 seconds to when
-# the first search asks for it.
+# How long the first search of a new process may take to start: the process sets up its
+# threads and clears its hash memory first, which python-chess gives 10 seconds to.
 START_TIMEOUT_SECONDS = 60
 # How often an analysis that waits for its turn looks whether it still should.
 _WAITING_CHECK_SECONDS = 0.05
@@ -142,6 +141,8 @@ class EngineProcess:
         self._handling = threading.Lock()
         self._process: chess.engine.SimpleEngine | None = None
         self._closed = False
+        # What bounds the start of a search once the process is ready.
+        self._searching_timeout: float | None = None
 
     def running(self) -> chess.engine.SimpleEngine:
         """The process, started now when there is none; raises `EngineError`."""
@@ -159,6 +160,11 @@ class EngineProcess:
         """Raise `EngineError` once the process has been closed."""
         if self._closed:
             raise EngineError("Silnik jest zamknięty.")
+
+    def settled(self, process: chess.engine.SimpleEngine) -> None:
+        """The first search of `process` has started: it is ready, so a search that does not
+        start soon is a failure again."""
+        process.timeout = self._searching_timeout
 
     def discard(self, process: chess.engine.SimpleEngine) -> None:
         """End `process`, which failed; the next use starts another one."""
@@ -188,18 +194,12 @@ class EngineProcess:
         except PROCESS_FAILURES as error:
             _stop(process)
             raise EngineError(f"Silnik {path} odrzucił ustawienia: {error}") from error
-        # The first search must not wait for the process to get ready within the
-        # library's limit, which a cold start with a large hash can exceed.
-        searching_timeout = process.timeout
+        # The first search waits for the process to get ready, which a cold start with a
+        # large hash can take longer than the library's limit. Waiting in a command of its
+        # own (`ping`) would log every line that the process prints meanwhile, such as
+        # "info string Using 4 threads", as unexpected output; the search reads them as info.
+        self._searching_timeout = process.timeout
         process.timeout = START_TIMEOUT_SECONDS
-        try:
-            process.ping()
-        except PROCESS_FAILURES as error:
-            _stop(process)
-            raise EngineError(
-                f"Silnik {path} nie był gotowy po uruchomieniu: {type(error).__name__}"
-            ) from error
-        process.timeout = searching_timeout
         return process
 
 
@@ -468,6 +468,7 @@ class Engine:
             search = process.analysis(
                 board, chess.engine.Limit(depth=depth), multipv=count, root_moves=moves
             )
+            engine.settled(process)
             with abandonment.stopping(lambda: end_search(search)):
                 search.wait()
             # A stopped search ends too, with a result that must not be used.
