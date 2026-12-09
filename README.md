@@ -59,9 +59,9 @@ The `browser_extension/` directory holds a Chrome extension. It is loaded unpack
 - **After a game:** a click on its toolbar button sends the finished game to the app and opens its review, without waiting for the chess.com monthly archive.
 - **During a game:** while you play a live game of standard chess, the extension reads its move list on the chess.com page and sends it to the app after each move. The app analyses the positions in the background and shows nothing about the game, so that the review is ready sooner after it ends.
 
-**Warning: this can get your chess.com account closed.** The chess.com [Fair Play policy](https://www.chess.com/legal/fair-play) forbids extensions and automatic analysis of a game in progress during play. This feature does both, even though nothing is shown to you. You turn it on at your own risk.
+**Warning: this can get your chess.com account closed.** The chess.com [Fair Play policy](https://www.chess.com/legal/fair-play) forbids extensions and automatic analysis of a game in progress during play. This feature does both, even though nothing is shown to you. It is off in `config.example.yaml` (`engine.prepare_games_in_progress: false`); you turn it on by setting `true` in your `config.yaml`, at your own risk.
 
-The key [`engine.prepare_games_in_progress`](docs/guide/configuration.md) in `config.yaml` decides whether the app takes and analyses the moves (`true`) or not (`false`). `false` does not stop the extension from reading the game page and sending; for that, turn the extension off in `chrome://extensions` and reload the open chess.com tabs.
+The key [`engine.prepare_games_in_progress`](docs/guide/configuration.md) in `config.yaml` decides whether the app takes and analyses the moves (`true`) or not (`false`, the value in `config.example.yaml`). `false` does not stop the extension from reading the game page and sending; for that, turn the extension off in `chrome://extensions` and reload the open chess.com tabs.
 
 Extension permissions: `activeTab`, `storage`, access to `127.0.0.1` and `localhost`, a content script on `https://www.chess.com/play/online*` and `https://www.chess.com/game/*`, and a background service worker.
 
