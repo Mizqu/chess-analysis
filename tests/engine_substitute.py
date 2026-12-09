@@ -100,7 +100,7 @@ class SubstituteProcess:
     def configure(self, options: dict) -> None:
         self.options.update(options)
 
-    def ping(self) -> None:
+    def _get_ready(self) -> None:
         """Ready once the process has got through its start, which takes the time the test
         gave it: a longer one than `timeout` fails as it does in python-chess, but at once.
         """
@@ -112,8 +112,8 @@ class SubstituteProcess:
     def analysis(self, board, limit=None, *, multipv=None, root_moves=None) -> SubstituteSearch:
         if self.returncode.done():
             raise chess.engine.EngineTerminatedError("engine process died unexpectedly")
-        # python-chess has the first search wait for the process with the same bound.
-        self.ping()
+        # python-chess has the start of the first search wait for the process.
+        self._get_ready()
         search = SubstituteSearch(
             board, limit, multipv, self._started.end_when_stopped, self
         )
