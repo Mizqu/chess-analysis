@@ -259,8 +259,158 @@
     visibility: hidden;
 }
 
+/* A player's clock above or below the board, in the width of its frame. */
+.board-clock {
+    display: flex;
+    width: var(--frame-size);
+    align-items: center;
+    margin: 0 0 0 var(--board-indent);
+    padding: 5px 14px;
+    border: 1px solid var(--felt-panel-line);
+    border-radius: var(--radius);
+    background: var(--felt-panel);
+    font-size: 13px;
+}
+
+.board-clock[hidden] {
+    display: none;
+}
+
+.board-clock .value {
+    margin-left: auto;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+}
+
 /* Under the controls: whether the board follows the game. */
 [data-position].off-game {
     border-color: var(--brass);
     font-weight: 650;
+}
+
+/* The time of a move, after its name and badge, at the right edge of its button. */
+.game-moves .moves button:has(.move-time) {
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+.game-moves .move-time {
+    order: 2;
+    margin-left: auto;
+    padding-left: 8px;
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    font-weight: 450;
+    white-space: nowrap;
+}
+
+/* The chart of the time that the moves took. */
+.time-chart {
+    --own-series: var(--category-great);
+    --opponent-series: var(--category-mistake);
+}
+
+.time-chart > h2 {
+    margin: 0 0 6px;
+}
+
+.time-chart-plot {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.time-chart-plot .axis-base {
+    stroke: var(--ink-soft);
+    stroke-width: 1;
+}
+
+.time-chart-plot .axis-grid {
+    stroke: var(--ivory-line);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+}
+
+.time-chart-plot .axis-label {
+    fill: var(--ink-soft);
+    font-size: 10px;
+}
+
+.time-chart-plot .series {
+    fill: none;
+    stroke-width: 1.2;
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.time-chart-plot .series.own,
+.time-chart-plot .own .marker {
+    stroke: var(--own-series);
+}
+
+.time-chart-plot .series.opponent,
+.time-chart-plot .opponent .marker {
+    stroke: var(--opponent-series);
+}
+
+.time-chart-plot .own .marker {
+    fill: var(--own-series);
+}
+
+.time-chart-plot .opponent .marker {
+    fill: var(--opponent-series);
+}
+
+.time-chart-plot .hit {
+    fill: transparent;
+    cursor: pointer;
+}
+
+.time-chart-plot .point {
+    outline: none;
+}
+
+.time-chart-plot .point:hover .marker,
+.time-chart-plot .point:focus-visible .marker {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+/* The move that the board shows: larger, with a ring in the colour of the text. */
+.time-chart-plot .point.current .marker {
+    stroke: var(--ink);
+    stroke-width: 2.4;
+    transform-box: fill-box;
+    transform-origin: center;
+    scale: 1.6;
+}
+
+.time-chart-readout {
+    min-height: 1.3em;
+    margin: 4px 0 0;
+    font-weight: 650;
+}
+
+.time-chart-legend {
+    margin: 2px 0 0;
+    font-size: 12px;
+}
+
+.time-chart-legend .key {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-left: 6px;
+}
+
+.time-chart-legend .key.own {
+    border-radius: 50%;
+    background: var(--own-series);
+}
+
+.time-chart-legend .key.opponent {
+    background: var(--opponent-series);
+    transform: rotate(45deg) scale(0.85);
 }

@@ -6,6 +6,7 @@
 
 import {createAnalysedBoard} from "./analysed_board.js"
 import {requestJson} from "./api.js"
+import {clocksAfter, createBoardClocks} from "./board_clocks.js"
 import {createChatPanel} from "./chat_panel.js"
 import {
     INITIAL_FEN, formatAccuracy, formatLine, formatLocalDate, numberedMove, positionKey,
@@ -18,6 +19,7 @@ import * as navigation from "./navigation.js"
 import {createPositions} from "./positions.js"
 import {button, element, whenChanged} from "./rendering.js"
 import {createSavedLines} from "./saved_lines.js"
+import {createTimeChart} from "./time_chart.js"
 
 // The title of a line that answers the opponent's departing move, by its source, and
 // where it comes from.
@@ -62,6 +64,7 @@ export function createGameReview(
     const part = (name) => root.querySelector(`[data-${name}]`)
     const note = part("review-note")
     const row = root.querySelector(".board-row")
+    const clocks = createBoardClocks(row)
     const state = part("analysis-state")
     const bookUnknown = part("book-unknown")
     const requestProblem = part("request-problem")
@@ -115,6 +118,9 @@ export function createGameReview(
         onExplored: (count) => navigate(
             {...place, explored: place.explored.slice(0, count)}),
     })
+    const renderTimes = createTimeChart(part("time-chart"), {
+        onGoTo: (index) => navigate(navigation.goTo(place, index)),
+    })
     part("record").append(categoryLegend())
     const chat = createChatPanel(part("chat"), {
         context: () => (game === null ? null : {fen: shownFen(), game_id: game.uuid}),
@@ -156,6 +162,7 @@ export function createGameReview(
         // again, over the move to another position that is being drawn.
         row.classList.toggle("awaiting", game === null)
         if (game === null) {
+            clocks.hide()
             return
         }
 
@@ -187,6 +194,7 @@ export function createGameReview(
         })
         const fen = shownFen()
         board.show(game.color, fen, navigation.pathOf(place))
+        showClocks()
         otherGames.show({fen, color: game.color, exclude: game.uuid})
         positions.show(fen)
         const {legalMoves, failure: noMoves} = positions.get(fen)
@@ -209,6 +217,18 @@ export function createGameReview(
             canMove: legalMoves.length > 0,
         })
         renderMoves(game, place)
+        renderTimes(game, place)
+    }
+
+    // The clocks of the game's position; none for a position outside the game or a game
+    // without clocks.
+    function showClocks() {
+        const shown = navigation.isOffVariant(place) ? null : clocksAfter(game, place.index)
+        if (shown === null) {
+            clocks.hide()
+        } else {
+            clocks.show(game.color, shown)
+        }
     }
 
     function navigate(next) {

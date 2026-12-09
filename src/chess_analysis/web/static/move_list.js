@@ -1,5 +1,6 @@
 // The moves of the followed line or game, with the position on the board marked.
 
+import {formatClock, formatMoveClock, formatMoveTime} from "./clock_format.js"
 import {
     INITIAL_FEN, formatLine, formatShare, numberedMove, samePosition, sideToMove,
 } from "./formatting.js"
@@ -96,7 +97,8 @@ export function createMoveList(container, {categories, scroller = null, onGoTo, 
 // marked, and the moves tried on the board under the row of the move after which they
 // leave the game. A line from outside the game takes the place of its moves. As
 // `createMoveList` otherwise; the rendered `game` is as the server gives it, and the
-// parent of `container` scrolls to keep the shown move in sight.
+// parent of `container` scrolls to keep the shown move in sight. A move that has a
+// clock in the game shows the time left to the mover and how long the move took.
 export function createGameMoveList(container, {categories, onGoTo, onExplored}) {
     const mark = createMoveMarks(container, categories)
     const actions = {mark, onGoTo, onExplored}
@@ -113,7 +115,9 @@ export function createGameMoveList(container, {categories, onGoTo, onExplored}) 
             const index = previous + 1
             const before = place.line[previous].fen
             const note = index === departed ? "zejście z repertuaru" : null
-            const move = lineMove(place, index, "move", entry.move.san, actions, note)
+            const move = lineMove(place, index, "move", entry.move.san, actions,
+                joinNotes(note, describeTime(game.moves[previous])))
+            addTime(move, game.moves[previous])
             move.classList.toggle("own", sideToMove(before) === game.color)
             if (note !== null) {
                 move.classList.add("departure")
@@ -141,6 +145,35 @@ export function createGameMoveList(container, {categories, onGoTo, onExplored}) 
             keepInSight(container.parentElement, current)
         }
     })
+}
+
+// The time of `played`, a move of the game, beside its button; nothing for a move that
+// has no clock. The name of the button says it, so it is hidden from who hears the name.
+function addTime(move, played) {
+    const text = formatMoveClock(played.clock, played.spent)
+    if (text !== "") {
+        const time = element("span", "move-time", text)
+        time.setAttribute("aria-hidden", "true")
+        move.append(time)
+    }
+}
+
+// What a move's time says in the name of its button, or null.
+function describeTime({clock, spent}) {
+    const told = []
+    if (typeof clock === "number") {
+        told.push(`zostało ${formatClock(clock)}`)
+    }
+    if (typeof spent === "number") {
+        told.push(`ruch ${formatMoveTime(spent)}`)
+    }
+    return told.length === 0 ? null : told.join(", ")
+}
+
+// The notes that are not null, as one.
+function joinNotes(...notes) {
+    const told = notes.filter((note) => note !== null)
+    return told.length === 0 ? null : told.join(", ")
 }
 
 // Scrolls `panel`, and nothing around it, as little as shows the whole of `target`.

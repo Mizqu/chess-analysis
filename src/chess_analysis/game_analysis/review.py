@@ -11,11 +11,13 @@ from pydantic import BaseModel
 from chess_analysis.config import Opening
 from chess_analysis.game_analysis.departure import Departure, find_departure
 from chess_analysis.game_analysis.game_moves import GameRecord, read_game
+from chess_analysis.game_analysis.move_times import spent_times
 from chess_analysis.game_collection.analyses import GameAnalysis
 from chess_analysis.game_collection.games import Game, ListedGame
 from chess_analysis.move_classification import Category
 from chess_analysis.notation import line_moves
 from chess_analysis.repertoire.storage import RepertoireStore
+from chess_analysis.time_control import increment_per_move
 
 
 class GameMove(BaseModel):
@@ -25,6 +27,9 @@ class GameMove(BaseModel):
     fen: str
     # The seconds on the mover's clock after the move; null when the game has none.
     clock: float | None
+    # The seconds the mover thought over the move, from the clocks and the increment of
+    # the game's time control; null where either is unknown (specification 4.11).
+    spent: float | None
     # Both null unless the analysis is ready.
     category: Category | None
     loss: float | None
@@ -72,21 +77,29 @@ def review_game(
             [played.move for played in record.moves],
             best_moves,
         )
-    return ReviewedGame(entry, _judged_moves(record, found), found, departure)
+    return ReviewedGame(entry, _judged_moves(record, found, game.time_control), found, departure)
 
 
-def _judged_moves(record: GameRecord, analysis: GameAnalysis | None) -> tuple[GameMove, ...]:
+def _judged_moves(
+    record: GameRecord, analysis: GameAnalysis | None, time_control: str
+) -> tuple[GameMove, ...]:
     """The moves of a game, judged when there is a ready `analysis`."""
     named = line_moves(chess.Board(), [played.move for played in record.moves])
     judged = [None] * len(named) if analysis is None else analysis.moves
+    spent = spent_times(
+        [played.clock for played in record.moves], increment_per_move(time_control)
+    )
     return tuple(
         GameMove(
             uci=move.uci,
             san=move.san,
             fen=move.fen,
             clock=played.clock,
+            spent=thought,
             category=None if found is None else found.category,
             loss=None if found is None else found.loss,
         )
-        for move, played, found in zip(named, record.moves, judged, strict=True)
+        for move, played, found, thought in zip(
+            named, record.moves, judged, spent, strict=True
+        )
     )
