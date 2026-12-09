@@ -18,6 +18,7 @@ import * as navigation from "./navigation.js"
 import {createPositions} from "./positions.js"
 import {button, element, whenChanged} from "./rendering.js"
 import {createSavedLines} from "./saved_lines.js"
+import {createTimeChart} from "./time_chart.js"
 
 // The title of a line that answers the opponent's departing move, by its source, and
 // where it comes from.
@@ -115,6 +116,9 @@ export function createGameReview(
         onExplored: (count) => navigate(
             {...place, explored: place.explored.slice(0, count)}),
     })
+    const renderTimes = createTimeChart(part("time-chart"), {
+        onGoTo: (index) => navigate(navigation.goTo(place, index)),
+    })
     part("record").append(categoryLegend())
     const chat = createChatPanel(part("chat"), {
         context: () => (game === null ? null : {fen: shownFen(), game_id: game.uuid}),
@@ -209,6 +213,7 @@ export function createGameReview(
             canMove: legalMoves.length > 0,
         })
         renderMoves(game, place)
+        renderTimes(game, place)
     }
 
     function navigate(next) {

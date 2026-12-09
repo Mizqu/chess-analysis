@@ -281,3 +281,112 @@
     font-weight: 450;
     white-space: nowrap;
 }
+
+/* The chart of the time that the moves took. */
+.time-chart {
+    --own-series: var(--category-great);
+    --opponent-series: var(--category-mistake);
+}
+
+.time-chart > h2 {
+    margin: 0 0 6px;
+}
+
+.time-chart-plot {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.time-chart-plot .axis-base {
+    stroke: var(--ink-soft);
+    stroke-width: 1;
+}
+
+.time-chart-plot .axis-grid {
+    stroke: var(--ivory-line);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+}
+
+.time-chart-plot .axis-label {
+    fill: var(--ink-soft);
+    font-size: 10px;
+}
+
+.time-chart-plot .series {
+    fill: none;
+    stroke-width: 1.2;
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.time-chart-plot .series.own,
+.time-chart-plot .own .marker {
+    stroke: var(--own-series);
+}
+
+.time-chart-plot .series.opponent,
+.time-chart-plot .opponent .marker {
+    stroke: var(--opponent-series);
+}
+
+.time-chart-plot .own .marker {
+    fill: var(--own-series);
+}
+
+.time-chart-plot .opponent .marker {
+    fill: var(--opponent-series);
+}
+
+.time-chart-plot .hit {
+    fill: transparent;
+    cursor: pointer;
+}
+
+.time-chart-plot .point {
+    outline: none;
+}
+
+.time-chart-plot .point:hover .marker,
+.time-chart-plot .point:focus-visible .marker {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+/* The move that the board shows: larger, with a ring in the colour of the text. */
+.time-chart-plot .point.current .marker {
+    stroke: var(--ink);
+    stroke-width: 2.4;
+    transform-box: fill-box;
+    transform-origin: center;
+    scale: 1.6;
+}
+
+.time-chart-readout {
+    min-height: 1.3em;
+    margin: 4px 0 0;
+    font-weight: 650;
+}
+
+.time-chart-legend {
+    margin: 2px 0 0;
+    font-size: 12px;
+}
+
+.time-chart-legend .key {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-left: 6px;
+}
+
+.time-chart-legend .key.own {
+    border-radius: 50%;
+    background: var(--own-series);
+}
+
+.time-chart-legend .key.opponent {
+    background: var(--opponent-series);
+    transform: rotate(45deg) scale(0.85);
+}
