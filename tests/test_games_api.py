@@ -178,6 +178,40 @@ def test_one_game_comes_with_its_moves(filled, start):
     assert response.json()["opening_id"] == "english"
 
 
+def test_the_moves_of_a_game_come_with_the_time_spent_on_them(store, start):
+    # 600+5: White's clock 590, 585; Black's 595, 598. Worked out by hand, a move costs
+    # the previous clock - the clock after it + 5: White's second 590-585+5 = 10, Black's
+    # second 595-598+5 = 2, and each player's first move 0.
+    timed = (
+        "1. e4 {[%clk 0:09:50]} e5 {[%clk 0:09:55]} "
+        "2. Nf3 {[%clk 0:09:45]} Nc6 {[%clk 0:09:58]} *"
+    )
+    untimed = "1. e4 e5 2. Nf3 Nc6 *"
+    analysed = {
+        "state": "ready",
+        "categories_version": CATEGORIES_VERSION,
+        "depth": 16,
+        "moves": [{"uci": "e2e4", "category": "good", "loss": 0, "clock": None}] * 4,
+        "positions": [{"cp": 0, "mate": None, "best": None}] * 5,
+    }
+    entries = [old_game(1) | {"pgn": timed}, old_game(2) | {"pgn": untimed}]
+    entries = [entry | {"time_control": "600+5"} for entry in entries]
+    store.add(
+        [
+            Game.model_validate(game.model_dump() | {"analysis": analysed})
+            for game in select_games(entries, USERNAME).games
+        ]
+    )
+    client = start()
+
+    def spent(number: int) -> list:
+        game = client.get(f"/api/games/{uuids(number)[0]}").json()
+        return [move["spent"] for move in game["moves"]]
+
+    assert spent(1) == [0, 0, 10, 2]
+    assert spent(2) == [None] * 4
+
+
 def test_the_start_reads_the_accuracies_of_chess_com_for_the_collected_games(
     filled, start, substitute
 ):
