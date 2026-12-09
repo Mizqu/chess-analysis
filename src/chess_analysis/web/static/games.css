@@ -29,6 +29,16 @@
     gap: 14px;
 }
 
+#history-reanalysis {
+    grid-column: 1 / -1;
+}
+
+#history-reanalysis label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
 #month-fetch,
 #game-filters {
     display: flex;

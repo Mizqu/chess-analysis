@@ -1,5 +1,6 @@
 """Assemble the web application."""
 
+import logging
 import mimetypes
 import os
 import random
@@ -37,9 +38,14 @@ from chess_analysis.practice.progress import ProgressStore
 from chess_analysis.practice.sessions import PracticeSessions
 from chess_analysis.repertoire.build_jobs import BuildJobs
 from chess_analysis.repertoire.explanations import ExplanationStore
-from chess_analysis.repertoire.storage import RepertoireStore
+from chess_analysis.repertoire.storage import DataFileError, RepertoireStore
 from chess_analysis.saved_lines import SavedLineStore
-from chess_analysis.settings import EngineSettings, PositionSearchSettings, SettingsStore
+from chess_analysis.settings import (
+    EngineSettings,
+    HistoryReanalysisSettings,
+    PositionSearchSettings,
+    SettingsStore,
+)
 from chess_analysis.web.analysis import analysis_router
 from chess_analysis.web.builds import builds_router
 from chess_analysis.web.catalog import catalog_router
@@ -56,6 +62,8 @@ from chess_analysis.web.saved_lines import saved_lines_router
 from chess_analysis.web.settings import settings_router
 
 _STATIC_DIR = Path(__file__).parent / "static"
+
+_log = logging.getLogger(__name__)
 
 # The Windows registry can map these extensions to types that make a browser
 # refuse ES modules and style sheets.
@@ -106,7 +114,6 @@ def create_app(
         config.repertoire,
         depth=config.games.analysis_depth,
     )
-    game_analyses = AnalysisQueue(games, game_feed, analyser, config.openings)
     settings = SettingsStore(
         config.data_dir,
         engine=EngineSettings(
@@ -115,6 +122,19 @@ def create_app(
         position_search=PositionSearchSettings(
             days=config.position_search.days, max_move=config.position_search.max_move
         ),
+        history_reanalysis=HistoryReanalysisSettings(enabled=config.games.reanalyse_history),
+    )
+
+    def recalculates_history() -> bool:
+        try:
+            return settings.history_reanalysis().enabled
+        except DataFileError as error:
+            # The queue must not stop for a file that the next choice replaces.
+            _log.warning("Przeliczanie historii według konfiguracji. %s", error)
+            return config.games.reanalyse_history
+
+    game_analyses = AnalysisQueue(
+        games, game_feed, analyser, config.openings, recalculates_history
     )
     synchronization = Synchronization(
         config.chess_com,
@@ -243,7 +263,12 @@ def create_app(
     app.include_router(positions_router(explorer))
     app.include_router(saved_lines_router(config.openings, repertoires, saved_lines))
     app.include_router(
-        settings_router(settings, on_search_days_change=synchronization.request_range_check)
+        settings_router(
+            settings,
+            on_search_days_change=synchronization.request_range_check,
+            history_waiting=game_analyses.history_waiting,
+            on_history_reanalysis_enabled=game_analyses.wake,
+        )
     )
     app.include_router(position_games_router(position_search))
     app.include_router(

@@ -36,7 +36,7 @@ openings openings.0.id openings.0.name openings.0.moves openings.0.color
 assistant assistant.model
 chess_com chess_com.username chess_com.user_agent chess_com.poll_seconds
 chess_com.idle_poll_seconds chess_com.idle_after_minutes
-games games.analysis_depth
+games games.analysis_depth games.reanalyse_history
 position_search position_search.days position_search.max_move
 """.split()
 
@@ -80,6 +80,8 @@ def test_example_configuration_is_valid(config_data, write_config):
     assert config.server.port == 8765
     # Game preparation specification 5.3.
     assert config.engine.prepare_games_in_progress is False
+    # Game accuracy specification 4.3: the history is recalculated unless the user pauses it.
+    assert config.games.reanalyse_history is True
     # The starting values of the specification, chapter 7.
     assert config.classification.model_dump() == {
         "excellent_max_loss": 0.02,
@@ -104,6 +106,7 @@ def test_example_configuration_is_valid(config_data, write_config):
         config.chess_com.idle_after_minutes,
     ) == (20, 60, 30)
     assert config.games.analysis_depth == 16
+    assert config.games.reanalyse_history is True
     assert config.position_search.model_dump() == {"days": 30, "max_move": 15}
     assert [(o.name, o.color, o.position().fen()) for o in config.openings] == [
         ("Partia angielska", "white", AFTER_C4),
@@ -194,6 +197,9 @@ def test_missing_key_is_named(key, config_data, write_config):
         ("games.analysis_depth", 0),
         ("games.analysis_depth", 16.0),
         ("games.analysis_depth", "16"),
+        ("games.reanalyse_history", "true"),
+        ("games.reanalyse_history", 1),
+        ("games.reanalyse_history", None),
         ("position_search.days", 0),
         ("position_search.days", 91),
         ("position_search.days", "30"),
