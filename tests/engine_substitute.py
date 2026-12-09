@@ -88,13 +88,13 @@ def info(depth: int, number: int, moves: str, centipawns: int) -> dict:
 
 
 class SubstituteProcess:
-    def __init__(self, started: "SubstituteProcesses") -> None:
+    def __init__(self, started: "SubstituteProcesses", timeout: float) -> None:
         self.returncode: concurrent.futures.Future[int] = concurrent.futures.Future()
         self.options: dict = {}
         self.searches: list[SubstituteSearch] = []
         self._started = started
         # What python-chess bounds a command that waits for the process with.
-        self.timeout: float = 10.0
+        self.timeout = timeout
         self._ready = False
 
     def configure(self, options: dict) -> None:
@@ -138,11 +138,17 @@ class SubstituteProcesses:
         self.searches: queue.Queue[SubstituteSearch] = queue.Queue()
         # False: a stopped search goes on until the test ends it.
         self.end_when_stopped = True
-        # How long a new process takes to get ready, in seconds that pass at once.
+        # How long a new process takes to answer `uci`, and then to get ready for its first
+        # search, in seconds that pass at once.
+        self.initialization_seconds = 0.0
         self.startup_seconds = 0.0
 
-    def start(self, *args, **options) -> SubstituteProcess:
-        process = SubstituteProcess(self)
+    def start(self, *args, timeout: float = 10.0, **options) -> SubstituteProcess:
+        """Start a process as `popen_uci` does, with python-chess's default limit."""
+        # python-chess gives up a start that takes longer than the limit.
+        if self.initialization_seconds > timeout:
+            raise TimeoutError
+        process = SubstituteProcess(self, timeout)
         self.processes.append(process)
         return process
 

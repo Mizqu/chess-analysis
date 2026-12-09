@@ -35,9 +35,12 @@ from chess_analysis.json_files import write_json
 _CACHE_DIRECTORY = Path("cache", "engine")
 _CACHE_SCHEMA_VERSION = 1
 _EXIT_TIMEOUT_SECONDS = 5
-# How long the first search of a new process may take to start: the process sets up its
-# threads and clears its hash memory first, which python-chess gives 10 seconds to.
-START_TIMEOUT_SECONDS = 60
+# What python-chess gives a process to answer before it gives up, instead of its 10 s. Only
+# the start waits for answers: the process loads its networks, then the first search waits
+# for it to set up its threads and allocate and clear its hash, which a cold start under
+# load can take longer than 10 s to do. A later search does not wait for an answer before it
+# starts, so this limit bounds nothing after the first one.
+_START_TIMEOUT_SECONDS = 60
 # How often an analysis that waits for its turn looks whether it still should.
 _WAITING_CHECK_SECONDS = 0.05
 # python-chess reports a dead process with its own errors or, when its event loop
@@ -141,8 +144,6 @@ class EngineProcess:
         self._handling = threading.Lock()
         self._process: chess.engine.SimpleEngine | None = None
         self._closed = False
-        # What bounds the start of a search once the process is ready.
-        self._searching_timeout: float | None = None
 
     def running(self) -> chess.engine.SimpleEngine:
         """The process, started now when there is none; raises `EngineError`."""
@@ -160,11 +161,6 @@ class EngineProcess:
         """Raise `EngineError` once the process has been closed."""
         if self._closed:
             raise EngineError("Silnik jest zamknięty.")
-
-    def settled(self, process: chess.engine.SimpleEngine) -> None:
-        """The first search of `process` has started: it is ready, so a search that does not
-        start soon is a failure again."""
-        process.timeout = self._searching_timeout
 
     def discard(self, process: chess.engine.SimpleEngine) -> None:
         """End `process`, which failed; the next use starts another one."""
@@ -184,7 +180,9 @@ class EngineProcess:
     def _start(self) -> chess.engine.SimpleEngine:
         path = self._path
         try:
-            process = chess.engine.SimpleEngine.popen_uci(str(path))
+            process = chess.engine.SimpleEngine.popen_uci(
+                str(path), timeout=_START_TIMEOUT_SECONDS
+            )
         except PROCESS_FAILURES as error:
             raise EngineError(f"Nie można uruchomić silnika {path}: {error!r}") from error
         try:
@@ -194,12 +192,9 @@ class EngineProcess:
         except PROCESS_FAILURES as error:
             _stop(process)
             raise EngineError(f"Silnik {path} odrzucił ustawienia: {error}") from error
-        # The first search waits for the process to get ready, which a cold start with a
-        # large hash can take longer than the library's limit. Waiting in a command of its
-        # own (`ping`) would log every line that the process prints meanwhile, such as
-        # "info string Using 4 threads", as unexpected output; the search reads them as info.
-        self._searching_timeout = process.timeout
-        process.timeout = START_TIMEOUT_SECONDS
+        # No `ping` here: python-chess logs every line that arrives while it waits for
+        # `readyok`, such as "info string Using 4 threads", as unexpected output. The first
+        # search waits for readiness itself and reads those lines as info.
         return process
 
 
@@ -468,7 +463,6 @@ class Engine:
             search = process.analysis(
                 board, chess.engine.Limit(depth=depth), multipv=count, root_moves=moves
             )
-            engine.settled(process)
             with abandonment.stopping(lambda: end_search(search)):
                 search.wait()
             # A stopped search ends too, with a result that must not be used.
