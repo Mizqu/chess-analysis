@@ -102,10 +102,10 @@ Full check inputs: brak nowych specyfikacji E2E; `tests/test_browser_extension.p
 | Nr | Działanie | Oczekiwane | Wykonawca |
 |---|---|---|---|
 | S1 | Aplikacja ze Stockfishem i pustym `data_dir`, rozszerzenie w Chromium z Playwright wskazujące na nią; lokalnie serwowana strona testowa z T1, dopisująca ruchy co sekundę | po każdym ruchu aplikacja przyjmuje listę (204); w `/api/games` brak nowej partii i żadne zdarzenie SSE o niej nie wychodzi; ze strony cudzej i niestandardowej nic nie jest wysyłane | agent |
-| S2 | Ta sama partia 40 ruchów po jej końcu: kliknięcie ikony (import), pomiar czasu od importu do `ready`; to samo na świeżym `data_dir` bez przygotowania | przegląd gotowy w czasie z rozdz. 8 spec (cel 30 s); wyniki analizy takie same; liczby zapisane do decyzji użytkownika | agent |
+| S2 | Ta sama partia 40 ruchów po jej końcu: kliknięcie ikony (import), pomiar czasu od importu do `ready`; to samo na świeżym `data_dir` bez przygotowania | przegląd gotowy w czasie z rozdz. 8 spec (cel 60 s dla partii do 80 półruchów); wyniki analizy takie same; liczby zapisane do decyzji użytkownika | agent |
 | S3 | Użytkownik gra krótką partię (przeciw botowi, potem zwykłą) z rozszerzeniem w swoim Chrome i aplikacją działającą, po końcu klika ikonę | partii nie ma w aplikacji w trakcie gry; po kliknięciu otwiera się przegląd z analizą gotową po kilku sekundach; kroki dokładne opisuje agent po T4 | użytkownik |
 | S4 | Wyłączony klucz `engine.prepare_games_in_progress`; ta sama próba co S1 | trasa 404, partia przychodzi tylko z kliknięcia ikony | agent |
 
 ## Do potwierdzenia pomiarem
 
-Cel 30 s po kliknięciu ikony (spec rozdz. 8) jest założeniem. S2 go mierzy, a użytkownik decyduje, czy zostaje.
+Cel czasu po kliknięciu ikony (spec rozdz. 8) był założeniem 30 s. S2 go zmierzył (80 półruchów 27-62 s z przygotowaniem wobec 145-233 s bez; 40 półruchów 37-47 s wobec 160-204 s; 97-99% reszty to drugie linie), a użytkownik 2026-12-09 ustalił cel 60 s dla partii do 80 półruchów (O4 rozstrzygnięte).
