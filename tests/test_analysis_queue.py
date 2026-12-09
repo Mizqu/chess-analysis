@@ -77,7 +77,15 @@ class Application:
             config.repertoire,
             depth=config.games.analysis_depth,
         )
-        self.queue = AnalysisQueue(self.store, self.feed, self.analyser, config.openings)
+        # What the user chose for the recalculation of the history; the test changes it.
+        self.recalculating_history = config.games.reanalyse_history
+        self.queue = AnalysisQueue(
+            self.store,
+            self.feed,
+            self.analyser,
+            config.openings,
+            lambda: self.recalculating_history,
+        )
         self.published: list[dict] = []
 
     def add(self, *games) -> None:
@@ -1372,3 +1380,100 @@ def test_asking_again_for_a_shallower_game_being_analysed_again_analyses_it_anew
     wait_for(lambda: application.state(1) == "ready")
     assert application.game(1).analysis.depth == CONFIGURED_DEPTH
     assert application.started() == [1]
+
+# The user pauses and resumes the recalculation of the history (game accuracy
+# specification 4.3): the games of earlier rules and the shallower ones.
+
+
+def depth_of(application: Application, number: int) -> int | None:
+    """The depth of the stored analysis of a game; None while it has none."""
+    analysis = application.game(number).analysis
+    return None if analysis is None else analysis.depth
+
+
+def test_a_paused_recalculation_leaves_both_groups_of_the_history_alone(application):
+    application.recalculating_history = False
+    application.add(judged_earlier(1), judged_shallow(2), judged_earlier(3, depth=SHALLOWER_DEPTH))
+    stored = [application.game(number) for number in (1, 2, 3)]
+    application.queue.start()
+
+    time.sleep(QUIET_SECONDS)
+
+    assert application.processes.searches.empty()
+    assert application.asked == []
+    assert [application.game(number) for number in (1, 2, 3)] == stored
+    assert application.queue.history_waiting() == 3
+
+
+def test_a_paused_recalculation_still_analyses_new_games_and_those_asked_again(application):
+    application.recalculating_history = False
+    application.add(judged_earlier(1), judged_shallow(2))
+    application.queue.start()
+    application.add(collected(3))
+
+    application.answer(POSITIONS)
+
+    wait_for(lambda: application.state(3) == "ready")
+    # A game that the user asks to analyse again loses its old analysis and is a new one.
+    application.queue.reanalyse(application.game(1).uuid)
+    application.answer(NEW_POSITIONS)
+    wait_for(lambda: depth_of(application, 1) == CONFIGURED_DEPTH)
+    # A game sent from its page goes before the queue like any game without an analysis.
+    application.add(collected(4))
+    application.queue.analyse_first(application.game(4).uuid)
+    application.answer(NEW_POSITIONS)
+    wait_for(lambda: application.state(4) == "ready")
+    time.sleep(QUIET_SECONDS)
+    assert application.processes.searches.empty()
+    assert application.started() == [3, 1, 4]
+    # Game 2 was never touched; the history waits for the user.
+    assert application.game(2).analysis.depth == SHALLOWER_DEPTH
+    assert application.queue.history_waiting() == 1
+
+
+def test_a_resumed_recalculation_goes_on_without_a_restart(application):
+    application.recalculating_history = False
+    application.add(judged_earlier(1), judged_shallow(2))
+    application.queue.start()
+    time.sleep(QUIET_SECONDS)
+    assert application.processes.searches.empty()
+
+    application.recalculating_history = True
+    application.queue.wake()
+    # The earlier rules go before the shallower ones; each depth has its own cache.
+    application.answer(2 * POSITIONS)
+
+    wait_for(lambda: application.recalculated(1))
+    wait_for(lambda: depth_of(application, 2) == CONFIGURED_DEPTH)
+    assert application.queue.history_waiting() == 0
+
+
+def test_the_game_recalculated_when_the_recalculation_is_paused_is_finished(application):
+    application.add(judged_shallow(6), judged_shallow(7))
+    application.queue.start()
+    # Game 7 is the newer one.
+    first = application.processes.next_search()
+
+    application.recalculating_history = False
+    answer(first)
+    application.answer(POSITIONS - 1)
+
+    wait_for(lambda: depth_of(application, 7) == CONFIGURED_DEPTH)
+    assert not first.stopped.is_set()
+    time.sleep(QUIET_SECONDS)
+    assert application.processes.searches.empty()
+    assert depth_of(application, 6) == SHALLOWER_DEPTH
+    assert application.queue.history_waiting() == 1
+
+
+def test_a_recalculation_that_failed_does_not_wait_in_the_count(application, caplog):
+    application.explorer.offline = True
+    application.add(judged_shallow(1), judged_shallow(2))
+    kept = application.game(2)
+    application.queue.start()
+
+    wait_for(lambda: kept.uuid in caplog.text)
+    application.queue.wake()
+
+    # Game 2, the newer one, failed and stays until a restart; game 1 failed too.
+    wait_for(lambda: application.queue.history_waiting() == 0)

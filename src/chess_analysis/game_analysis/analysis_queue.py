@@ -16,6 +16,12 @@ it stays ready with its old analysis until the new one is stored. One that is in
 both is recalculated once. A recalculation that fails, or whose result cannot be
 stored, leaves the old analysis and is tried again after a restart.
 
+While the user has paused the recalculation of the history (game accuracy
+specification 4.3), neither group is queued. The game that is recalculated then is
+finished; the games without an analysis, those asked for and those sent from their
+page go on as before. The choice is read when the queue picks a game, and a
+recalculation is not interrupted.
+
 An analysed game whose variant the explorer could not name has it looked for once
 after the next start, while the queue is empty.
 
@@ -27,7 +33,7 @@ cannot name it then, it counts as not named, as above.
 import logging
 import threading
 import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from chess_analysis.config import Opening
@@ -70,7 +76,8 @@ class AnalysisQueue:
     """Safe to share between threads.
 
     `start` begins the work and `close` ends it. Close the queue before its engine
-    and explorer.
+    and explorer. `recalculates_history` says whether the games of the last two groups
+    are queued; it is asked when the queue picks a game, with the lock held.
     """
 
     def __init__(
@@ -79,11 +86,13 @@ class AnalysisQueue:
         feed: GameFeed,
         analyser: GameAnalyser,
         openings: Sequence[Opening],
+        recalculates_history: Callable[[], bool],
     ) -> None:
         self._store = store
         self._feed = feed
         self._analyser = analyser
         self._openings = openings
+        self._recalculates_history = recalculates_history
         # Games whose key the start removed, because another split move gave it.
         self._outdated: list[Game] = []
         # The other analysed games of an opening that lacked their key at the start.
@@ -188,6 +197,16 @@ class AnalysisQueue:
             self._publish(self.listed(changed))
         self._wake.set()
         return self.listed(changed)
+
+    def history_waiting(self) -> int:
+        """How many games wait for a recalculation, whether or not it is paused."""
+        with self._lock:
+            kept = set(self._kept)
+        return sum(
+            1
+            for game in self._store.games()
+            if game.analysis is not None and self._outdated_analysis(game, kept)
+        )
 
     def analyse_first(self, uuid: str) -> None:
         """Analyse the stored game before the queued ones, as after `reanalyse`.
@@ -306,11 +325,13 @@ class AnalysisQueue:
         return True
 
     def _next_game(self) -> Game | None:
+        """Take the lock first."""
+        recalculating = self._recalculates_history()
         waiting = {
             game.uuid: game
             # Newest first.
             for game in self._store.games()
-            if self._waits(game)
+            if self._waits(game, recalculating=recalculating)
         }
         self._requested = [uuid for uuid in self._requested if uuid in waiting]
         if self._requested:
@@ -318,13 +339,17 @@ class AnalysisQueue:
         # The first of the earliest group, so its newest.
         return min(waiting.values(), key=_group, default=None)
 
-    def _waits(self, game: Game) -> bool:
-        """Whether `game` is in the queue, to be analysed or recalculated."""
-        analysis = game.analysis
-        if analysis is None:
+    def _waits(self, game: Game, *, recalculating: bool) -> bool:
+        """Whether `game` is in the queue; a recalculation only when `recalculating`."""
+        if game.analysis is None:
             return game.uuid not in self._unsaved
+        return recalculating and self._outdated_analysis(game, self._kept)
+
+    def _outdated_analysis(self, game: Game, kept: set[str]) -> bool:
+        """Whether the analysis of `game` waits for a recalculation: not one that `kept` holds."""
+        analysis = game.analysis
         outdated = analysis.of_earlier_rules or analysis.shallower_than(self._analyser.depth)
-        return outdated and game.uuid not in self._kept
+        return outdated and game.uuid not in kept
 
     def _running_on(self, uuid: str) -> _Running | None:
         """What the queue works on, when that is the game `uuid`. Take the lock first."""

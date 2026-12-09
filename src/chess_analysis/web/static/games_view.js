@@ -7,6 +7,7 @@ import {requestJson} from "./api.js"
 import {followGames} from "./game_events.js"
 import {createGameList, withProgress} from "./game_list.js"
 import {createGameReview} from "./game_review.js"
+import {createHistoryReanalysisPanel} from "./history_reanalysis_panel.js"
 import {createSynchronizationPanel} from "./synchronization_panel.js"
 
 // New games can come many at a time; the list is loaded for them at most this often.
@@ -28,6 +29,7 @@ export function createGamesView(section, shared) {
         monthForm: part("#month-fetch"),
         monthResult: part("#month-result"),
     })
+    const historyReanalysis = createHistoryReanalysisPanel(part("#history-reanalysis"))
     // Id of a configured opening -> its name.
     let openingNames = new Map()
     let openingsRequested = false
@@ -176,10 +178,17 @@ export function createGamesView(section, shared) {
                 synchronization.showConnection(true)
                 loadOpenings()
                 load()
+                historyReanalysis.refresh()
             },
             onStatus: synchronization.showStatus,
             onAdded: refresh,
-            onProgress: showProgress,
+            onProgress: (progress) => {
+                showProgress(progress)
+                // The end of an analysis changes how many games wait.
+                if (progress.analysis_state !== "running") {
+                    historyReanalysis.refreshSoon()
+                }
+            },
             onLost: () => {
                 synchronization.showConnection(false)
                 // The list does not wait for the events to be shown the first time.

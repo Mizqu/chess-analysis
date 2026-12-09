@@ -45,4 +45,13 @@ The queue takes the requested games first (`POST /api/games/{uuid}/analysis`, or
 
 - When the masters database is unavailable for a move of a game that had full theory data (without `book_unknown`), the old analysis is kept. It is also kept after another recomputation error (engine, save, unreadable game record), with a log entry. The app tries again only after the next start.
 - `POST /api/games/{uuid}/analysis` removes the old analysis and analyses the game again at `games.analysis_depth`, ahead of the others, also while it is being recomputed.
+
+### Pausing the recalculation
+
+Recomputing the whole history takes the engine for hours. The switch "Przeliczanie historii" on the Games page (`PUT /api/settings/history-reanalysis`, see [settings](settings.md#recalculation-of-the-history)) pauses it without a restart, for example while you play:
+
+- **Paused** (off): the two last groups of the queue, analyses of an older version and shallower ones, are not queued. The game being recomputed at that moment is finished, not interrupted; the queue then takes only what is still allowed. The old analyses stay visible and unchanged.
+- **Still running while paused:** the analysis of games without an analysis (new ones too), `POST /api/games/{uuid}/analysis` ("analyse again"), games sent from their page, and the opening assignment.
+- **Resumed** (on): the queue goes back to recomputing at once, in the same order.
+- The line under the switch says `Przeliczanie historii wstrzymane, czeka N partii` when paused and `Przeliczanie trwa, zostało N` when on and something waits; `N` is the number of games of the two groups. The choice is remembered after a restart; before the first one `games.reanalyse_history` (default `true` in `config.example.yaml`) applies.
 - A change of the `classification` thresholds does not trigger a recomputation.

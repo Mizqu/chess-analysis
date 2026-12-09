@@ -221,6 +221,15 @@
                         <div id="month-result" role="status"></div>
                         <p class="muted">Bieżący miesiąc synchronizuje się sam.</p>
                     </section>
+                    <section id="history-reanalysis" class="card" aria-labelledby="history-reanalysis-title">
+                        <h2 id="history-reanalysis-title">Przeliczanie historii</h2>
+                        <label class="switch"><input type="checkbox" role="switch" name="enabled" disabled> przeliczaj w tle starsze analizy</label>
+                        <p data-state role="status" hidden></p>
+                        <p class="error" data-problem role="alert" hidden></p>
+                        <p class="muted">Dotyczy analiz wykonanych według starszych reguł kategorii i płytszych niż
+                            głębokość analizy partii. Nowe partie i „Analizuj ponownie” działają zawsze;
+                            partia przeliczana w chwili wyłączenia zostaje dokończona.</p>
+                    </section>
                 </div>
                 <section class="card game-card" aria-label="Lista partii">
                     <form id="game-filters" aria-label="Filtry listy partii">
