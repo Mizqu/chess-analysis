@@ -259,6 +259,30 @@
     visibility: hidden;
 }
 
+/* A player's clock above or below the board, in the width of its frame. */
+.board-clock {
+    display: flex;
+    width: var(--frame-size);
+    align-items: center;
+    margin: 0 0 0 var(--board-indent);
+    padding: 5px 14px;
+    border: 1px solid var(--felt-panel-line);
+    border-radius: var(--radius);
+    background: var(--felt-panel);
+    font-size: 13px;
+}
+
+.board-clock[hidden] {
+    display: none;
+}
+
+.board-clock .value {
+    margin-left: auto;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+}
+
 /* Under the controls: whether the board follows the game. */
 [data-position].off-game {
     border-color: var(--brass);
